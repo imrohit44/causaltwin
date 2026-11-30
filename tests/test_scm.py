@@ -1,0 +1,231 @@
+"""Unit tests for the deeply immutable CausalTwin PartialSCM representation."""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
+from causaltwin.scm import (
+    ObservationalSummary,
+    PartialSCM,
+    SCMBuilder,
+    VariableModel,
+    compute_dataset_fingerprint,
+)
+
+
+def _make_telemetry(n_rows: int = 50, seed: int = 10) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    return pd.DataFrame(
+        {
+            "x_root": rng.normal(0.0, 1.0, size=n_rows),
+            "x_mid": rng.normal(5.0, 2.0, size=n_rows),
+            "x_conf_a": rng.normal(1.0, 0.5, size=n_rows),
+            "x_conf_b": rng.normal(2.0, 0.5, size=n_rows),
+            "x_ambig": rng.normal(3.0, 1.0, size=n_rows),
+            "x_iso": rng.normal(4.0, 1.0, size=n_rows),
+        },
+        index=pd.Index(np.arange(n_rows, dtype=np.int64), name="timestamp"),
+    )
+
+
+def _make_discovery_report(
+    variables: tuple[str, ...],
+    edges: tuple[DiscoveredEdge, ...],
+    status: str = "SUCCESS",
+    reason: str | None = None,
+) -> DiscoveryReport:
+    return DiscoveryReport(
+        status=status,  # type: ignore[arg-type]
+        algorithm="fci",
+        ci_test="kci",
+        alpha=0.05,
+        n_rows_input=50,
+        n_rows_used=50,
+        variables=variables,
+        edges=edges,
+        sampling_strategy="uniform_random",
+        subsampled=False,
+        regime_label="pre_shift",
+        enforce_setpoint_tiers=False,
+        assumptions=("Caller supplied a homogeneous single-regime observation window.",),
+        limitations=("Finite-sample conditional independence tests are subject to Type I/II errors.",),
+        reason=reason,
+    )
+
+
+def test_pag_translation_all_endpoints_and_directions() -> None:
+    """Verify -->, o->, <->, o-o classification, directionality, and empty mechanism_parents."""
+    df = _make_telemetry()
+    vars_tuple = tuple(df.columns)
+    edges = (
+        DiscoveredEdge("x_root", "x_mid", "TAIL", "ARROW", "x_root --> x_mid"),
+        DiscoveredEdge("x_mid", "x_ambig", "CIRCLE", "ARROW", "x_mid o-> x_ambig"),
+        DiscoveredEdge("x_conf_a", "x_conf_b", "ARROW", "ARROW", "x_conf_a <-> x_conf_b"),
+        DiscoveredEdge("x_ambig", "x_conf_b", "CIRCLE", "CIRCLE", "x_ambig o-o x_conf_b"),
+    )
+    report = _make_discovery_report(vars_tuple, edges)
+    scm = SCMBuilder().fit(df, report)
+
+    assert isinstance(scm, PartialSCM)
+    assert scm.status == "ANCESTRAL_ONLY"
+
+    # Definite ancestry direction preserved; mechanism_parents remains empty
+    vm_mid = scm.variable_models["x_mid"]
+    assert vm_mid.ancestral_spec.definite_ancestors == ("x_root",)
+    assert vm_mid.mechanism_parents == ()
+    assert vm_mid.mechanism_status == "ANCESTRAL_ONLY"
+
+    vm_root = scm.variable_models["x_root"]
+    assert vm_root.ancestral_spec.definite_ancestors == ()
+
+    # o-> classified as possible_ancestors_or_confounded on target only
+    vm_ambig = scm.variable_models["x_ambig"]
+    assert vm_ambig.ancestral_spec.possible_ancestors_or_confounded == ("x_mid",)
+    assert vm_ambig.ancestral_spec.ambiguous_neighbors == ("x_conf_b",)
+    assert vm_ambig.mechanism_status == "AMBIGUOUS"
+
+    # <-> classified as confirmed_confounded_with on both endpoints
+    assert scm.variable_models["x_conf_a"].ancestral_spec.confirmed_confounded_with == ("x_conf_b",)
+    assert scm.variable_models["x_conf_b"].ancestral_spec.confirmed_confounded_with == ("x_conf_a",)
+    assert scm.variable_models["x_conf_a"].mechanism_status == "CONFOUNDED"
+
+    # Isolated node is NOT automatically labeled an exogenous root
+    vm_iso = scm.variable_models["x_iso"]
+    assert vm_iso.provenance == "discovered"
+    assert vm_iso.mechanism_status == "ANCESTRAL_ONLY"
+
+    for vm in scm.variable_models.values():
+        assert vm.mechanism_parents == ()
+        assert vm.observational_summary is not None
+        assert vm.observational_summary.causal_claim is False
+
+
+def test_assumed_exogenous_roots_and_insufficient_data() -> None:
+    """Verify domain_assumed roots and INSUFFICIENT_DATA handling."""
+    df = _make_telemetry()
+    vars_tuple = tuple(df.columns)
+    edges = (DiscoveredEdge("x_root", "x_mid", "TAIL", "ARROW", "x_root --> x_mid"),)
+
+    scm_assumed = SCMBuilder().fit(
+        df,
+        _make_discovery_report(vars_tuple, edges),
+        assumed_exogenous_roots=("x_root",),
+    )
+    assert scm_assumed.status == "PARTIAL_ASSUMED"
+    assert scm_assumed.variable_models["x_root"].mechanism_status == "ASSUMED_EXOGENOUS_ROOT"
+    assert scm_assumed.variable_models["x_root"].provenance == "domain_assumed"
+    assert any("does not establish intervention identifiability" in a for a in scm_assumed.assumptions)
+
+    scm_insuf = SCMBuilder().fit(
+        df,
+        _make_discovery_report(vars_tuple, (), status="INSUFFICIENT_DATA", reason="too few failures"),
+    )
+    assert scm_insuf.status == "INSUFFICIENT_DATA"
+    assert all(vm.mechanism_status == "INSUFFICIENT_DATA" for vm in scm_insuf.variable_models.values())
+    json.dumps(scm_insuf.to_dict(), allow_nan=False)
+
+
+def test_missing_and_non_finite_observational_values() -> None:
+    """Missing and non-finite values are safely summarized without NaN/inf in JSON."""
+    df = _make_telemetry(n_rows=20)
+    df.loc[0, "x_root"] = np.nan
+    df.loc[1, "x_root"] = np.inf
+    df["x_mid"] = np.nan  # all missing
+
+    report = _make_discovery_report(tuple(df.columns), ())
+    scm = SCMBuilder().fit(df, report)
+
+    s_root = scm.variable_models["x_root"].observational_summary
+    assert s_root is not None
+    assert s_root.n_total == 20
+    assert s_root.n_finite == 18
+    assert s_root.n_missing_or_non_finite == 2
+    assert s_root.causal_claim is False
+
+    s_mid = scm.variable_models["x_mid"].observational_summary
+    assert s_mid is not None
+    assert s_mid.n_finite == 0
+    assert s_mid.mean is None
+    assert s_mid.std is None
+
+    payload = scm.to_dict()
+    json.dumps(payload, allow_nan=False)
+
+
+def test_deep_immutability_and_fresh_to_dict() -> None:
+    """Nested mappings cannot be mutated, external DF edits don't leak, and to_dict() is fresh."""
+    df = _make_telemetry()
+    report = _make_discovery_report(tuple(df.columns), ())
+    scm = SCMBuilder().fit(df, report)
+
+    # Mutating original DataFrame after fit does not change PartialSCM
+    orig_mean = scm.variable_models["x_root"].observational_summary.mean  # type: ignore[union-attr]
+    df["x_root"] = 9999.0
+    assert scm.variable_models["x_root"].observational_summary.mean == orig_mean  # type: ignore[union-attr]
+
+    # Direct mutation of nested structures fails
+    with pytest.raises(TypeError):
+        scm.variable_models["x_root"] = VariableModel("x_root", "ANCESTRAL_ONLY", scm.variable_models["x_root"].ancestral_spec)  # type: ignore[index]
+    with pytest.raises(TypeError):
+        scm.data_provenance.dtypes["x_root"] = "int64"  # type: ignore[index]
+    with pytest.raises(TypeError):
+        scm.variable_models["x_root"].observational_summary.top_correlations["x_mid"] = 0.0  # type: ignore[index, union-attr]
+    with pytest.raises(ValueError):
+        ObservationalSummary(10, 10, 0, 0.0, 1.0, -1.0, 1.0, {}, causal_claim=True)  # type: ignore[arg-type]
+
+    # Mutating to_dict() output does not affect SCM
+    d1 = scm.to_dict()
+    d1["variable_models"]["x_root"]["mechanism_status"] = "TAMPERED"
+    d1["assumptions"].append("TAMPERED")
+    d2 = scm.to_dict()
+    assert d2["variable_models"]["x_root"]["mechanism_status"] == "ANCESTRAL_ONLY"
+    assert "TAMPERED" not in d2["assumptions"]
+
+
+def test_deterministic_fingerprints_and_model_ids() -> None:
+    """Identical data/versions yield identical IDs; different data with same row count differ."""
+    df_a = _make_telemetry(n_rows=40, seed=1)
+    df_b = _make_telemetry(n_rows=40, seed=2)
+
+    fp_a1 = compute_dataset_fingerprint(df_a)
+    fp_a2 = compute_dataset_fingerprint(df_a.copy(deep=True))
+    fp_b = compute_dataset_fingerprint(df_b)
+
+    assert fp_a1 == fp_a2
+    assert fp_a1 != fp_b
+
+    report = _make_discovery_report(tuple(df_a.columns), ())
+    scm_a1 = SCMBuilder().fit(df_a, report, dataset_version="v1")
+    scm_a2 = SCMBuilder().fit(df_a, report, dataset_version="v1")
+    scm_a_v2 = SCMBuilder().fit(df_a, report, dataset_version="v2")
+    scm_b = SCMBuilder().fit(df_b, report, dataset_version="v1")
+
+    assert scm_a1.model_id == scm_a2.model_id
+    assert scm_a1.model_id != scm_a_v2.model_id
+    assert scm_a1.model_id != scm_b.model_id
+
+
+def test_scm_module_has_no_engine_mcp_or_llm_imports() -> None:
+    """Verify causaltwin.scm never imports simulator engine, ground truth, MCP, or LLM libraries."""
+    scm_dir = Path(__file__).resolve().parents[1] / "src" / "causaltwin" / "scm"
+    forbidden_prefixes = ("causaltwin.engine", "mcp", "openai", "anthropic", "google.genai")
+
+    for py_file in scm_dir.glob("*.py"):
+        tree = ast.parse(py_file.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    assert not alias.name.startswith(forbidden_prefixes), (
+                        f"Forbidden import {alias.name} in {py_file.name}"
+                    )
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.startswith(forbidden_prefixes), (
+                    f"Forbidden import {node.module} in {py_file.name}"
+                )

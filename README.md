@@ -10,6 +10,7 @@
 - **Telemetry Data-Quality Monitoring** (`causaltwin.monitoring.TelemetryQualityMonitor`): Deterministic, read-only quality checks for incoming telemetry (schema, timestamp continuity, missing/non-finite values, operating bounds, binary failure integrity, and constant/stale sensor warnings) returning a structured `DataQualityReport`.
 - **Statistical Regime Monitoring** (`causaltwin.monitoring.RegimeMonitor`): Compares explicit reference and current telemetry windows for univariate distribution shifts (mean, standard deviation, two-sample KS shape statistic) and pairwise Pearson correlation changes, returning a structured `RegimeReport`.
 - **Causal Discovery Engine** (`causaltwin.discovery.CausalDiscoveryEngine`): Estimates an uncertainty-aware Partial Ancestral Graph (PAG) from observable telemetry using FCI with KCI (and an optional PC + Fisher-Z continuous-only baseline).
+- **Partial SCM Representation** (`causaltwin.scm.SCMBuilder`): Translates a `DiscoveryReport` PAG and observable telemetry into a deeply immutable `PartialSCM` preserving ancestral vs. ambiguous/confounded relationships, dataset SHA-256 provenance, and strictly non-causal observational summaries (`causal_claim=False`).
 
 ## Boundary Between Simulation, Observation, and Evaluation
 
@@ -73,12 +74,17 @@ CausalTwin/
 │           ├── __init__.py
 │           ├── data_quality.py
 │           └── regime_monitor.py
+│       └── scm/
+│           ├── __init__.py
+│           ├── builder.py
+│           └── models.py
 ├── scripts/
 │   └── verify_m1.py
 ├── tests/
 │   ├── test_data_quality.py
 │   ├── test_discovery.py
 │   ├── test_regime_monitor.py
+│   ├── test_scm.py
 │   └── test_simulator.py
 ├── configs/
 │   └── simulator.yaml
