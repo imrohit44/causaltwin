@@ -194,3 +194,122 @@ def test_reproducible_reports_and_input_immutability() -> None:
     assert report_a == report_b
     assert report_a.to_dict() == report_b.to_dict()
     pd.testing.assert_frame_equal(df, df_snapshot)
+
+
+def test_reordered_columns_remain_valid() -> None:
+    """Reordered required columns pass without warnings or errors."""
+    df = _make_clean_telemetry()
+    df_reordered = df[list(reversed(df.columns))]
+
+    report = TelemetryQualityMonitor().assess(df_reordered)
+    assert report.status == "PASS"
+    assert report.n_issues == 0
+
+
+def test_boolean_and_nullable_int64_dtypes() -> None:
+    """Boolean columns fail as invalid_dtype; nullable Int64 with pd.NA reports missing_or_nan_values."""
+    df_bool = _make_clean_telemetry()
+    df_bool["failure"] = df_bool["failure"].astype(bool)
+    report_bool = TelemetryQualityMonitor().assess(df_bool)
+    assert report_bool.status == "FAIL"
+    assert any(
+        i.code == "invalid_dtype" and i.affected_columns == ("failure",)
+        for i in report_bool.issues
+    )
+
+    df_nullable = _make_clean_telemetry()
+    df_nullable["failure"] = pd.Series(
+        [0, 1, pd.NA] + [0] * (len(df_nullable) - 3),
+        index=df_nullable.index,
+        dtype="Int64",
+    )
+    report_nullable = TelemetryQualityMonitor().assess(df_nullable)
+    assert report_nullable.status == "FAIL"
+    nan_issues = [
+        i
+        for i in report_nullable.issues
+        if i.code == "missing_or_nan_values" and i.affected_columns == ("failure",)
+    ]
+    assert len(nan_issues) == 1
+    assert nan_issues[0].count == 1
+    assert nan_issues[0].example_indices == (2,)
+
+
+def test_non_monotonic_integer_and_datetime_indices_and_nat() -> None:
+    """Non-monotonic integer/datetime indices and NaT timestamps fail; monotonic irregular DatetimeIndex passes."""
+    df_non_mono_int = _make_clean_telemetry(n_rows=40)
+    idx = list(range(40))
+    idx[10], idx[11] = idx[11], idx[10]
+    df_non_mono_int.index = pd.Index(idx, name="timestamp")
+    report_int = TelemetryQualityMonitor().assess(df_non_mono_int)
+    assert report_int.status == "FAIL"
+    assert any(i.code == "non_monotonic_timestamps" for i in report_int.issues)
+
+    # Monotonic DatetimeIndex with irregular intervals passes without frequency assumptions
+    df_dt_ok = _make_clean_telemetry(n_rows=40)
+    dt_offsets = np.cumsum(np.tile([1, 5, 2], 14)[:40])
+    df_dt_ok.index = pd.to_datetime("2026-01-01") + pd.to_timedelta(dt_offsets, unit="s")
+    report_dt_ok = TelemetryQualityMonitor().assess(df_dt_ok)
+    assert report_dt_ok.status == "PASS"
+
+    # Non-monotonic DatetimeIndex fails
+    df_dt_bad = df_dt_ok.copy()
+    dt_list = list(df_dt_bad.index)
+    dt_list[5], dt_list[6] = dt_list[6], dt_list[5]
+    df_dt_bad.index = pd.DatetimeIndex(dt_list, name="timestamp")
+    report_dt_bad = TelemetryQualityMonitor().assess(df_dt_bad)
+    assert report_dt_bad.status == "FAIL"
+    assert any(i.code == "non_monotonic_timestamps" for i in report_dt_bad.issues)
+
+    # NaT in DatetimeIndex fails with missing_timestamps
+    df_nat = df_dt_ok.copy()
+    nat_list = list(df_nat.index)
+    nat_list[4] = pd.NaT
+    df_nat.index = pd.DatetimeIndex(nat_list, name="timestamp")
+    report_nat = TelemetryQualityMonitor().assess(df_nat)
+    assert report_nat.status == "FAIL"
+    assert any(i.code == "missing_timestamps" for i in report_nat.issues)
+
+
+def test_partially_missing_constant_stale_and_short_window() -> None:
+    """Partially missing constant sensors still warn; NaN breaks stale runs; short-window behavior holds."""
+    monitor = TelemetryQualityMonitor(
+        DataQualityConfig(min_observations=30, constant_window=20, stale_repeat_threshold=10)
+    )
+
+    # 1. Partially missing but otherwise constant sensor -> both missing_or_nan_values (FAIL) and constant_sensor (WARNING)
+    df_part_const = _make_clean_telemetry(n_rows=50)
+    df_part_const["vibration"] = 2.5
+    df_part_const.loc[15, "vibration"] = np.nan
+    df_part_const.loc[30, "vibration"] = np.nan
+    report_part_const = monitor.assess(df_part_const)
+    assert report_part_const.status == "FAIL"
+    codes_pc = {i.code for i in report_part_const.issues}
+    assert "missing_or_nan_values" in codes_pc
+    assert "constant_sensor" in codes_pc
+
+    # 2. NaN breaks consecutive stale-reading run (6 + NaN + 6 < threshold 10)
+    df_broken_stale = _make_clean_telemetry(n_rows=50)
+    p_col = df_broken_stale.columns.get_loc("pressure")
+    df_broken_stale.iloc[10:16, p_col] = 99.0
+    df_broken_stale.iloc[16, p_col] = np.nan
+    df_broken_stale.iloc[17:23, p_col] = 99.0
+    report_broken = monitor.assess(df_broken_stale)
+    assert not any(
+        i.code in {"stale_sensor", "constant_sensor"} and i.affected_columns == ("pressure",)
+        for i in report_broken.issues
+    )
+    assert any(
+        i.code == "missing_or_nan_values" and i.affected_columns == ("pressure",)
+        for i in report_broken.issues
+    )
+
+    # 3. Short window (< constant_window=20, >= stale_repeat_threshold=10) emits insufficient_observations + stale_sensor
+    df_short = _make_clean_telemetry(n_rows=15)
+    df_short["vibration"] = 2.5
+    report_short = monitor.assess(df_short)
+    assert report_short.status == "WARNING"
+    codes_short = {i.code for i in report_short.issues}
+    assert "insufficient_observations" in codes_short
+    assert "stale_sensor" in codes_short
+    assert "constant_sensor" not in codes_short

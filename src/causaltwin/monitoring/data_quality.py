@@ -119,19 +119,22 @@ def _longest_constant_run(values: np.ndarray) -> tuple[int, int]:
     """Return (max_run_length, start_pos) for consecutive identical finite values."""
     if len(values) == 0:
         return 0, 0
-    best_len = 1
+    best_len = 0
     best_start = 0
-    cur_len = 1
+    cur_len = 0
     cur_start = 0
-    for idx in range(1, len(values)):
-        if values[idx] == values[idx - 1]:
+    for idx, val in enumerate(values):
+        if not np.isfinite(val):
+            cur_len = 0
+            continue
+        if cur_len > 0 and val == values[idx - 1]:
             cur_len += 1
-            if cur_len > best_len:
-                best_len = cur_len
-                best_start = cur_start
         else:
             cur_len = 1
             cur_start = idx
+        if cur_len > best_len:
+            best_len = cur_len
+            best_start = cur_start
     return best_len, best_start
 
 
@@ -215,6 +218,19 @@ class TelemetryQualityMonitor:
             )
             return self._finalize_report(n_rows, issues)
 
+        missing_idx_mask = np.asarray(data.index.isna(), dtype=bool)
+        if np.any(missing_idx_mask):
+            issues.append(
+                DataQualityIssue(
+                    code="missing_timestamps",
+                    severity="FAIL",
+                    message="Missing/NaN/NaT timestamp values detected in index.",
+                    affected_columns=(),
+                    count=int(np.sum(missing_idx_mask)),
+                    example_indices=_example_labels(data.index, missing_idx_mask, max_ex),
+                )
+            )
+
         if data.index.has_duplicates:
             dup_mask = data.index.duplicated(keep="first")
             issues.append(
@@ -228,32 +244,61 @@ class TelemetryQualityMonitor:
                 )
             )
 
-        if pd.api.types.is_integer_dtype(data.index.dtype) and n_rows > 1:
-            diffs = np.diff(data.index.to_numpy())
-            neg_mask = np.concatenate(([False], diffs < 0))
-            if np.any(neg_mask):
-                issues.append(
-                    DataQualityIssue(
-                        code="non_monotonic_timestamps",
-                        severity="FAIL",
-                        message="Timestamps are not monotonically increasing.",
-                        affected_columns=(),
-                        count=int(np.sum(neg_mask)),
-                        example_indices=_example_labels(data.index, neg_mask, max_ex),
+        if n_rows > 1:
+            is_int_idx = pd.api.types.is_integer_dtype(data.index.dtype)
+            is_dt_idx = pd.api.types.is_datetime64_any_dtype(data.index.dtype)
+            is_num_idx = (
+                not pd.api.types.is_bool_dtype(data.index.dtype)
+                and pd.api.types.is_numeric_dtype(data.index.dtype)
+            )
+
+            if is_int_idx and not np.any(missing_idx_mask):
+                diffs = np.diff(data.index.to_numpy())
+                neg_mask = np.concatenate(([False], diffs < 0))
+                if np.any(neg_mask):
+                    issues.append(
+                        DataQualityIssue(
+                            code="non_monotonic_timestamps",
+                            severity="FAIL",
+                            message="Timestamps are not monotonically increasing.",
+                            affected_columns=(),
+                            count=int(np.sum(neg_mask)),
+                            example_indices=_example_labels(data.index, neg_mask, max_ex),
+                        )
                     )
-                )
-            gap_mask = np.concatenate(([False], diffs > 1))
-            if np.any(gap_mask):
-                issues.append(
-                    DataQualityIssue(
-                        code="discontinuous_timestamps",
-                        severity="WARNING",
-                        message="Discontinuous integer timestamp gaps detected.",
-                        affected_columns=(),
-                        count=int(np.sum(gap_mask)),
-                        example_indices=_example_labels(data.index, gap_mask, max_ex),
+                gap_mask = np.concatenate(([False], diffs > 1))
+                if np.any(gap_mask):
+                    issues.append(
+                        DataQualityIssue(
+                            code="discontinuous_timestamps",
+                            severity="WARNING",
+                            message="Discontinuous integer timestamp gaps detected.",
+                            affected_columns=(),
+                            count=int(np.sum(gap_mask)),
+                            example_indices=_example_labels(data.index, gap_mask, max_ex),
+                        )
                     )
-                )
+            elif is_dt_idx or is_num_idx:
+                valid_positions = np.flatnonzero(~missing_idx_mask)
+                if len(valid_positions) > 1:
+                    valid_idx = data.index[valid_positions]
+                    if not valid_idx.is_monotonic_increasing:
+                        dec_mask = np.zeros(n_rows, dtype=bool)
+                        for pos_i in range(1, len(valid_positions)):
+                            if valid_idx[pos_i] < valid_idx[pos_i - 1]:
+                                dec_mask[valid_positions[pos_i]] = True
+                        issues.append(
+                            DataQualityIssue(
+                                code="non_monotonic_timestamps",
+                                severity="FAIL",
+                                message="Timestamps are not monotonically increasing.",
+                                affected_columns=(),
+                                count=int(np.sum(dec_mask)),
+                                example_indices=_example_labels(
+                                    data.index, dec_mask, max_ex
+                                ),
+                            )
+                        )
 
         if n_rows < self.config.min_observations:
             issues.append(
@@ -271,7 +316,7 @@ class TelemetryQualityMonitor:
 
         # 2. Value integrity checks per required column (skipping duplicate-named columns)
         bounds = self._column_bounds()
-        valid_numeric_cols: set[str] = set()
+        numeric_arrays: dict[str, np.ndarray] = {}
 
         for col in self.config.required_columns:
             if col not in present_cols:
@@ -295,7 +340,8 @@ class TelemetryQualityMonitor:
                 )
                 continue
 
-            arr = series.to_numpy(dtype=np.float64, copy=False)
+            arr = series.to_numpy(dtype=np.float64, na_value=np.nan, copy=False)
+            numeric_arrays[col] = arr
             missing_mask = np.isnan(arr)
             if np.any(missing_mask):
                 issues.append(
@@ -356,27 +402,37 @@ class TelemetryQualityMonitor:
                         )
                     )
 
-            if np.all(finite_mask):
-                valid_numeric_cols.add(col)
-
         # 3. Sensor reliability checks (constant & stale readings)
         for col in SENSOR_COLUMNS:
-            if col not in valid_numeric_cols:
+            if col not in numeric_arrays:
                 continue
-            arr = data[col].to_numpy(dtype=np.float64, copy=False)
+            arr = numeric_arrays[col]
+            finite_vals = arr[np.isfinite(arr)]
             max_run, run_start = _longest_constant_run(arr)
+            is_all_finite_constant = (
+                len(finite_vals) >= self.config.constant_window
+                and float(np.ptp(finite_vals)) == 0.0
+            )
 
-            if n_rows >= self.config.constant_window and max_run >= self.config.constant_window:
+            if (
+                n_rows >= self.config.constant_window
+                and max_run >= self.config.constant_window
+            ) or is_all_finite_constant:
+                count_val = (
+                    max_run
+                    if max_run >= self.config.constant_window
+                    else len(finite_vals)
+                )
                 issues.append(
                     DataQualityIssue(
                         code="constant_sensor",
                         severity="WARNING",
                         message=(
-                            f"Sensor '{col}' is constant for {max_run} consecutive "
+                            f"Sensor '{col}' is constant across {count_val} finite "
                             f"observations (window >= {self.config.constant_window})."
                         ),
                         affected_columns=(col,),
-                        count=max_run,
+                        count=count_val,
                         example_indices=(
                             data.index[run_start].item()
                             if hasattr(data.index[run_start], "item")
