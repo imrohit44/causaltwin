@@ -46,7 +46,7 @@ CausalTwin enforces strict separation between what the simulator knows and what 
 from causaltwin.discovery import CausalDiscoveryEngine, DiscoveryConfig
 
 engine = CausalDiscoveryEngine(
-    DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=1000, seed=42)
+    DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=400, seed=42)
 )
 report = engine.discover(telemetry_df, regime_label="pre_shift")
 ```

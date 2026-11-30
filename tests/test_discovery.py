@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import time
+import tomllib
 
 from causallearn.graph.Edge import Edge
 from causallearn.graph.Endpoint import Endpoint
@@ -66,11 +68,19 @@ def test_config_defaults_and_validation() -> None:
     assert cfg.algorithm == "fci"
     assert cfg.ci_test == "kci"
     assert cfg.alpha == 0.05
-    assert cfg.max_samples == 1000
+    assert cfg.max_samples == 400
     assert cfg.seed == 42
     assert cfg.enforce_setpoint_tiers is False
     assert cfg.min_failure_events == 15
     assert cfg.subsampling_strategy == "uniform_random"
+
+    assert DiscoveryConfig(max_samples=500).max_samples == 500
+    assert DiscoveryConfig(max_samples=1000).max_samples == 1000
+
+    with pytest.raises(ValueError):
+        DiscoveryConfig(algorithm="fci", ci_test="fisherz")
+    with pytest.raises(ValueError):
+        DiscoveryConfig(algorithm="pc", ci_test="kci")
 
     with pytest.raises(ValueError):
         DiscoveryConfig(algorithm="invalid")  # type: ignore[arg-type]
@@ -265,7 +275,7 @@ def test_fci_kci_integration_and_optional_background_knowledge() -> None:
     assert any("default numeric kernel" in lim for lim in report.limitations)
     json.dumps(report.to_dict(), allow_nan=False)
 
-    # Optional setpoint tier background knowledge runs cleanly without forcing edges
+    # Optional setpoint tier background knowledge produces a valid report
     engine_bk = CausalDiscoveryEngine(
         DiscoveryConfig(
             algorithm="fci",
@@ -282,3 +292,59 @@ def test_fci_kci_integration_and_optional_background_knowledge() -> None:
         if edge.target in {"machine_load_setpoint", "coolant_setpoint"}:
             assert edge.target_endpoint != "ARROW"
     json.dumps(report_bk.to_dict(), allow_nan=False)
+
+
+def test_discovery_propagates_backend_exceptions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Exceptions raised by the underlying discovery backend are not swallowed."""
+    import causaltwin.discovery.engine as engine_mod
+
+    def _boom(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("backend failure")
+
+    monkeypatch.setattr(engine_mod, "fci", _boom)
+    df = _make_synthetic_telemetry(n_rows=180, seed=2026)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(
+            algorithm="fci",
+            ci_test="kci",
+            max_samples=180,
+            enforce_setpoint_tiers=True,
+            min_failure_events=1,
+        )
+    )
+    with pytest.raises(RuntimeError, match="backend failure"):
+        engine.discover(df)
+
+
+def test_dependency_pin_and_operating_limit_independence() -> None:
+    """Verify causal-learn pin in pyproject.toml and that out-of-limit finite data succeeds."""
+    pyproject_path = Path(__file__).resolve().parents[1] / "pyproject.toml"
+    pyproject_data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+    deps = pyproject_data["project"]["dependencies"]
+    assert "causal-learn>=0.1.4.8,<0.2" in deps
+
+    df = _make_synthetic_telemetry(n_rows=100, seed=314)
+    # Push values outside simulator operating limits while keeping them finite
+    df.loc[0, "temperature"] = 140.0
+    df.loc[1, "machine_load"] = 1.5
+    df.loc[2, "pressure"] = 250.0
+
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+    report = engine.discover(df, regime_label="extended_range")
+    assert report.status == "SUCCESS"
+    assert report.variables == CONTINUOUS_DISCOVERY_COLUMNS
+
+    # NaN and infinity are still rejected
+    df_nan = df.copy()
+    df_nan.loc[3, "temperature"] = np.nan
+    with pytest.raises(ValueError):
+        engine.discover(df_nan)
+
+    df_inf = df.copy()
+    df_inf.loc[4, "pressure"] = float("inf")
+    with pytest.raises(ValueError):
+        engine.discover(df_inf)

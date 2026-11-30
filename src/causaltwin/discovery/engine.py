@@ -19,7 +19,7 @@ from causaltwin.discovery.models import (
     EndpointMark,
     format_edge_notation,
 )
-from causaltwin.engine.simulator import OBSERVABLE_COLUMNS
+from causaltwin.engine.simulator import OBSERVABLE_COLUMNS, OperatingLimitsConfig
 from causaltwin.monitoring.data_quality import DataQualityConfig, TelemetryQualityMonitor
 
 DISCOVERY_COLUMNS: tuple[str, ...] = OBSERVABLE_COLUMNS
@@ -76,13 +76,35 @@ def _build_setpoint_background_knowledge(variables: tuple[str, ...]) -> Backgrou
     return bk
 
 
+def _unbounded_operating_limits() -> OperatingLimitsConfig:
+    """Return unbounded operating limits so discovery validates finiteness without range clipping."""
+    neg_inf = float("-inf")
+    pos_inf = float("inf")
+    return OperatingLimitsConfig(
+        load_min=neg_inf,
+        load_max=pos_inf,
+        coolant_flow_min=neg_inf,
+        coolant_flow_max=pos_inf,
+        temperature_min=neg_inf,
+        temperature_max=pos_inf,
+        vibration_min=neg_inf,
+        vibration_max=pos_inf,
+        pressure_min=neg_inf,
+        pressure_max=pos_inf,
+    )
+
+
 class CausalDiscoveryEngine:
     """Independent causal discovery engine producing PAG/CPDAG reports from telemetry."""
 
     def __init__(self, config: DiscoveryConfig | None = None) -> None:
         self.config = config if config is not None else DiscoveryConfig()
         self._quality_monitor = TelemetryQualityMonitor(
-            DataQualityConfig(required_columns=DISCOVERY_COLUMNS, min_observations=20)
+            DataQualityConfig(
+                operating_limits=_unbounded_operating_limits(),
+                required_columns=DISCOVERY_COLUMNS,
+                min_observations=20,
+            )
         )
 
     def _validate_input(self, data: pd.DataFrame) -> None:
@@ -168,7 +190,11 @@ class CausalDiscoveryEngine:
     def discover(
         self, data: pd.DataFrame, regime_label: str | None = None
     ) -> DiscoveryReport:
-        """Run causal discovery on validated observable telemetry."""
+        """Run causal discovery on validated observable telemetry.
+
+        Note: When ``enforce_setpoint_tiers=True``, ``causal-learn`` 0.1.4.8 may
+        print background-knowledge orientation messages directly to stdout.
+        """
         self._validate_input(data)
 
         n_rows_input = int(len(data))

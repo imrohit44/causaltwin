@@ -13,6 +13,10 @@ SubsamplingStrategy = Literal["uniform_random"]
 VALID_ALGORITHMS: tuple[str, ...] = ("fci", "pc")
 VALID_CI_TESTS: tuple[str, ...] = ("kci", "fisherz")
 VALID_SUBSAMPLING_STRATEGIES: tuple[str, ...] = ("uniform_random",)
+SUPPORTED_COMBINATIONS: tuple[tuple[str, str], ...] = (
+    ("fci", "kci"),
+    ("pc", "fisherz"),
+)
 
 
 def _require_int(name: str, value: object, minimum: int | None = None) -> int:
@@ -39,7 +43,7 @@ class DiscoveryConfig:
     algorithm: AlgorithmType = "fci"
     ci_test: CITestType = "kci"
     alpha: float = 0.05
-    max_samples: int = 1000
+    max_samples: int = 400
     seed: int = 42
     enforce_setpoint_tiers: bool = False
     min_failure_events: int = 15
@@ -53,6 +57,11 @@ class DiscoveryConfig:
         if self.ci_test not in VALID_CI_TESTS:
             raise ValueError(
                 f"Unsupported ci_test '{self.ci_test}'. Expected one of {VALID_CI_TESTS}."
+            )
+        if (self.algorithm, self.ci_test) not in SUPPORTED_COMBINATIONS:
+            raise ValueError(
+                f"Unsupported algorithm/ci_test combination ({self.algorithm!r}, {self.ci_test!r}). "
+                f"Supported combinations: {SUPPORTED_COMBINATIONS}."
             )
         if self.subsampling_strategy not in VALID_SUBSAMPLING_STRATEGIES:
             raise ValueError(
