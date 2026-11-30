@@ -7,6 +7,7 @@
 - **Structural Causal Factory Simulator** (`causaltwin.engine.simulator.FactorySimulator`): Generates seeded industrial telemetry (`machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, `failure`) with configurable noise, operating bounds, and latent mechanical stress (`internal_stress`).
 - **Causal Interventions (`do()`)**: Supports replacing structural equations for actionable controls (`machine_load_setpoint`, `coolant_setpoint`), propagating downstream effects, and comparing paired baseline vs. intervention outcomes across repeated runs (`compare_interventions`).
 - **Operational Event Log & Regime Shift**: Produces timestamped events (`shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`) and models structural coolant degradation at `regime_shift_timestep`.
+- **Telemetry Data-Quality Monitoring** (`causaltwin.monitoring.TelemetryQualityMonitor`): Deterministic, read-only quality checks for incoming telemetry (schema, timestamp continuity, missing/non-finite values, operating bounds, binary failure integrity, and constant/stale sensor warnings) returning a structured `DataQualityReport`.
 
 ## Boundary Between Simulation, Observation, and Evaluation
 
@@ -35,13 +36,17 @@ CausalTwin/
 ├── src/
 │   └── causaltwin/
 │       ├── __init__.py
-│       └── engine/
+│       ├── engine/
+│       │   ├── __init__.py
+│       │   ├── ground_truth.py
+│       │   └── simulator.py
+│       └── monitoring/
 │           ├── __init__.py
-│           ├── ground_truth.py
-│           └── simulator.py
+│           └── data_quality.py
 ├── scripts/
 │   └── verify_m1.py
 ├── tests/
+│   ├── test_data_quality.py
 │   └── test_simulator.py
 ├── configs/
 │   └── simulator.yaml
