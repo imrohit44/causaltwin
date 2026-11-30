@@ -8,6 +8,7 @@
 - **Causal Interventions (`do()`)**: Supports replacing structural equations for actionable controls (`machine_load_setpoint`, `coolant_setpoint`), propagating downstream effects, and comparing paired baseline vs. intervention outcomes across repeated runs (`compare_interventions`).
 - **Operational Event Log & Regime Shift**: Produces timestamped events (`shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`) and models structural coolant degradation at `regime_shift_timestep`.
 - **Telemetry Data-Quality Monitoring** (`causaltwin.monitoring.TelemetryQualityMonitor`): Deterministic, read-only quality checks for incoming telemetry (schema, timestamp continuity, missing/non-finite values, operating bounds, binary failure integrity, and constant/stale sensor warnings) returning a structured `DataQualityReport`.
+- **Statistical Regime Monitoring** (`causaltwin.monitoring.RegimeMonitor`): Compares explicit reference and current telemetry windows for univariate distribution shifts (mean, standard deviation, two-sample KS shape statistic) and pairwise Pearson correlation changes, returning a structured `RegimeReport`.
 
 ## Boundary Between Simulation, Observation, and Evaluation
 
@@ -42,11 +43,13 @@ CausalTwin/
 │       │   └── simulator.py
 │       └── monitoring/
 │           ├── __init__.py
-│           └── data_quality.py
+│           ├── data_quality.py
+│           └── regime_monitor.py
 ├── scripts/
 │   └── verify_m1.py
 ├── tests/
 │   ├── test_data_quality.py
+│   ├── test_regime_monitor.py
 │   └── test_simulator.py
 ├── configs/
 │   └── simulator.yaml
