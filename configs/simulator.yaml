@@ -1,0 +1,34 @@
+# CausalTwin Factory Simulator Configuration (Phase 1, Step 1)
+
+n_observations: 10000
+random_seed: 42
+regime_shift_timestep: 5000
+
+sensor_noise:
+  temperature_std: 0.75
+  vibration_std: 0.12
+  pressure_std: 0.50
+  coolant_flow_std: 0.25
+  power_draw_std: 1.50
+
+operating_limits:
+  rpm_min: 800.0
+  rpm_max: 3200.0
+  load_min: 0.10
+  load_max: 1.00
+  coolant_flow_min: 5.0
+  coolant_flow_max: 40.0
+  temperature_max: 115.0
+  vibration_max: 8.5
+  pressure_max: 180.0
+
+coolant_coefficients:
+  initial: 0.85
+  degraded: 0.45
+
+failure_model:
+  base_rate: 0.002
+  temperature_threshold: 95.0
+  vibration_threshold: 5.5
+  temperature_weight: 0.18
+  vibration_weight: 0.65
