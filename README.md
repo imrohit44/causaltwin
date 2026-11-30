@@ -15,6 +15,17 @@ This milestone establishes:
 
 The full causal data generation and simulation logic is intentionally deferred to subsequent steps.
 
+## Boundary Between Simulation, Observation, and Evaluation
+
+CausalTwin enforces strict separation between what the simulator knows and what downstream discovery/monitoring sees:
+
+1. **Simulation (`causaltwin.engine.simulator.FactorySimulator`)**:
+   Owns the structural causal model (SCM), latent mechanical stress (`internal_stress`), regime shifts, and stochastic noise generation.
+2. **Observation (`FactorySimulator.run()`)**:
+   Returns a plain `pd.DataFrame` containing **only** the 8 measurable industrial variables (`machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, `failure`) with empty `attrs`. Hidden variables, true causal edges, coefficients, and intervention effects are never exposed in observable data.
+3. **Evaluation (`causaltwin.engine.ground_truth.SimulatorGroundTruth`)**:
+   Accessible only via `FactorySimulator.get_ground_truth()` for benchmarking and evaluation. Holds `GroundTruthSpec` (true causal graph, structural equations, coefficients, hidden-variable definitions, failure mechanism, regime parameters, variable types/units, and actionable vs. non-actionable metadata) alongside the latent per-timestep state.
+
 ## Project Structure
 
 ```text

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+from causaltwin.engine.ground_truth import (
+    GroundTruthSpec,
+    SimulatorGroundTruth,
+    VariableMetadata,
+)
 from causaltwin.engine.simulator import (
-    CAUSAL_GRAPH,
     OBSERVABLE_COLUMNS,
     CoolantCoefficientsConfig,
     FactorySimulator,
@@ -16,14 +20,16 @@ from causaltwin.engine.simulator import (
 )
 
 __all__ = [
-    "CAUSAL_GRAPH",
     "OBSERVABLE_COLUMNS",
     "CoolantCoefficientsConfig",
     "FactorySimulator",
     "FailureModelConfig",
+    "GroundTruthSpec",
     "OperatingLimitsConfig",
     "SensorNoiseConfig",
     "SimulatorConfig",
+    "SimulatorGroundTruth",
     "StructuralEquationsConfig",
+    "VariableMetadata",
     "load_simulator_config",
 ]

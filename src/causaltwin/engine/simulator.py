@@ -23,6 +23,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from causaltwin.engine.ground_truth import GroundTruthSpec, SimulatorGroundTruth
+
 OBSERVABLE_COLUMNS: tuple[str, ...] = (
     "machine_load_setpoint",
     "machine_load",
@@ -33,18 +35,6 @@ OBSERVABLE_COLUMNS: tuple[str, ...] = (
     "pressure",
     "failure",
 )
-
-CAUSAL_GRAPH: dict[str, tuple[str, ...]] = {
-    "machine_load_setpoint": (),
-    "coolant_setpoint": (),
-    "machine_load": ("machine_load_setpoint",),
-    "coolant_flow": ("coolant_setpoint",),
-    "temperature": ("machine_load", "coolant_flow"),
-    "vibration": ("machine_load",),
-    "pressure": ("machine_load",),
-    "internal_stress": ("machine_load", "vibration", "pressure"),
-    "failure": ("internal_stress",),
-}
 
 
 @dataclass(frozen=True)
@@ -194,7 +184,8 @@ class FactorySimulator:
         self.config = config
         self.seed = config.random_seed if seed is None else int(seed)
         self._rng = np.random.default_rng(self.seed)
-        self._ground_truth: pd.DataFrame | None = None
+        self._ground_truth_spec = GroundTruthSpec.from_config(config)
+        self._latent_state: pd.DataFrame | None = None
 
     def get_metadata(self) -> dict[str, Any]:
         """Return a summary of the configured simulation parameters."""
@@ -208,15 +199,18 @@ class FactorySimulator:
 
     def get_causal_graph(self) -> dict[str, tuple[str, ...]]:
         """Return the true structural causal DAG mapping each node to its parents."""
-        return dict(CAUSAL_GRAPH)
+        return dict(self._ground_truth_spec.causal_graph)
 
-    def get_ground_truth(self) -> pd.DataFrame:
-        """Return hidden simulator state and ground-truth failure probabilities."""
-        if self._ground_truth is None:
+    def get_ground_truth(self) -> SimulatorGroundTruth:
+        """Return the dedicated ground-truth object for simulator/evaluation use only."""
+        if self._latent_state is None:
             raise RuntimeError(
                 "No ground truth available yet. Call FactorySimulator.run() first."
             )
-        return self._ground_truth.copy()
+        return SimulatorGroundTruth(
+            spec=self._ground_truth_spec,
+            latent_state=self._latent_state.copy(),
+        )
 
     def run(self, n_samples: int | None = None) -> pd.DataFrame:
         """Simulate factory observations and return only observable variables."""
@@ -305,7 +299,7 @@ class FactorySimulator:
         failure_prob = _logistic(logits)
         failure = self._rng.binomial(1, failure_prob, size=count).astype(np.int64)
 
-        self._ground_truth = pd.DataFrame(
+        self._latent_state = pd.DataFrame(
             {
                 "timestep": timesteps,
                 "regime": np.where(is_degraded, "degraded", "initial"),
@@ -316,7 +310,7 @@ class FactorySimulator:
             }
         )
 
-        return pd.DataFrame(
+        observable_df = pd.DataFrame(
             {
                 "machine_load_setpoint": machine_load_setpoint,
                 "machine_load": machine_load,
@@ -329,3 +323,5 @@ class FactorySimulator:
             },
             columns=list(OBSERVABLE_COLUMNS),
         )
+        observable_df.attrs.clear()
+        return observable_df
