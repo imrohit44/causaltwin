@@ -364,7 +364,7 @@ def test_stochasticity_failure_model_and_integrity() -> None:
 
 
 def test_verify_m1_script_passes() -> None:
-    """Verify the Milestone 1 verification script runs end-to-end and returns 0."""
+    """Verify the simulator verification script runs end-to-end and returns 0."""
     proc = subprocess.run(
         [
             sys.executable,

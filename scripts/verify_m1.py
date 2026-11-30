@@ -1,4 +1,4 @@
-"""Comprehensive Milestone 1 verification and statistical audit for CausalTwin."""
+"""Comprehensive verification and statistical audit for the CausalTwin simulator."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ DEFAULT_CONFIG_PATH = Path(__file__).resolve().parents[1] / "configs" / "simulat
 
 @dataclass(frozen=True)
 class CheckResult:
-    """Result of a single Milestone 1 verification check."""
+    """Result of a single simulator verification check."""
 
     name: str
     passed: bool
@@ -64,12 +64,8 @@ def run_statistical_validation(
     pre_shift_slopes: list[float] = []
     post_shift_slopes: list[float] = []
 
-    shift_t = min(config.regime_shift_timestep, n_samples // 2)
-    sim_shift = FactorySimulator(
-        SimulatorConfig.from_dict(
-            {**config.to_dict(), "regime_shift_timestep": shift_t}
-        )
-    )
+    shift_t = config.regime_shift_timestep
+    regime_samples = max(n_samples, shift_t + 1000)
 
     for i in range(n_repeats):
         seed = base_seed + i
@@ -81,9 +77,9 @@ def run_statistical_validation(
             float(obs["machine_load"].corr(latent["internal_stress"]))
         )
 
-        obs_shift = sim_shift.run(n_samples=n_samples, seed=seed)
-        pre_shift_slopes.append(_estimate_cooling_slope(obs_shift.iloc[:shift_t]))
-        post_shift_slopes.append(_estimate_cooling_slope(obs_shift.iloc[shift_t:]))
+        obs_regime = sim.run(n_samples=regime_samples, seed=seed)
+        pre_shift_slopes.append(_estimate_cooling_slope(obs_regime.iloc[:shift_t]))
+        post_shift_slopes.append(_estimate_cooling_slope(obs_regime.iloc[shift_t:]))
 
     obs_load_cmp, gt_load_cmp = sim.compare_interventions(
         {"machine_load_setpoint": 0.25},
@@ -101,6 +97,8 @@ def run_statistical_validation(
     return {
         "n_repeats": n_repeats,
         "n_samples": n_samples,
+        "regime_samples": regime_samples,
+        "regime_shift_timestep": shift_t,
         "corr_temp_fail": _mean_and_ci95(corr_temp_fail),
         "corr_load_stress": _mean_and_ci95(corr_load_stress),
         "pre_shift_cooling_slope": _mean_and_ci95(pre_shift_slopes),
@@ -138,7 +136,7 @@ def run_statistical_validation(
 def run_all_checks(
     config: SimulatorConfig, stats: dict[str, object]
 ) -> list[CheckResult]:
-    """Execute all 12 Milestone 1 verification checks."""
+    """Execute all 12 simulator verification checks."""
     results: list[CheckResult] = []
 
     def _record(name: str, fn: Callable[[], str]) -> None:
@@ -321,13 +319,17 @@ def _fmt_ci(triple: tuple[float, float, float], fmt: str = ".4f") -> str:
 
 
 def print_report(results: list[CheckResult], stats: dict[str, object]) -> None:
-    """Print a readable Milestone 1 verification and statistical report."""
+    """Print a readable simulator verification and statistical report."""
     print("=" * 72)
-    print("CausalTwin Phase 1 (Milestone 1) Verification Report")
+    print("CausalTwin Simulator Verification Report")
     print("=" * 72)
 
     print("\n[Statistical Validation across Repeated Simulations]")
-    print(f"  Repeats: {stats['n_repeats']} | Samples/run: {stats['n_samples']}")
+    shift_t = stats["regime_shift_timestep"]
+    print(
+        f"  Repeats: {stats['n_repeats']} | Samples/run: {stats['n_samples']} | "
+        f"Regime samples/run: {stats['regime_samples']} (shift at t={shift_t})"
+    )
     print("\n  Observable Telemetry Metrics:")
     print(f"    corr(temperature, failure):        {_fmt_ci(stats['corr_temp_fail'])}")  # type: ignore[arg-type]
     print(f"    Baseline failure rate:             {_fmt_ci(stats['baseline_failure_rate'])}")  # type: ignore[arg-type]
@@ -337,8 +339,8 @@ def print_report(results: list[CheckResult], stats: dict[str, object]) -> None:
     print(f"    do(coolant=38.0) failure rate:     {_fmt_ci(stats['coolant_int_failure_rate'])}")  # type: ignore[arg-type]
     print(f"    do(coolant=38.0) delta failure:    {_fmt_ci(stats['coolant_int_delta_failure'], '+.4f')}")  # type: ignore[arg-type]
     print(f"    do(coolant=38.0) delta temp:       {_fmt_ci(stats['coolant_int_delta_temp'], '+.3f')} degC")  # type: ignore[arg-type]
-    print(f"    Pre-shift cooling slope (T~F):     {_fmt_ci(stats['pre_shift_cooling_slope'], '.3f')}")  # type: ignore[arg-type]
-    print(f"    Post-shift cooling slope (T~F):    {_fmt_ci(stats['post_shift_cooling_slope'], '.3f')}")  # type: ignore[arg-type]
+    print(f"    Pre-shift  (t < {shift_t})  dT/d(coolant_flow)|load: {_fmt_ci(stats['pre_shift_cooling_slope'], '.3f')}")  # type: ignore[arg-type]
+    print(f"    Post-shift (t >= {shift_t}) dT/d(coolant_flow)|load: {_fmt_ci(stats['post_shift_cooling_slope'], '.3f')}")  # type: ignore[arg-type]
 
     print("\n  Evaluation-Only Ground Truth Metrics (Hidden from Observable Data):")
     print(f"    corr(machine_load, internal_stress): {_fmt_ci(stats['corr_load_stress'])}")  # type: ignore[arg-type]
@@ -355,14 +357,14 @@ def print_report(results: list[CheckResult], stats: dict[str, object]) -> None:
 
     print("-" * 72)
     overall = "PASS" if passed_count == len(results) else "FAIL"
-    print(f"Overall M1 Status: {overall} ({passed_count}/{len(results)} checks passed)")
+    print(f"Overall Verification Status: {overall} ({passed_count}/{len(results)} checks passed)")
     print("=" * 72)
 
 
 def main(argv: list[str] | None = None) -> int:
-    """CLI entrypoint for Milestone 1 verification."""
+    """CLI entrypoint for simulator verification."""
     parser = argparse.ArgumentParser(
-        description="Run CausalTwin Phase 1 (Milestone 1) verification audit."
+        description="Run CausalTwin simulator verification audit."
     )
     parser.add_argument(
         "--config",

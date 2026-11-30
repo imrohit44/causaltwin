@@ -51,7 +51,6 @@ class SensorNoiseConfig:
     vibration_std: float
     pressure_std: float
     coolant_flow_std: float
-    power_draw_std: float
     machine_load_std: float = 0.03
     internal_stress_std: float = 0.25
 
@@ -60,8 +59,6 @@ class SensorNoiseConfig:
 class OperatingLimitsConfig:
     """Physical and operational bounds for simulated factory equipment."""
 
-    rpm_min: float
-    rpm_max: float
     load_min: float
     load_max: float
     coolant_flow_min: float
@@ -107,11 +104,6 @@ class StructuralEquationsConfig:
 class FailureModelConfig:
     """Parameters governing the logistic equipment failure probability model."""
 
-    base_rate: float
-    temperature_threshold: float
-    vibration_threshold: float
-    temperature_weight: float
-    vibration_weight: float
     stress_intercept: float = -2.80
     stress_slope: float = 1.60
     stress_reference: float = 4.80

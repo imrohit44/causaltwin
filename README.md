@@ -1,19 +1,12 @@
 # CausalTwin
 
-**CausalTwin** is an industrial causal intelligence engine built for the SpectoV hackathon. It models factory equipment dynamics, sensor observations, regime shifts (such as coolant degradation), and equipment failure mechanisms under a structured causal framework.
+**CausalTwin** is an industrial causal intelligence engine built for the SpectoV hackathon. It models factory equipment dynamics, sensor observations, operational events, regime shifts (coolant pump degradation), `do()` causal interventions, and equipment failure mechanisms under a structured causal framework.
 
-## Current Development Phase
+## Capabilities
 
-**Phase 1, Step 1 — Initial Project Foundation**
-
-This milestone establishes:
-- Python package configuration (`pyproject.toml`) targeting Python 3.11+.
-- Core scientific dependencies (`numpy`, `pandas`, `PyYAML`, `pytest`).
-- YAML-driven simulator configuration (`configs/simulator.yaml`).
-- Placeholder interfaces for the factory simulator (`causaltwin.engine.simulator`) and Milestone 1 verification (`scripts/verify_m1.py`).
-- Test discovery and baseline configuration tests (`tests/test_simulator.py`).
-
-The full causal data generation and simulation logic is intentionally deferred to subsequent steps.
+- **Structural Causal Factory Simulator** (`causaltwin.engine.simulator.FactorySimulator`): Generates seeded industrial telemetry (`machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, `failure`) with configurable noise, operating bounds, and latent mechanical stress (`internal_stress`).
+- **Causal Interventions (`do()`)**: Supports replacing structural equations for actionable controls (`machine_load_setpoint`, `coolant_setpoint`), propagating downstream effects, and comparing paired baseline vs. intervention outcomes across repeated runs (`compare_interventions`).
+- **Operational Event Log & Regime Shift**: Produces timestamped events (`shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`) and models structural coolant degradation at `regime_shift_timestep`.
 
 ## Boundary Between Simulation, Observation, and Evaluation
 
@@ -44,6 +37,7 @@ CausalTwin/
 │       ├── __init__.py
 │       └── engine/
 │           ├── __init__.py
+│           ├── ground_truth.py
 │           └── simulator.py
 ├── scripts/
 │   └── verify_m1.py
@@ -71,7 +65,7 @@ Run the test suite:
 pytest
 ```
 
-Run the Milestone 1 verification script:
+Run the simulator verification and statistical audit script:
 
 ```bash
 python scripts/verify_m1.py
