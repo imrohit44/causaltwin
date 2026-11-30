@@ -15,7 +15,7 @@ Boundary Contract
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
 import pandas as pd
@@ -210,6 +210,7 @@ class SimulatorGroundTruth:
 
     spec: GroundTruthSpec
     latent_state: pd.DataFrame
+    interventions: dict[str, float] = field(default_factory=dict)
 
     @property
     def causal_graph(self) -> dict[str, tuple[str, ...]]:

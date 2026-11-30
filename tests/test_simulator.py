@@ -266,3 +266,76 @@ def test_regime_isolation_and_structural_coefficient_change() -> None:
     assert -beta_post[2] == pytest.approx(config.coolant_coefficients.degraded, abs=0.05)
     assert (latent.loc[: shift - 1, "regime"] == "initial").all()
     assert (latent.loc[shift:, "regime"] == "degraded").all()
+
+
+def test_intervention_validation_and_reproducibility() -> None:
+    """Verify do() rejects non-actionable/out-of-range targets and is seed-reproducible."""
+    config = load_simulator_config(CONFIG_PATH)
+    sim = FactorySimulator(config)
+
+    for forbidden in (
+        "temperature",
+        "vibration",
+        "pressure",
+        "internal_stress",
+        "failure",
+        "machine_load",
+        "coolant_flow",
+        "unknown_var",
+    ):
+        with pytest.raises(ValueError):
+            sim.intervene({forbidden: 1.0}, n_samples=100)
+
+    with pytest.raises(ValueError):
+        sim.intervene({"machine_load_setpoint": 1.5}, n_samples=100)
+    with pytest.raises(ValueError):
+        sim.intervene({"coolant_setpoint": 0.5}, n_samples=100)
+    with pytest.raises(ValueError):
+        sim.intervene({}, n_samples=100)
+
+    obs_a = sim.intervene({"coolant_setpoint": 35.0}, n_samples=300, seed=77)
+    gt_a = sim.get_ground_truth()
+    obs_b = sim.intervene({"coolant_setpoint": 35.0}, n_samples=300, seed=77)
+
+    assert obs_a.equals(obs_b)
+    assert (obs_a["coolant_setpoint"] == 35.0).all()
+    assert "internal_stress" not in obs_a.columns
+    assert gt_a.interventions == {"coolant_setpoint": 35.0}
+
+
+def test_repeated_simulation_correlation_trap_and_causal_effects() -> None:
+    """Validate correlation vs. do()-intervention effects across repeated simulations."""
+    config = load_simulator_config(CONFIG_PATH)
+    sim = FactorySimulator(config)
+
+    # 1. Observational associations across 15 repeated runs
+    corr_load_temp = []
+    corr_load_stress = []
+    corr_temp_fail = []
+    for i in range(15):
+        obs = sim.run(n_samples=2000, seed=1000 + i)
+        latent = sim.get_ground_truth().get_latent_state()
+        corr_load_temp.append(obs["machine_load"].corr(obs["temperature"]))
+        corr_load_stress.append(obs["machine_load"].corr(latent["internal_stress"]))
+        corr_temp_fail.append(obs["temperature"].corr(obs["failure"]))
+
+    assert float(np.mean(corr_load_temp)) > 0.5
+    assert float(np.mean(corr_load_stress)) > 0.8
+    assert float(np.mean(corr_temp_fail)) > 0.1
+
+    # 2. Reducing machine_load_setpoint reduces temperature, internal_stress, and failure
+    obs_load_cmp, gt_load_cmp = sim.compare_interventions(
+        {"machine_load_setpoint": 0.25}, n_repeats=15, n_samples=2000, base_seed=2000
+    )
+    assert set(obs_load_cmp.columns).isdisjoint({"baseline_internal_stress_mean", "intervention_internal_stress_mean"})
+    assert obs_load_cmp["delta_temperature_mean"].mean() < -15.0
+    assert gt_load_cmp["delta_internal_stress_mean"].mean() < -2.0
+    assert obs_load_cmp["delta_failure_rate"].mean() < -0.05
+
+    # 3. Increasing coolant_setpoint reduces temperature, but NOT internal_stress or failure
+    obs_cool_cmp, gt_cool_cmp = sim.compare_interventions(
+        {"coolant_setpoint": 38.0}, n_repeats=15, n_samples=2000, base_seed=3000
+    )
+    assert obs_cool_cmp["delta_temperature_mean"].mean() < -5.0
+    assert abs(float(gt_cool_cmp["delta_internal_stress_mean"].mean())) < 0.05
+    assert abs(float(obs_cool_cmp["delta_failure_rate"].mean())) < 0.015
