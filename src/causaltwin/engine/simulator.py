@@ -36,6 +36,12 @@ OBSERVABLE_COLUMNS: tuple[str, ...] = (
     "failure",
 )
 
+EVENT_LOG_COLUMNS: tuple[str, ...] = (
+    "timestamp",
+    "event_type",
+    "metadata",
+)
+
 
 @dataclass(frozen=True)
 class SensorNoiseConfig:
@@ -112,6 +118,15 @@ class FailureModelConfig:
 
 
 @dataclass(frozen=True)
+class EventsConfig:
+    """Configuration for operational event log generation."""
+
+    shift_interval: int = 480
+    maintenance_interval: int = 2000
+    coolant_adjustment_prob: float = 0.015
+
+
+@dataclass(frozen=True)
 class SimulatorConfig:
     """Top-level configuration for the industrial factory simulator."""
 
@@ -125,6 +140,7 @@ class SimulatorConfig:
     structural_equations: StructuralEquationsConfig = field(
         default_factory=StructuralEquationsConfig
     )
+    events: EventsConfig = field(default_factory=EventsConfig)
 
     def __post_init__(self) -> None:
         if self.n_observations <= 0:
@@ -138,6 +154,7 @@ class SimulatorConfig:
     def from_dict(cls, data: dict[str, Any]) -> SimulatorConfig:
         """Build a validated SimulatorConfig from a raw dictionary."""
         structural_raw = data.get("structural_equations", {})
+        events_raw = data.get("events", {})
         return cls(
             n_observations=int(data["n_observations"]),
             random_seed=int(data["random_seed"]),
@@ -149,6 +166,7 @@ class SimulatorConfig:
             ),
             failure_model=FailureModelConfig(**data["failure_model"]),
             structural_equations=StructuralEquationsConfig(**structural_raw),
+            events=EventsConfig(**events_raw),
         )
 
     @classmethod
@@ -186,6 +204,7 @@ class FactorySimulator:
         self._rng = np.random.default_rng(self.seed)
         self._ground_truth_spec = GroundTruthSpec.from_config(config)
         self._latent_state: pd.DataFrame | None = None
+        self._event_log: pd.DataFrame | None = None
 
     def get_metadata(self) -> dict[str, Any]:
         """Return a summary of the configured simulation parameters."""
@@ -212,6 +231,109 @@ class FactorySimulator:
             latent_state=self._latent_state.copy(),
         )
 
+    def get_event_log(self) -> pd.DataFrame:
+        """Return the timestamped operational event log from the most recent run."""
+        if self._event_log is None:
+            raise RuntimeError(
+                "No event log available yet. Call FactorySimulator.run() first."
+            )
+        return self._event_log.copy()
+
+    def _generate_coolant_schedule_and_events(
+        self, count: int
+    ) -> tuple[np.ndarray, pd.DataFrame]:
+        """Generate piecewise-constant coolant setpoints and aligned operational events."""
+        limits = self.config.operating_limits
+        eq = self.config.structural_equations
+        ev_cfg = self.config.events
+
+        coolant_setpoint = np.empty(count, dtype=np.float64)
+        current_setpoint = float(
+            np.clip(
+                self._rng.uniform(eq.coolant_setpoint_min, eq.coolant_setpoint_max),
+                limits.coolant_flow_min,
+                limits.coolant_flow_max,
+            )
+        )
+        coolant_setpoint[0] = current_setpoint
+
+        adjust_flags = self._rng.random(count) < ev_cfg.coolant_adjustment_prob
+        events: list[dict[str, Any]] = []
+
+        for t in range(1, count):
+            if adjust_flags[t]:
+                new_setpoint = float(
+                    np.clip(
+                        self._rng.uniform(
+                            eq.coolant_setpoint_min, eq.coolant_setpoint_max
+                        ),
+                        limits.coolant_flow_min,
+                        limits.coolant_flow_max,
+                    )
+                )
+                events.append(
+                    {
+                        "timestamp": int(t),
+                        "event_type": "coolant_setpoint_adjustment",
+                        "metadata": {
+                            "previous_setpoint": round(current_setpoint, 3),
+                            "new_setpoint": round(new_setpoint, 3),
+                            "delta": round(new_setpoint - current_setpoint, 3),
+                        },
+                    }
+                )
+                current_setpoint = new_setpoint
+            coolant_setpoint[t] = current_setpoint
+
+        shift_names = ("day", "swing", "night")
+        for idx, t in enumerate(range(0, count, ev_cfg.shift_interval)):
+            events.append(
+                {
+                    "timestamp": int(t),
+                    "event_type": "shift_change",
+                    "metadata": {
+                        "shift_number": idx + 1,
+                        "shift_name": shift_names[idx % len(shift_names)],
+                    },
+                }
+            )
+
+        for idx, t in enumerate(
+            range(ev_cfg.maintenance_interval, count, ev_cfg.maintenance_interval),
+            start=1,
+        ):
+            events.append(
+                {
+                    "timestamp": int(t),
+                    "event_type": "scheduled_maintenance",
+                    "metadata": {
+                        "maintenance_id": idx,
+                        "maintenance_type": "inspection_and_lubrication",
+                        "duration_steps": 20,
+                    },
+                }
+            )
+
+        shift_t = self.config.regime_shift_timestep
+        if shift_t < count:
+            events.append(
+                {
+                    "timestamp": int(shift_t),
+                    "event_type": "coolant_pump_degradation",
+                    "metadata": {
+                        "component": "coolant_pump",
+                        "alert_type": "pump_degradation",
+                    },
+                }
+            )
+
+        event_df = (
+            pd.DataFrame(events, columns=list(EVENT_LOG_COLUMNS))
+            .sort_values("timestamp", kind="stable")
+            .reset_index(drop=True)
+        )
+        return coolant_setpoint, event_df
+
     def run(self, n_samples: int | None = None) -> pd.DataFrame:
         """Simulate factory observations and return only observable variables."""
         count = self.config.n_observations if n_samples is None else int(n_samples)
@@ -231,18 +353,14 @@ class FactorySimulator:
             self.config.coolant_coefficients.initial,
         )
 
-        # 1. Exogenous setpoints
+        # 1. Exogenous setpoints & operational event log
         machine_load_setpoint = np.clip(
             self._rng.normal(eq.load_setpoint_mean, eq.load_setpoint_std, size=count),
             limits.load_min,
             limits.load_max,
         )
-        coolant_setpoint = np.clip(
-            self._rng.uniform(
-                eq.coolant_setpoint_min, eq.coolant_setpoint_max, size=count
-            ),
-            limits.coolant_flow_min,
-            limits.coolant_flow_max,
+        coolant_setpoint, self._event_log = self._generate_coolant_schedule_and_events(
+            count
         )
 
         # 2. Actuator responses: setpoint -> actual operating variable
@@ -299,6 +417,8 @@ class FactorySimulator:
         failure_prob = _logistic(logits)
         failure = self._rng.binomial(1, failure_prob, size=count).astype(np.int64)
 
+        timestamp_index = pd.Index(timesteps, name="timestamp")
+
         self._latent_state = pd.DataFrame(
             {
                 "timestep": timesteps,
@@ -307,7 +427,8 @@ class FactorySimulator:
                 "internal_stress": internal_stress,
                 "failure_probability": failure_prob,
                 "failure": failure,
-            }
+            },
+            index=timestamp_index,
         )
 
         observable_df = pd.DataFrame(
@@ -322,6 +443,7 @@ class FactorySimulator:
                 "failure": failure,
             },
             columns=list(OBSERVABLE_COLUMNS),
+            index=timestamp_index,
         )
         observable_df.attrs.clear()
         return observable_df

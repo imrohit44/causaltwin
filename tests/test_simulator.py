@@ -10,6 +10,7 @@ import pytest
 
 import causaltwin
 from causaltwin.engine import (
+    EVENT_LOG_COLUMNS,
     OBSERVABLE_COLUMNS,
     FactorySimulator,
     SimulatorConfig,
@@ -179,3 +180,89 @@ def test_ground_truth_metadata_reproducibility() -> None:
 
     assert gt_a.spec == gt_b.spec
     assert gt_a.spec.to_dict() == gt_b.spec.to_dict()
+
+
+def test_event_log_schema_alignment_and_reproducibility() -> None:
+    """Verify event log schema, timestamp alignment, and seeded reproducibility."""
+    config = load_simulator_config(CONFIG_PATH)
+    sim_a = FactorySimulator(config, seed=42)
+    with pytest.raises(RuntimeError):
+        sim_a.get_event_log()
+
+    obs_a = sim_a.run()
+    events_a = sim_a.get_event_log()
+
+    sim_b = FactorySimulator(config, seed=42)
+    obs_b = sim_b.run()
+    events_b = sim_b.get_event_log()
+
+    assert obs_a.index.name == "timestamp"
+    assert obs_a.equals(obs_b)
+    assert events_a.equals(events_b)
+    assert tuple(events_a.columns) == EVENT_LOG_COLUMNS
+    assert events_a["timestamp"].between(0, len(obs_a) - 1).all()
+    assert events_a["timestamp"].is_monotonic_increasing
+
+    event_types = set(events_a["event_type"].unique())
+    assert {
+        "shift_change",
+        "scheduled_maintenance",
+        "coolant_setpoint_adjustment",
+        "coolant_pump_degradation",
+    }.issubset(event_types)
+
+    # Pump degradation event aligns with configured regime_shift_timestep
+    degrad_events = events_a[events_a["event_type"] == "coolant_pump_degradation"]
+    assert len(degrad_events) == 1
+    assert int(degrad_events.iloc[0]["timestamp"]) == config.regime_shift_timestep
+
+    # Coolant setpoint adjustments align with actual changes in observable coolant_setpoint
+    adj_events = events_a[events_a["event_type"] == "coolant_setpoint_adjustment"]
+    assert len(adj_events) > 0
+    for _, row in adj_events.head(10).iterrows():
+        ts = int(row["timestamp"])
+        meta = row["metadata"]
+        assert obs_a.loc[ts, "coolant_setpoint"] == pytest.approx(meta["new_setpoint"], abs=1e-3)
+        assert obs_a.loc[ts - 1, "coolant_setpoint"] == pytest.approx(meta["previous_setpoint"], abs=1e-3)
+
+
+def test_regime_isolation_and_structural_coefficient_change() -> None:
+    """Verify regime label is only in ground truth and cooling slope changes across regimes."""
+    config = load_simulator_config(CONFIG_PATH)
+    sim = FactorySimulator(config)
+    obs = sim.run()
+    events = sim.get_event_log()
+    gt = sim.get_ground_truth()
+    latent = gt.get_latent_state()
+
+    # Regime label must not appear in observable data or event log
+    assert "regime" not in obs.columns
+    assert "regime" not in events.columns
+    for meta in events["metadata"]:
+        assert "regime" not in meta
+
+    # Ground truth maintains separate parameter sets for both regimes
+    regimes_spec = gt.spec.regime_parameters["regimes"]
+    assert regimes_spec["initial"]["coolant_to_temperature_coeff"] == pytest.approx(
+        config.coolant_coefficients.initial
+    )
+    assert regimes_spec["degraded"]["coolant_to_temperature_coeff"] == pytest.approx(
+        config.coolant_coefficients.degraded
+    )
+
+    # Verify genuine structural mechanism change (coolant_flow -> temperature slope)
+    shift = config.regime_shift_timestep
+    pre = obs.loc[: shift - 1]
+    post = obs.loc[shift:]
+
+    # Regress temperature on [1, machine_load, coolant_flow] in each regime
+    x_pre = np.column_stack([np.ones(len(pre)), pre["machine_load"], pre["coolant_flow"]])
+    beta_pre, *_ = np.linalg.lstsq(x_pre, pre["temperature"], rcond=None)
+
+    x_post = np.column_stack([np.ones(len(post)), post["machine_load"], post["coolant_flow"]])
+    beta_post, *_ = np.linalg.lstsq(x_post, post["temperature"], rcond=None)
+
+    assert -beta_pre[2] == pytest.approx(config.coolant_coefficients.initial, abs=0.05)
+    assert -beta_post[2] == pytest.approx(config.coolant_coefficients.degraded, abs=0.05)
+    assert (latent.loc[: shift - 1, "regime"] == "initial").all()
+    assert (latent.loc[shift:, "regime"] == "degraded").all()

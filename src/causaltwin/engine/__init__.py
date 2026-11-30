@@ -8,8 +8,10 @@ from causaltwin.engine.ground_truth import (
     VariableMetadata,
 )
 from causaltwin.engine.simulator import (
+    EVENT_LOG_COLUMNS,
     OBSERVABLE_COLUMNS,
     CoolantCoefficientsConfig,
+    EventsConfig,
     FactorySimulator,
     FailureModelConfig,
     OperatingLimitsConfig,
@@ -20,8 +22,10 @@ from causaltwin.engine.simulator import (
 )
 
 __all__ = [
+    "EVENT_LOG_COLUMNS",
     "OBSERVABLE_COLUMNS",
     "CoolantCoefficientsConfig",
+    "EventsConfig",
     "FactorySimulator",
     "FailureModelConfig",
     "GroundTruthSpec",

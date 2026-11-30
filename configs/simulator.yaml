@@ -57,3 +57,8 @@ failure_model:
   stress_intercept: -2.80
   stress_slope: 1.60
   stress_reference: 4.80
+
+events:
+  shift_interval: 480
+  maintenance_interval: 2000
+  coolant_adjustment_prob: 0.015

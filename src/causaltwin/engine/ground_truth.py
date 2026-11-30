@@ -180,7 +180,20 @@ class GroundTruthSpec:
             },
             regime_parameters={
                 "regime_shift_timestep": config.regime_shift_timestep,
-                "coolant_coefficients": asdict(config.coolant_coefficients),
+                "regimes": {
+                    "initial": {
+                        "coolant_to_temperature_coeff": config.coolant_coefficients.initial,
+                        "coolant_tracking_gain": config.structural_equations.coolant_tracking_gain,
+                        "temperature_ambient": config.structural_equations.temperature_ambient,
+                        "temperature_load_coeff": config.structural_equations.temperature_load_coeff,
+                    },
+                    "degraded": {
+                        "coolant_to_temperature_coeff": config.coolant_coefficients.degraded,
+                        "coolant_tracking_gain": config.structural_equations.coolant_tracking_gain,
+                        "temperature_ambient": config.structural_equations.temperature_ambient,
+                        "temperature_load_coeff": config.structural_equations.temperature_load_coeff,
+                    },
+                },
             },
             actionable_variables=actionable,
             non_actionable_variables=non_actionable,

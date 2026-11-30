@@ -26,6 +26,15 @@ CausalTwin enforces strict separation between what the simulator knows and what 
 3. **Evaluation (`causaltwin.engine.ground_truth.SimulatorGroundTruth`)**:
    Accessible only via `FactorySimulator.get_ground_truth()` for benchmarking and evaluation. Holds `GroundTruthSpec` (true causal graph, structural equations, coefficients, hidden-variable definitions, failure mechanism, regime parameters, variable types/units, and actionable vs. non-actionable metadata) alongside the latent per-timestep state.
 
+## Operational Event Log & Regime-Shift Design
+
+- **Shared Timestamp Convention**: Both the observable DataFrame (`obs.index`, named `"timestamp"`) and the event log (`events["timestamp"]`) use integer step indices `0 .. n_samples - 1`.
+- **Event Log Schema** (`FactorySimulator.get_event_log()`): Separate `pd.DataFrame` with columns:
+  - `timestamp` (`int`): step index aligned with observable telemetry.
+  - `event_type` (`str`): one of `shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`.
+  - `metadata` (`dict`): event-specific operational details (e.g., `shift_name`, `previous_setpoint`/`new_setpoint`/`delta`, `maintenance_type`).
+- **Regime Shift**: At `regime_shift_timestep`, a `coolant_pump_degradation` event is emitted and the structural coefficient governing `coolant_flow -> temperature` shifts from `coolant_coefficients.initial` (`0.85`) to `coolant_coefficients.degraded` (`0.45`). Separate parameter sets for `initial` and `degraded` regimes are stored in `GroundTruthSpec.regime_parameters`, and the `regime` label is exposed only via `SimulatorGroundTruth`.
+
 ## Project Structure
 
 ```text
