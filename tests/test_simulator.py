@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 from pathlib import Path
+import subprocess
+import sys
 
 import numpy as np
 import pandas as pd
@@ -339,3 +341,41 @@ def test_repeated_simulation_correlation_trap_and_causal_effects() -> None:
     assert obs_cool_cmp["delta_temperature_mean"].mean() < -5.0
     assert abs(float(gt_cool_cmp["delta_internal_stress_mean"].mean())) < 0.05
     assert abs(float(obs_cool_cmp["delta_failure_rate"].mean())) < 0.015
+
+
+def test_stochasticity_failure_model_and_integrity() -> None:
+    """Verify different seeds differ, failure probability tracks stress, and no NaNs occur."""
+    config = load_simulator_config(CONFIG_PATH)
+    obs_1 = FactorySimulator(config, seed=101).run(n_samples=1000)
+    sim_2 = FactorySimulator(config, seed=202)
+    obs_2 = sim_2.run(n_samples=1000)
+    latent_2 = sim_2.get_ground_truth().get_latent_state()
+    events_2 = sim_2.get_event_log()
+
+    assert not obs_1.equals(obs_2)
+    assert not obs_2.isna().any().any()
+    assert np.isfinite(obs_2.to_numpy()).all()
+    assert not events_2.isna().any().any()
+    stress = latent_2["internal_stress"].to_numpy()
+    prob = latent_2["failure_probability"].to_numpy()
+    order = np.argsort(stress)
+    assert np.all(np.diff(prob[order]) >= 0.0)
+    assert latent_2["internal_stress"].corr(latent_2["failure_probability"]) > 0.75
+
+
+def test_verify_m1_script_passes() -> None:
+    """Verify the Milestone 1 verification script runs end-to-end and returns 0."""
+    proc = subprocess.run(
+        [
+            sys.executable,
+            str(PROJECT_ROOT / "scripts" / "verify_m1.py"),
+            "--repeats",
+            "10",
+            "--samples",
+            "1000",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
