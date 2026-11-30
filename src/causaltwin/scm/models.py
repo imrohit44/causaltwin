@@ -8,6 +8,8 @@ import math
 from types import MappingProxyType
 from typing import Any, Literal
 
+import numpy as np
+
 MechanismStatus = Literal[
     "ANCESTRAL_ONLY",
     "AMBIGUOUS",
@@ -19,18 +21,44 @@ SCMStatus = Literal["ANCESTRAL_ONLY", "PARTIAL_ASSUMED", "INSUFFICIENT_DATA"]
 
 
 def _freeze_value(value: Any) -> Any:
-    """Recursively freeze mappings and sequences to prevent external mutation."""
+    """Recursively freeze mappings, sequences, and arrays; reject arbitrary mutable objects."""
     if isinstance(value, Mapping):
         return MappingProxyType(
             {str(k): _freeze_value(v) for k, v in value.items()}
         )
+    if isinstance(value, np.ndarray):
+        return tuple(_freeze_value(item) for item in value.tolist())
+    if isinstance(value, np.generic):
+        return _freeze_value(value.item())
     if isinstance(value, (list, tuple)):
         return tuple(_freeze_value(item) for item in value)
-    if isinstance(value, set):
+    if isinstance(value, (set, frozenset)):
         return tuple(sorted((_freeze_value(item) for item in value), key=str))
-    if isinstance(value, float) and not math.isfinite(value):
-        raise ValueError(f"Non-finite float value {value!r} is not permitted in SCM models.")
-    return value
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise ValueError(
+                f"Non-finite float value {value!r} is not permitted in SCM models."
+            )
+        return value
+    if isinstance(
+        value,
+        (
+            bool,
+            int,
+            str,
+            type(None),
+            DataProvenance,
+            DiscoveryMetadata,
+            AncestralSpec,
+            ObservationalSummary,
+            VariableModel,
+            PartialSCM,
+        ),
+    ):
+        return value
+    raise TypeError(
+        f"Unsupported mutable or non-serializable value of type {type(value).__name__!r} in SCM model."
+    )
 
 
 def _unfreeze_to_json(value: Any) -> Any:

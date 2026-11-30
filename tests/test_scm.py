@@ -12,12 +12,14 @@ import pytest
 
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.scm import (
+    DataProvenance,
     ObservationalSummary,
     PartialSCM,
     SCMBuilder,
     VariableModel,
     compute_dataset_fingerprint,
 )
+from causaltwin.scm.models import _freeze_value
 
 
 def _make_telemetry(n_rows: int = 50, seed: int = 10) -> pd.DataFrame:
@@ -229,3 +231,75 @@ def test_scm_module_has_no_engine_mcp_or_llm_imports() -> None:
                 assert not node.module.startswith(forbidden_prefixes), (
                     f"Forbidden import {node.module} in {py_file.name}"
                 )
+
+
+def test_undirected_edge_prevents_assumed_root_and_rejects_unknown_roots() -> None:
+    """PC --- edges prevent ASSUMED_EXOGENOUS_ROOT; unknown roots raise ValueError; --o raises ValueError."""
+    df = _make_telemetry()
+    vars_tuple = tuple(df.columns)
+
+    undir_report = _make_discovery_report(
+        vars_tuple,
+        (DiscoveredEdge("x_root", "x_mid", "TAIL", "TAIL", "x_root --- x_mid"),),
+    )
+    scm = SCMBuilder().fit(df, undir_report, assumed_exogenous_roots=("x_root",))
+    assert scm.variable_models["x_root"].ancestral_spec.undirected_neighbors == ("x_mid",)
+    assert scm.variable_models["x_root"].mechanism_status == "AMBIGUOUS"
+    assert scm.status == "ANCESTRAL_ONLY"
+
+    with pytest.raises(ValueError, match="unknown variables"):
+        SCMBuilder().fit(df, undir_report, assumed_exogenous_roots=("nonexistent_var",))
+
+    bad_edge_report = _make_discovery_report(
+        vars_tuple,
+        (DiscoveredEdge("x_root", "x_mid", "TAIL", "CIRCLE", "x_root --o x_mid"),),
+    )
+    with pytest.raises(ValueError, match="Unsupported edge endpoint combination"):
+        SCMBuilder().fit(df, bad_edge_report)
+
+
+def test_freeze_value_handles_numpy_arrays_and_rejects_mutable_objects() -> None:
+    """NumPy arrays are recursively frozen to tuples; arbitrary mutable objects raise TypeError."""
+    arr = np.array([1.0, 2.5])
+    frozen = _freeze_value({"vec": arr})
+    arr[0] = 999.0
+    assert frozen["vec"] == (1.0, 2.5)
+    assert json.dumps(dict(frozen), allow_nan=False) == '{"vec": [1.0, 2.5]}'
+
+    class CustomMutable:
+        def __init__(self) -> None:
+            self.x = 1
+
+    with pytest.raises(TypeError, match="Unsupported mutable"):
+        _freeze_value({"obj": CustomMutable()})
+
+    with pytest.raises(TypeError, match="Unsupported mutable"):
+        DataProvenance(
+            n_rows=5,
+            columns=("a",),
+            dtypes={"a": CustomMutable()},  # type: ignore[dict-item]
+            dataset_fingerprint="abc",
+        )
+
+
+def test_observational_summary_small_constant_and_low_overlap_edge_cases() -> None:
+    """1-row data, constant columns, and <3 overlapping finite pairs remain JSON-safe."""
+    # 1-row DataFrame
+    df_one = _make_telemetry(n_rows=1, seed=42)
+    scm_one = SCMBuilder().fit(df_one, _make_discovery_report(tuple(df_one.columns), ()))
+    s_one = scm_one.variable_models["x_root"].observational_summary
+    assert s_one is not None
+    assert s_one.n_finite == 1
+    assert s_one.std == 0.0
+    assert dict(s_one.top_correlations) == {}
+    json.dumps(scm_one.to_dict(), allow_nan=False)
+
+    # Constant column and <3 overlapping finite pairs
+    df_low = _make_telemetry(n_rows=10, seed=43)
+    df_low["x_root"] = 7.0  # constant
+    df_low.loc[2:, "x_conf_a"] = np.nan  # only rows 0, 1 finite -> <3 overlap with x_conf_b
+    scm_low = SCMBuilder().fit(df_low, _make_discovery_report(tuple(df_low.columns), ()))
+    assert scm_low.variable_models["x_root"].observational_summary.std == 0.0  # type: ignore[union-attr]
+    assert dict(scm_low.variable_models["x_root"].observational_summary.top_correlations) == {}  # type: ignore[union-attr]
+    assert dict(scm_low.variable_models["x_conf_a"].observational_summary.top_correlations) == {}  # type: ignore[union-attr]
+    json.dumps(scm_low.to_dict(), allow_nan=False)

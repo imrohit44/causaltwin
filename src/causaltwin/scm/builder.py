@@ -262,8 +262,10 @@ class SCMBuilder:
                 undir[src].append(tgt)
                 undir[tgt].append(src)
             else:
-                ambig[src].append(tgt)
-                ambig[tgt].append(src)
+                raise ValueError(
+                    f"Unsupported edge endpoint combination ({sep!r}, {tep!r}) "
+                    f"for edge {edge.notation!r}."
+                )
 
         if roots:
             assumptions.append(
@@ -287,6 +289,7 @@ class SCMBuilder:
                 or spec.possible_ancestors_or_confounded
                 or spec.confirmed_confounded_with
                 or spec.ambiguous_neighbors
+                or spec.undirected_neighbors
             ):
                 m_status: MechanismStatus = "ASSUMED_EXOGENOUS_ROOT"
                 var_prov = "domain_assumed"
