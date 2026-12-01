@@ -1,133 +1,191 @@
 # CausalTwin
 
-**CausalTwin** is an industrial causal intelligence engine built for the SpectoV hackathon. It models factory equipment dynamics, sensor observations, operational events, regime shifts (coolant pump degradation), `do()` causal interventions, and equipment failure mechanisms under a structured causal framework.
+CausalTwin is a local, stdio-based MCP server and synthetic factory simulator for evidence-led industrial failure investigation. It helps users inspect telemetry quality and regime changes, discover an uncertainty-aware causal graph, and assess whether an intervention effect is identifiable and estimable. It is a research prototype: it is not a hosted service and has not been validated on real industrial equipment.
 
-## Capabilities
+## 1. Project overview
 
-- **Structural Causal Factory Simulator** (`causaltwin.engine.simulator.FactorySimulator`): Generates seeded industrial telemetry (`machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, `failure`) with configurable noise, operating bounds, and latent mechanical stress (`internal_stress`).
-- **Causal Interventions (`do()`)**: Supports replacing structural equations for actionable controls (`machine_load_setpoint`, `coolant_setpoint`), propagating downstream effects, and comparing paired baseline vs. intervention outcomes across repeated runs (`compare_interventions`).
-- **Operational Event Log & Regime Shift**: Produces timestamped events (`shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`) and models structural coolant degradation at `regime_shift_timestep`.
-- **Telemetry Data-Quality Monitoring** (`causaltwin.monitoring.TelemetryQualityMonitor`): Deterministic, read-only quality checks for incoming telemetry (schema, timestamp continuity, missing/non-finite values, operating bounds, binary failure integrity, and constant/stale sensor warnings) returning a structured `DataQualityReport`.
-- **Statistical Regime Monitoring** (`causaltwin.monitoring.RegimeMonitor`): Compares explicit reference and current telemetry windows for univariate distribution shifts (mean, standard deviation, two-sample KS shape statistic) and pairwise Pearson correlation changes, returning a structured `RegimeReport`.
-- **Causal Discovery Engine** (`causaltwin.discovery.CausalDiscoveryEngine`): Estimates an uncertainty-aware Partial Ancestral Graph (PAG) from observable telemetry using FCI with KCI (and an optional PC + Fisher-Z continuous-only baseline).
-- **Partial SCM Representation** (`causaltwin.scm.SCMBuilder`): Translates a `DiscoveryReport` PAG and observable telemetry into a deeply immutable `PartialSCM` preserving ancestral vs. ambiguous/confounded relationships, dataset SHA-256 provenance, and strictly non-causal observational summaries (`causal_claim=False`).
-- **Offline Causal Evaluation Harness** (`causaltwin.evaluation`, `scripts/benchmark_discovery.py`): Evaluates discovery reports and `PartialSCM` ambiguity preservation offline against the simulator's latent-projected ground-truth graph across separate pre-shift and post-shift windows.
+Industrial failures are often investigated from sensor traces where several variables move together, operating conditions change over time, and important physical factors are unmeasured. CausalTwin provides a small, auditable workflow for separating descriptive evidence from causal assumptions and for preserving uncertainty rather than forcing a single causal story.
 
-## Boundary Between Simulation, Observation, and Evaluation
+The project includes a configurable synthetic factory simulator, quality and regime monitors, causal discovery and partial-SCM components, an offline evaluation harness, and a local MCP server. The server accepts local CSV telemetry or synthetic simulator telemetry and returns structured reports and lineage-linked artifact IDs; it does not return raw telemetry.
 
-CausalTwin enforces strict separation between what the simulator knows and what downstream discovery/monitoring sees:
+## 2. Why it matters
 
-1. **Simulation (`causaltwin.engine.simulator.FactorySimulator`)**:
-   Owns the structural causal model (SCM), latent mechanical stress (`internal_stress`), regime shifts, and stochastic noise generation.
-2. **Observation (`FactorySimulator.run()`)**:
-   Returns a plain `pd.DataFrame` containing **only** the 8 measurable industrial variables (`machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, `failure`) with empty `attrs`. Hidden variables, true causal edges, coefficients, and intervention effects are never exposed in observable data.
-3. **Evaluation (`causaltwin.engine.ground_truth.SimulatorGroundTruth`)**:
-   Accessible only via `FactorySimulator.get_ground_truth()` for benchmarking and evaluation. Holds `GroundTruthSpec` (true causal graph, structural equations, coefficients, hidden-variable definitions, failure mechanism, regime parameters, variable types/units, and actionable vs. non-actionable metadata) alongside the latent per-timestep state.
+Correlation can help identify patterns, but correlated sensor readings alone do not establish which variable caused a failure or what would happen under an intervention. CausalTwin keeps those questions separate:
 
-## Operational Event Log & Regime-Shift Design
+- Monitoring reports describe observed data quality and statistical changes.
+- A discovered edge describes an algorithmic ancestry or PAG relationship under stated assumptions; it is not necessarily a direct physical mechanism.
+- Intervention identification checks whether the discovered graph supports a total-effect adjustment strategy.
+- Numeric effect estimation is appropriate only after formal identification; the estimator fails closed and can return an abstention when identification, assumptions, or data support checks do not permit an estimate.
 
-- **Shared Timestamp Convention**: Both the observable DataFrame (`obs.index`, named `"timestamp"`) and the event log (`events["timestamp"]`) use integer step indices `0 .. n_samples - 1`.
-- **Event Log Schema** (`FactorySimulator.get_event_log()`): Separate `pd.DataFrame` with columns:
-  - `timestamp` (`int`): step index aligned with observable telemetry.
-  - `event_type` (`str`): one of `shift_change`, `scheduled_maintenance`, `coolant_setpoint_adjustment`, `coolant_pump_degradation`.
-  - `metadata` (`dict`): event-specific operational details (e.g., `shift_name`, `previous_setpoint`/`new_setpoint`/`delta`, `maintenance_type`).
-- **Regime Shift**: At `regime_shift_timestep`, a `coolant_pump_degradation` event is emitted and the structural coefficient governing `coolant_flow -> temperature` shifts from `coolant_coefficients.initial` (`0.85`) to `coolant_coefficients.degraded` (`0.45`). Separate parameter sets for `initial` and `degraded` regimes are stored in `GroundTruthSpec.regime_parameters`, and the `regime` label is exposed only via `SimulatorGroundTruth`.
+## 3. Architecture
 
-## Causal Discovery Design (`causaltwin.discovery`)
+1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`.
+2. **Quality and regime monitoring:** `assess_data_quality` reports schema/value issues. `assess_regime_shift` compares two explicit, non-overlapping half-open row windows `[start, end)`. It does not modify or split the data.
+3. **Causal discovery:** `discover_causal_graph` runs on the entire registered dataset. It does not accept window arguments or automatically detect/split regimes. Supply a homogeneous, single-regime dataset for discovery; when necessary, prepare a selected period as a local CSV and register it separately.
+4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
+5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
+6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
 
-- **Why FCI and PAGs**: Industrial telemetry may involve unobserved variables (such as latent mechanical stress) and finite-sample ambiguity. Fast Causal Inference (FCI) with the Kernel-based Conditional Independence (KCI) test avoids assuming causal sufficiency and outputs a Partial Ancestral Graph (PAG) instead of forcing an unidentifiable directed DAG.
-- **Homogeneous Regime Windows Required**: Discovery must be run separately on single-regime windows (e.g., segmented via `RegimeMonitor`). Mixing pre-shift and post-shift regimes violates stationarity and distorts conditional independence tests.
-- **Endpoint Symbols**:
-  - `A --> B` (`TAIL` at `A`, `ARROW` at `B`): `A` is a causal ancestor of `B` under the algorithm's assumptions (not necessarily a direct physical mechanism).
-  - `A o-> B` (`CIRCLE` at `A`, `ARROW` at `B`): `A` may be an ancestor of `B` or share a latent confounder; `B` is not an ancestor of `A`.
-  - `A o-o B` (`CIRCLE` at both): orientation is unidentifiable from the data alone.
-  - `A <-> B` (`ARROW` at both): suggests latent confounding between `A` and `B`.
-- **Invocation**:
+The registry is process-local and in-memory. Restarting the server clears registered datasets and artifacts, so IDs from an earlier process cannot be reused.
 
-```python
-from causaltwin.discovery import CausalDiscoveryEngine, DiscoveryConfig
+## 4. MCP capabilities
 
-engine = CausalDiscoveryEngine(
-    DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=400, seed=42)
-)
-report = engine.discover(telemetry_df, regime_label="pre_shift")
-```
+The server registers these seven tools:
 
-- **What Discovery Cannot Establish**: Discovered PAG edges are statistical estimates under finite-sample, single-regime, and kernel-encoding assumptions (including numeric `0/1` encoding of binary `failure` and potential within-plateau autocorrelation in `coolant_setpoint`). They do not constitute a verified physical causal graph.
+| Tool | Purpose |
+|---|---|
+| `load_telemetry` | Register observable telemetry from a local CSV or the built-in simulator. |
+| `assess_data_quality` | Assess a registered dataset without changing it. |
+| `assess_regime_shift` | Compare two caller-specified telemetry windows. |
+| `discover_causal_graph` | Discover a graph from the registered observable dataset. |
+| `build_partial_scm` | Build a conservative PartialSCM linked to a dataset and report. |
+| `identify_intervention` | Evaluate identification for a treatment/outcome pair. |
+| `estimate_causal_effect` | Estimate a supported total-effect contrast from a registered identification result. |
 
-## Project Structure
+Read-only graph resource template:
 
 ```text
-CausalTwin/
-├── src/
-│   └── causaltwin/
-│       ├── __init__.py
-│       ├── discovery/
-│       │   ├── __init__.py
-│       │   ├── config.py
-│       │   ├── engine.py
-│       │   └── models.py
-│       ├── engine/
-│       │   ├── __init__.py
-│       │   ├── ground_truth.py
-│       │   └── simulator.py
-│       ├── evaluation/
-│       │   ├── __init__.py
-│       │   └── benchmark.py
-│       ├── monitoring/
-│           ├── __init__.py
-│           ├── data_quality.py
-│           └── regime_monitor.py
-│       └── scm/
-│           ├── __init__.py
-│           ├── builder.py
-│           └── models.py
-├── scripts/
-│   ├── benchmark_discovery.py
-│   └── verify_m1.py
-├── tests/
-│   ├── test_data_quality.py
-│   ├── test_discovery.py
-│   ├── test_evaluation_harness.py
-│   ├── test_regime_monitor.py
-│   ├── test_scm.py
-│   └── test_simulator.py
-├── configs/
-│   └── simulator.yaml
-├── datasets/
-├── results/
-├── pyproject.toml
-└── README.md
+causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph
 ```
 
-## Setup & Verification
+It returns strict JSON containing the registered discovery report and corresponding PartialSCM, including graph nodes, PAG endpoint marks, and SCM provenance. It does not include raw telemetry.
 
-Install the package in editable mode with development dependencies:
+Prompt: `investigate_industrial_failure`, with required arguments `dataset_id`, `report_id`, and `model_id`. It guides the client through the workflow but does not execute tools during prompt retrieval.
+
+## 5. Installation
+
+Python 3.11 or newer is required. From the repository root, create and install an editable environment with the development extra:
 
 ```bash
-pip install -e ".[dev]"
+python -m venv .venv
 ```
 
-Run the test suite:
+```powershell
+# Windows PowerShell
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
+```
 
 ```bash
-pytest
+# macOS or Linux
+.venv/bin/python -m pip install -e ".[dev]"
 ```
 
-Run the simulator verification and statistical audit script:
+The package dependencies and `causaltwin-mcp` console entry point are declared in [`pyproject.toml`](pyproject.toml). The simulator defaults are in [`configs/simulator.yaml`](configs/simulator.yaml).
+
+## 6. Running locally
+
+After installation, run the stdio server with the packaged entry point:
 
 ```bash
-python scripts/verify_m1.py
+causaltwin-mcp
 ```
 
-Run the offline causal discovery benchmark:
+For source-checkout development, the equivalent direct invocation is:
+
+```bash
+python -c "from causaltwin.mcp.server import main; main()"
+```
+
+Both commands start an MCP stdio process and are intended to be launched by an MCP client. Keep protocol traffic on stdin/stdout; server and discovery logs are sent to stderr.
+
+## 7. MCP client configuration
+
+For GitHub Copilot in VS Code, add this portable stdio entry to the Copilot MCP configuration (`~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when set):
+
+```json
+{
+  "mcpServers": {
+    "causaltwin": {
+      "type": "stdio",
+      "command": "causaltwin-mcp",
+      "args": []
+    }
+  }
+}
+```
+
+Install CausalTwin into an environment whose `causaltwin-mcp` executable is on the MCP host process's `PATH`. If using a virtual environment that is not on that `PATH`, set `command` to its full entry-point path (for example, `.venv\Scripts\causaltwin-mcp.exe` on Windows or `.venv/bin/causaltwin-mcp` on macOS/Linux). This is a local process configuration; it does not connect to a hosted CausalTwin service.
+
+## 8. Example investigation
+
+This sequence uses a local CSV that contains only the permitted observable columns. Replace the path and window boundaries with values supplied by the data owner; do not infer them from tool output. For discovery, the registered dataset must represent a homogeneous period. If a regime change is found, prepare a single-regime CSV and register that dataset separately before discovery.
+
+```text
+load_telemetry({"source": "csv", "path": "<absolute-path-to-local-observable.csv>"})
+  -> dataset_id = <returned dataset_id>
+
+assess_data_quality({"dataset_id": dataset_id})
+assess_regime_shift({
+  "dataset_id": dataset_id,
+  "reference_start": <provided integer>,
+  "reference_end": <provided integer>,
+  "current_start": <provided integer>,
+  "current_end": <provided integer>
+})
+
+discover_causal_graph({"dataset_id": dataset_id})
+  -> report_id = <returned report_id>
+build_partial_scm({"dataset_id": dataset_id, "report_id": report_id})
+  -> model_id = <returned model_id>
+
+read the resource:
+causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph
+
+identify_intervention({
+  "dataset_id": dataset_id,
+  "report_id": report_id,
+  "model_id": model_id,
+  "treatment": "<supported variable>",
+  "outcome": "<supported variable>"
+})
+  -> identification_id = <returned identification_id>
+```
+
+Only if the returned identification status is `IDENTIFIED`, request `estimate_causal_effect` with those same lineage IDs, the returned `identification_id`, and a justified numeric `target_value`. Set `single_regime_confirmed` to true only when the evidence supports that confirmation. Preserve any `UNSUPPORTED` or `INSUFFICIENT_DATA` result; do not invent an effect value.
+
+For the built-in simulator defaults, the known regime boundary is row 5,000 in a 10,000-row run. The corresponding explicit monitoring windows are `[0, 5000)` and `[5000, 10000)`. The discovery tool still consumes the full registered dataset, so do not pass that combined trace to discovery as if it were a single regime.
+
+## 9. Causal methodology
+
+- **FCI/KCI is the default discovery configuration.** FCI does not assume causal sufficiency and reports a PAG that can retain circles, arrowheads, and other uncertainty. A definite directed PAG edge expresses ancestry under the algorithm's assumptions, not necessarily a direct physical mechanism.
+- **PC/Fisher-Z is a comparison baseline.** It assumes causal sufficiency and linear-Gaussian relationships; the binary `failure` variable is excluded from that track. KCI processes `failure` as numeric 0/1, which can be poorly calibrated when failure events are rare. Optional setpoint-tier background knowledge encodes constraints; it is not evidence learned from the telemetry.
+- **Identification uses PAG-GAC for total effects.** Direct-effect identification and some uncertain/undirected graph cases are unsupported. `UNSUPPORTED` means this implementation did not support the requested identification; it is not proof of non-identifiability.
+- **Estimation uses additive outcome-regression g-computation** (OLS for continuous outcomes and logistic regression for binary outcomes). The default baseline is the observed mean treatment value. The estimator requires explicit single-regime confirmation and checks marginal and heuristic conditional treatment support. Those support checks do not prove positivity. A non-estimated result remains an abstention, not a numeric estimate.
+- **Offline synthetic benchmark:** [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py) defaults to three repetitions and a 400-row discovery cap. The committed [`results/discovery_benchmark.json`](results/discovery_benchmark.json) records FCI/KCI on the eight observable variables and PC/Fisher-Z on seven continuous variables, evaluated on separate 5,000-row pre- and post-shift windows from the default 10,000-row simulator. Uniform random subsampling does not establish IID observations. These benchmark results measure this synthetic setup only.
+
+## 10. Synthetic simulator
+
+The default [`configs/simulator.yaml`](configs/simulator.yaml) generates 10,000 observations and changes the coolant-to-temperature coefficient at row 5,000, from `0.85` to `0.45`. This represents reduced cooling effectiveness after a simulated coolant-pump degradation.
+
+The eight observable variables are `machine_load_setpoint`, `machine_load`, `coolant_setpoint`, `coolant_flow`, `temperature`, `vibration`, `pressure`, and `failure`. Hidden simulator state includes `internal_stress`, failure probability, the coolant coefficient, regime, and timestep; it is not part of the observable telemetry exposed by the MCP tools.
+
+The causal trap is that temperature and failure can be associated without temperature being a direct cause of failure. In the simulator, machine load contributes to temperature and to vibration/pressure, while hidden mechanical stress driven by load, vibration, and pressure drives failure. A sensor correlation alone therefore does not identify a physical failure mechanism.
+
+The simulator's `do()` API can replace the equations for `machine_load_setpoint` and `coolant_setpoint` in synthetic runs. Those interventions are simulator-only. The MCP server does not operate equipment or execute real-world interventions; its effect estimator analyzes registered observational data.
+
+## 11. Testing
+
+Install the development extra, then run:
+
+```bash
+pytest tests/test_mcp_server.py -v
+pytest -q
+```
+
+At this revision, the full suite contains 138 tests. The offline synthetic discovery benchmark can be run separately with:
 
 ```bash
 python scripts/benchmark_discovery.py --repeats 3 --samples 400
 ```
 
-## Offline Evaluation Benchmark (`causaltwin.evaluation`)
+It writes `results/discovery_benchmark.json` by default and can overwrite that report. The script's supported options are defined in [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py).
 
-- **Latent-Projection Ground Truth**: Marginalizes hidden `internal_stress` out of `GroundTruthSpec.causal_graph`, yielding 9 directed edges over the 8 observable variables (and 6 over the 7 continuous variables for the PC/Fisher-Z track, scored separately).
-- **Metrics**: Reports direct-edge skeleton precision/recall/F1, PAG endpoint compatibility (treating `o->` and `o-o` as valid unresolved ambiguity rather than orientation errors), false definite ancestral claims (using transitive reachability), pairwise skeleton Jaccard stability per `(regime, algorithm, config)` group, and `PartialSCM` ambiguity-preservation checks.
-- **Limitations**: Synthetic data, finite-sample instability, strong collinearity among load/vibration/pressure, rare binary `failure` events, and piecewise-constant `coolant_setpoint` plateaus (uniform random subsampling does not establish IID observations).
+## 12. Limitations
+
+- Finite-sample conditional-independence tests can be unstable; rare binary failures, collinearity, numeric encoding, and temporal dependence can affect discovery.
+- Regime-monitor thresholds are heuristic effect-size cutoffs, not significance tests. The monitor compares supplied windows; discovery does not automatically detect or split regimes.
+- A discovered PAG represents uncertainty and ancestry under assumptions, not a verified physical mechanism or a real-world causal graph. The PC baseline additionally assumes causal sufficiency.
+- Effect estimation relies on an additive regression model and heuristic support diagnostics. The support heuristic does not establish positivity, and data-dependent or temporal assumptions may be violated.
+- Validation and benchmark results are synthetic only. No real industrial deployment or validation is claimed.
+- The MCP server does not execute interventions on industrial equipment. Real-world intervention execution and equipment recommendations are outside this project's capabilities.
+- `UNSUPPORTED` is not proof of non-identifiability, and not every investigation will yield an identified effect or an estimate.
