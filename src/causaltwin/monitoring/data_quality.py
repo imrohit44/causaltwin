@@ -8,7 +8,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from causaltwin.engine.simulator import OBSERVABLE_COLUMNS, OperatingLimitsConfig
+from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
 
 IssueSeverity = Literal["WARNING", "FAIL"]
 OverallStatus = Literal["PASS", "WARNING", "FAIL"]

@@ -23,18 +23,8 @@ import numpy as np
 import pandas as pd
 import yaml
 
+from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
 from causaltwin.engine.ground_truth import GroundTruthSpec, SimulatorGroundTruth
-
-OBSERVABLE_COLUMNS: tuple[str, ...] = (
-    "machine_load_setpoint",
-    "machine_load",
-    "coolant_setpoint",
-    "coolant_flow",
-    "temperature",
-    "vibration",
-    "pressure",
-    "failure",
-)
 
 EVENT_LOG_COLUMNS: tuple[str, ...] = (
     "timestamp",
@@ -53,22 +43,6 @@ class SensorNoiseConfig:
     coolant_flow_std: float
     machine_load_std: float = 0.03
     internal_stress_std: float = 0.25
-
-
-@dataclass(frozen=True)
-class OperatingLimitsConfig:
-    """Physical and operational bounds for simulated factory equipment."""
-
-    load_min: float
-    load_max: float
-    coolant_flow_min: float
-    coolant_flow_max: float
-    temperature_max: float
-    vibration_max: float
-    pressure_max: float
-    temperature_min: float = 20.0
-    vibration_min: float = 0.1
-    pressure_min: float = 10.0
 
 
 @dataclass(frozen=True)

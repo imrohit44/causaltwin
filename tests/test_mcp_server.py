@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import ast
 import importlib
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -25,6 +26,33 @@ def _structured_result(result) -> dict[str, object]:
     structured = result[1]
     assert isinstance(structured, dict)
     return structured
+
+
+def _quality_dataframe(n_rows: int = 40, *, invalid_temperature: bool = False):
+    import numpy as np
+    import pandas as pd
+
+    positions = np.arange(n_rows)
+    temperature = 40.0 + (positions % 25) * 1.5
+    if invalid_temperature:
+        temperature[5] = 987.654
+    return pd.DataFrame(
+        {
+            "machine_load_setpoint": 0.2 + (positions % 20) * 0.02,
+            "machine_load": 0.25 + (positions % 25) * 0.025,
+            "coolant_setpoint": 10.0 + (positions % 15),
+            "coolant_flow": 12.0 + (positions % 17),
+            "temperature": temperature,
+            "vibration": 1.0 + (positions % 10) * 0.2,
+            "pressure": 30.0 + (positions % 30) * 3.0,
+            "failure": positions % 2,
+        },
+        index=pd.RangeIndex(n_rows),
+    )
+
+
+def _call_quality_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("assess_data_quality", arguments))
 
 
 def test_server_construction_name_and_registry_isolation() -> None:
@@ -51,7 +79,10 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
     server = server_module.create_server()
 
     tools = asyncio.run(server.list_tools())
-    assert [tool.name for tool in tools] == ["load_telemetry"]
+    assert [tool.name for tool in tools] == [
+        "load_telemetry",
+        "assess_data_quality",
+    ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
     )
@@ -163,6 +194,75 @@ def test_load_telemetry_rejects_invalid_simulator_parameters() -> None:
         _call_tool(server, {"source": "simulator", "sample_count": True})
 
 
+def test_assess_data_quality_returns_report_for_pass_warning_and_fail() -> None:
+    import pandas as pd
+
+    from causaltwin.monitoring.data_quality import (
+        DataQualityConfig,
+        TelemetryQualityMonitor,
+    )
+
+    server = server_module.create_server()
+    fixtures = (
+        (_quality_dataframe(), "PASS"),
+        (_quality_dataframe(10), "WARNING"),
+        (_quality_dataframe(invalid_temperature=True), "FAIL"),
+    )
+
+    for data, expected_status in fixtures:
+        original = data.copy(deep=True)
+        dataset_id = server.session_registry.register_dataset(data)
+        result = _structured_result(
+            _call_quality_tool(server, {"dataset_id": dataset_id})
+        )
+        expected_report = TelemetryQualityMonitor(DataQualityConfig()).assess(
+            original
+        ).to_dict()
+
+        json_safe_report = json.loads(json.dumps(expected_report))
+        assert result == {"dataset_id": dataset_id, **json_safe_report}
+        assert result["status"] == expected_status
+        assert set(result) == {
+            "dataset_id",
+            "status",
+            "n_rows",
+            "n_issues",
+            "issues",
+        }
+        pd.testing.assert_frame_equal(
+            server.session_registry.get_dataset(dataset_id), original
+        )
+        assert "987.654" not in repr(result)
+
+
+def test_assess_data_quality_validates_dataset_and_configuration() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_quality_tool(server, {"dataset_id": "ds_missing"})
+
+    dataset_id = server.session_registry.register_dataset(_quality_dataframe())
+    with pytest.raises(ToolError, match="min_observations must be positive"):
+        _call_quality_tool(
+            server, {"dataset_id": dataset_id, "min_observations": 0}
+        )
+    with pytest.raises(ToolError, match="constant_window must be greater than 1"):
+        _call_quality_tool(
+            server, {"dataset_id": dataset_id, "constant_window": 1}
+        )
+
+    tools = asyncio.run(server.list_tools())
+    quality_tool = next(tool for tool in tools if tool.name == "assess_data_quality")
+    assert set(quality_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "min_observations",
+        "constant_window",
+        "stale_repeat_threshold",
+        "max_example_indices",
+    }
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -227,10 +327,15 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                 (
                     "import sys",
                     "import asyncio",
+                    "import pandas as pd",
                     "from causaltwin.mcp.server import create_server",
                     "server = create_server()",
                     "server.session_registry",
                     "forbidden = {'causaltwin.engine.simulator', 'causaltwin.engine.ground_truth', 'causaltwin.evaluation'}",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
+                    "dataset_id = server.session_registry.register_dataset(data)",
+                    "asyncio.run(server.call_tool('assess_data_quality', {'dataset_id': dataset_id}))",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "asyncio.run(server.call_tool('load_telemetry', {'source': 'simulator', 'sample_count': 2, 'seed': 7}))",
                     "assert 'causaltwin.engine.simulator' in sys.modules",

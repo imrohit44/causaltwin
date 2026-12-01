@@ -41,6 +41,11 @@ class CausalTwinServer(FastMCP):
             description="Load observable telemetry from a local CSV file or the built-in simulator.",
             structured_output=True,
         )(self._load_telemetry)
+        self.tool(
+            name="assess_data_quality",
+            description="Assess the quality of a registered telemetry dataset without modifying it.",
+            structured_output=True,
+        )(self._assess_data_quality)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -157,6 +162,42 @@ class CausalTwinServer(FastMCP):
                 "OBSERVABLE_COLUMNS."
             )
         return data
+
+    def _assess_data_quality(
+        self,
+        dataset_id: StrictStr,
+        min_observations: StrictInt | None = None,
+        constant_window: StrictInt | None = None,
+        stale_repeat_threshold: StrictInt | None = None,
+        max_example_indices: StrictInt | None = None,
+    ) -> dict[str, Any]:
+        from causaltwin.monitoring.data_quality import (
+            DataQualityConfig,
+            TelemetryQualityMonitor,
+        )
+
+        overrides = {
+            "min_observations": min_observations,
+            "constant_window": constant_window,
+            "stale_repeat_threshold": stale_repeat_threshold,
+            "max_example_indices": max_example_indices,
+        }
+        try:
+            config = DataQualityConfig(
+                **{name: value for name, value in overrides.items() if value is not None}
+            )
+        except ValueError as exc:
+            raise ToolError(f"Invalid data-quality configuration: {exc}") from exc
+
+        try:
+            data = self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        report = TelemetryQualityMonitor(config).assess(data).to_dict()
+        return {"dataset_id": dataset_id, **report}
 
 
 def create_server() -> CausalTwinServer:
