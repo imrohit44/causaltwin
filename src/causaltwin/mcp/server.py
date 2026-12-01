@@ -147,6 +147,11 @@ class CausalTwinServer(FastMCP):
             description="Build a conservative PartialSCM from a registered dataset and discovery report.",
             structured_output=True,
         )(self._build_partial_scm)
+        self.tool(
+            name="identify_intervention",
+            description="Evaluate PAG-GAC identification for a treatment and outcome using registered artifacts.",
+            structured_output=True,
+        )(self._identify_intervention)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -493,6 +498,88 @@ class CausalTwinServer(FastMCP):
             "scm": scm.to_dict(),
         }
 
+    def _identify_intervention(
+        self,
+        dataset_id: StrictStr,
+        report_id: StrictStr,
+        model_id: StrictStr,
+        treatment: StrictStr,
+        outcome: StrictStr,
+    ) -> dict[str, Any]:
+        try:
+            self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        try:
+            report = self.session_registry.get_report(
+                report_id, dataset_id=dataset_id
+            )
+        except KeyError as exc:
+            raise ToolError(f"Unknown report_id {report_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid report_id {report_id!r} for dataset_id {dataset_id!r}: {exc}"
+            ) from exc
+
+        try:
+            scm = self.session_registry.get_scm(
+                model_id,
+                dataset_id=dataset_id,
+                report_id=report_id,
+            )
+        except KeyError as exc:
+            raise ToolError(f"Unknown model_id {model_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid model_id {model_id!r} for the supplied dataset/report: {exc}"
+            ) from exc
+
+        if treatment == outcome:
+            raise ToolError("treatment and outcome must be distinct variables.")
+        unknown_variables = [
+            variable
+            for variable in (treatment, outcome)
+            if variable not in report.variables
+        ]
+        if unknown_variables:
+            raise ToolError(
+                f"Unknown treatment/outcome variable(s) in report: {unknown_variables}."
+            )
+
+        from causaltwin.scm.identifier import InterventionIdentifier
+
+        try:
+            result = InterventionIdentifier().identify(
+                scm, report, treatment, outcome
+            )
+        except ValueError as exc:
+            raise ToolError(f"Intervention identification failed: {exc}") from exc
+
+        try:
+            identification_id = self.session_registry.register_identification(
+                result,
+                model_id=model_id,
+                report_id=report_id,
+            )
+        except KeyError as exc:
+            raise ToolError(
+                f"Unable to register intervention identification: {exc}"
+            ) from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Unable to register intervention identification: {exc}"
+            ) from exc
+
+        return {
+            "dataset_id": dataset_id,
+            "report_id": report_id,
+            "model_id": model_id,
+            "identification_id": identification_id,
+            "identification": result.to_dict(),
+        }
 
 def create_server() -> CausalTwinServer:
     """Construct a CausalTwin MCP server without starting its transport."""

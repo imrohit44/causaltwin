@@ -68,25 +68,59 @@ def _call_scm_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("build_partial_scm", arguments))
 
 
-def _make_discovery_report(data):
+def _call_identification_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("identify_intervention", arguments))
+
+
+def _make_discovery_report(
+    data, *, edges=(), status="SUCCESS", regime_label=None
+):
     from causaltwin.discovery.models import DiscoveryReport
 
     return DiscoveryReport(
-        status="SUCCESS",
+        status=status,
         algorithm="fci",
         ci_test="kci",
         alpha=0.05,
         n_rows_input=len(data),
         n_rows_used=len(data),
         variables=tuple(data.columns),
-        edges=(),
+        edges=edges,
         sampling_strategy="uniform_random",
         subsampled=False,
-        regime_label=None,
+        regime_label=regime_label,
         enforce_setpoint_tiers=False,
         assumptions=("Test report.",),
         limitations=("Test report only.",),
     )
+
+
+def _identification_dataframe():
+    import numpy as np
+    import pandas as pd
+
+    positions = np.arange(30, dtype=np.float64)
+    return pd.DataFrame(
+        {
+            "V": np.sin(positions),
+            "X": positions * 0.5 + np.cos(positions),
+            "Y": positions * 1.5 + np.sin(positions * 0.25),
+        }
+    )
+
+
+def _register_identification_artifacts(server, data, report):
+    from causaltwin.scm.builder import SCMBuilder
+
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        report, dataset_id=dataset_id
+    )
+    scm = SCMBuilder().fit(data, report)
+    model_id = server.session_registry.register_scm(
+        scm, dataset_id=dataset_id, report_id=report_id
+    )
+    return dataset_id, report_id, model_id
 
 
 def _regime_dataframe(window_size: int = 40, *, shift: float = 0.0):
@@ -136,6 +170,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
         "assess_regime_shift",
         "discover_causal_graph",
         "build_partial_scm",
+        "identify_intervention",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -651,6 +686,219 @@ def test_build_partial_scm_rejects_unknown_and_mismatched_lineage() -> None:
         )
 
 
+def test_identify_intervention_registers_gac_result() -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+
+    server = server_module.create_server()
+    data = _identification_dataframe()
+    data.iloc[0, data.columns.get_loc("V")] = 98765.4321
+    report = _make_discovery_report(
+        data,
+        edges=(
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        ),
+    )
+    dataset_id, report_id, model_id = _register_identification_artifacts(
+        server, data, report
+    )
+
+    result = _structured_result(
+        _call_identification_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "report_id": report_id,
+                "model_id": model_id,
+                "treatment": "X",
+                "outcome": "Y",
+            },
+        )
+    )
+    stored = server.session_registry.get_identification(
+        result["identification_id"],
+        model_id=model_id,
+        report_id=report_id,
+        dataset_id=dataset_id,
+    )
+
+    assert result == {
+        "dataset_id": dataset_id,
+        "report_id": report_id,
+        "model_id": model_id,
+        "identification_id": result["identification_id"],
+        "identification": stored.to_dict(),
+    }
+    assert result["identification"]["status"] == "IDENTIFIED"
+    assert result["identification"]["adjustment_set"] == ["V"]
+    assert "98765.4321" not in repr(result)
+
+    tools = asyncio.run(server.list_tools())
+    identify_tool = next(
+        tool for tool in tools if tool.name == "identify_intervention"
+    )
+    assert set(identify_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "treatment",
+        "outcome",
+    }
+    assert set(identify_tool.inputSchema["required"]) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "treatment",
+        "outcome",
+    }
+
+
+def test_identify_intervention_preserves_unsupported_and_abstention_statuses() -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+
+    cases = (
+        (
+            "UNSUPPORTED",
+            "SUCCESS",
+            (
+                DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+                DiscoveredEdge("X", "Y", "CIRCLE", "ARROW", "X o-> Y"),
+            ),
+        ),
+        ("INSUFFICIENT_INFORMATION", "INSUFFICIENT_DATA", ()),
+    )
+    for expected_status, report_status, edges in cases:
+        server = server_module.create_server()
+        data = _identification_dataframe()
+        report = _make_discovery_report(
+            data, edges=edges, status=report_status
+        )
+        dataset_id, report_id, model_id = _register_identification_artifacts(
+            server, data, report
+        )
+        result = _structured_result(
+            _call_identification_tool(
+                server,
+                {
+                    "dataset_id": dataset_id,
+                    "report_id": report_id,
+                    "model_id": model_id,
+                    "treatment": "X",
+                    "outcome": "Y",
+                },
+            )
+        )
+
+        assert result["identification"]["status"] == expected_status
+        assert result["identification"] == server.session_registry.get_identification(
+            result["identification_id"],
+            model_id=model_id,
+            report_id=report_id,
+            dataset_id=dataset_id,
+        ).to_dict()
+
+
+def test_identify_intervention_rejects_unknown_artifacts_and_lineage_mismatches() -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    data_a = _identification_dataframe()
+    report_a = _make_discovery_report(
+        data_a,
+        edges=(
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        ),
+    )
+    dataset_a, report_a_id, model_a_id = _register_identification_artifacts(
+        server, data_a, report_a
+    )
+    arguments = {
+        "dataset_id": dataset_a,
+        "report_id": report_a_id,
+        "model_id": model_a_id,
+        "treatment": "X",
+        "outcome": "Y",
+    }
+
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_identification_tool(server, {**arguments, "dataset_id": "ds_missing"})
+    with pytest.raises(ToolError, match="Unknown report_id"):
+        _call_identification_tool(server, {**arguments, "report_id": "rep_missing"})
+    with pytest.raises(ToolError, match="Unknown model_id"):
+        _call_identification_tool(server, {**arguments, "model_id": "model_missing"})
+
+    data_b = data_a.copy(deep=True)
+    data_b.iloc[0, data_b.columns.get_loc("V")] += 1.0
+    report_b = _make_discovery_report(
+        data_b,
+        edges=(
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        ),
+    )
+    dataset_b, report_b_id, _ = _register_identification_artifacts(
+        server, data_b, report_b
+    )
+    with pytest.raises(ToolError, match="belongs to dataset_id"):
+        _call_identification_tool(
+            server, {**arguments, "dataset_id": dataset_b}
+        )
+    with pytest.raises(ToolError, match="belongs to dataset_id"):
+        _call_identification_tool(
+            server,
+            {
+                **arguments,
+                "dataset_id": dataset_b,
+                "report_id": report_b_id,
+            },
+        )
+
+    report_other = _make_discovery_report(
+        data_a,
+        edges=report_a.edges,
+        regime_label="other",
+    )
+    report_other_id = server.session_registry.register_report(
+        report_other, dataset_id=dataset_a
+    )
+    from causaltwin.scm.builder import SCMBuilder
+
+    scm_other = SCMBuilder().fit(data_a, report_other)
+    model_other_id = server.session_registry.register_scm(
+        scm_other, dataset_id=dataset_a, report_id=report_other_id
+    )
+    with pytest.raises(ToolError, match="belongs to report_id"):
+        _call_identification_tool(
+            server, {**arguments, "model_id": model_other_id}
+        )
+
+
+def test_identify_intervention_rejects_invalid_treatment_and_outcome() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    data = _identification_dataframe()
+    dataset_id, report_id, model_id = _register_identification_artifacts(
+        server, data, _make_discovery_report(data)
+    )
+    arguments = {
+        "dataset_id": dataset_id,
+        "report_id": report_id,
+        "model_id": model_id,
+        "treatment": "X",
+        "outcome": "Y",
+    }
+
+    with pytest.raises(ToolError, match="Unknown treatment/outcome variable"):
+        _call_identification_tool(server, {**arguments, "treatment": "missing"})
+    with pytest.raises(ToolError, match="Unknown treatment/outcome variable"):
+        _call_identification_tool(server, {**arguments, "outcome": "missing"})
+    with pytest.raises(ToolError, match="must be distinct"):
+        _call_identification_tool(server, {**arguments, "outcome": "X"})
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -728,7 +976,11 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "discovery_result = asyncio.run(server.call_tool('discover_causal_graph', {'dataset_id': discovery_dataset_id, 'enforce_setpoint_tiers': True}))",
                     "discovery_report_id = discovery_result[1]['report_id']",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
-                    "asyncio.run(server.call_tool('build_partial_scm', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id}))",
+                    "scm_result = asyncio.run(server.call_tool('build_partial_scm', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id}))",
+                    "scm_model_id = scm_result[1]['model_id']",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "identification_result = asyncio.run(server.call_tool('identify_intervention', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id, 'model_id': scm_model_id, 'treatment': 'machine_load_setpoint', 'outcome': 'temperature'}))",
+                    "assert identification_result[1]['identification_id']",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
                     "dataset_id = server.session_registry.register_dataset(data)",
