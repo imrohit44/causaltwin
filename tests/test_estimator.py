@@ -1,0 +1,424 @@
+"""Comprehensive unit tests for CausalEffectEstimator (g-computation)."""
+
+from __future__ import annotations
+
+import ast
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
+from causaltwin.scm import (
+    CausalEffectEstimator,
+    EffectEstimatorConfig,
+    InterventionIdentifier,
+    PartialSCM,
+    SCMBuilder,
+)
+
+
+def _build_pipeline_inputs(
+    df: pd.DataFrame,
+    edges: tuple[DiscoveredEdge, ...],
+    *,
+    status: str = "SUCCESS",
+) -> tuple[DiscoveryReport, PartialSCM]:
+    report = DiscoveryReport(
+        status=status,  # type: ignore[arg-type]
+        algorithm="fci",
+        ci_test="kci",
+        alpha=0.05,
+        n_rows_input=len(df),
+        n_rows_used=len(df),
+        variables=tuple(df.columns),
+        edges=edges,
+        sampling_strategy="uniform_random",
+        subsampled=False,
+        regime_label="test_regime",
+        enforce_setpoint_tiers=False,
+        assumptions=("test",),
+        limitations=("test",),
+    )
+    scm = SCMBuilder().fit(df, report)
+    return report, scm
+
+
+def _make_confounded_continuous_df(
+    n_rows: int = 300, seed: int = 10, *, use_range_index: bool = False
+) -> tuple[pd.DataFrame, tuple[DiscoveredEdge, ...]]:
+    rng = np.random.default_rng(seed)
+    v = rng.normal(0.0, 1.0, size=n_rows)
+    c = rng.normal(0.0, 1.0, size=n_rows)
+    x = 0.35 * v + 0.40 * c + rng.normal(0.0, 1.0, size=n_rows)
+    # True causal effect of X on Y is 2.0 per unit of X
+    y = 1.0 + 2.0 * x - 1.5 * c + rng.normal(0.0, 0.4, size=n_rows)
+    idx = (
+        pd.RangeIndex(n_rows)
+        if use_range_index
+        else pd.Index(np.arange(n_rows, dtype=np.int64), name="timestamp")
+    )
+    df = pd.DataFrame({"V": v, "C": c, "X": x, "Y": y}, index=idx)
+    edges = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "Y", "TAIL", "ARROW", "C --> Y"),
+        DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+    )
+    return df, edges
+
+
+def test_identification_gate_and_abstention_statuses() -> None:
+    """Abstain on UNSUPPORTED, INSUFFICIENT_INFORMATION, direct effect, and unconfirmed regime."""
+    df, edges = _make_confounded_continuous_df()
+    report, scm = _build_pipeline_inputs(df, edges)
+    identifier = InterventionIdentifier()
+    estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=20))
+
+    # 1. Unconfirmed single_regime -> UNSUPPORTED
+    id_ok = identifier.identify(scm, report, "X", "Y")
+    res_unconf = estimator.estimate(
+        df, id_ok, scm, target_value=0.5, single_regime_confirmed=False
+    )
+    assert res_unconf.status == "UNSUPPORTED"
+    assert res_unconf.estimated_effect is None
+    json.dumps(res_unconf.to_dict(), allow_nan=False)
+
+    # 2. Direct effect -> UNSUPPORTED
+    id_direct = identifier.identify(scm, report, "X", "Y", effect_type="direct")
+    res_direct = estimator.estimate(
+        df, id_direct, scm, target_value=0.5, single_regime_confirmed=True
+    )
+    assert res_direct.status == "UNSUPPORTED"
+    assert res_direct.estimated_effect is None
+
+    # 3. Non-amenable PAG -> UNSUPPORTED
+    rep_non, scm_non = _build_pipeline_inputs(
+        df, (DiscoveredEdge("X", "Y", "CIRCLE", "ARROW", "X o-> Y"),)
+    )
+    id_non = identifier.identify(scm_non, rep_non, "X", "Y")
+    res_non = estimator.estimate(
+        df, id_non, scm_non, target_value=0.5, single_regime_confirmed=True
+    )
+    assert res_non.status == "UNSUPPORTED"
+
+    # 4. INSUFFICIENT_DATA -> INSUFFICIENT_DATA
+    rep_insuf, scm_insuf = _build_pipeline_inputs(df, (), status="INSUFFICIENT_DATA")
+    id_insuf = identifier.identify(scm_insuf, rep_insuf, "X", "Y")
+    res_insuf = estimator.estimate(
+        df, id_insuf, scm_insuf, target_value=0.5, single_regime_confirmed=True
+    )
+    assert res_insuf.status == "INSUFFICIENT_DATA"
+    assert res_insuf.estimated_effect is None
+    json.dumps(res_insuf.to_dict(), allow_nan=False)
+
+
+def test_identity_fingerprint_hidden_columns_and_invalid_data() -> None:
+    """Reject mismatched model_id/fingerprint, hidden columns, invalid binary, and NaNs."""
+    df, edges = _make_confounded_continuous_df()
+    report, scm = _build_pipeline_inputs(df, edges)
+    id_ok = InterventionIdentifier().identify(scm, report, "X", "Y")
+    estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=10))
+
+    # Hidden column rejected
+    df_hid = df.copy()
+    df_hid["internal_stress"] = 1.0
+    with pytest.raises(ValueError, match="Forbidden hidden"):
+        estimator.estimate(df_hid, id_ok, scm, target_value=0.5, single_regime_confirmed=True)
+
+    # Fingerprint mismatch rejected
+    df_mut = df.copy()
+    df_mut.loc[0, "Y"] = 999.0
+    with pytest.raises(ValueError, match="fingerprint"):
+        estimator.estimate(df_mut, id_ok, scm, target_value=0.5, single_regime_confirmed=True)
+
+    # Model ID mismatch rejected
+    df_other, _ = _make_confounded_continuous_df(seed=99)
+    _, scm_other = _build_pipeline_inputs(df_other, edges)
+    with pytest.raises(ValueError, match="model_id"):
+        estimator.estimate(df_other, id_ok, scm_other, target_value=0.5, single_regime_confirmed=True)
+
+    # NaN in data -> INSUFFICIENT_DATA
+    df_nan = df.copy()
+    df_nan.loc[5, "Y"] = np.nan
+    rep_nan, scm_nan = _build_pipeline_inputs(df_nan, edges)
+    id_nan = InterventionIdentifier().identify(scm_nan, rep_nan, "X", "Y")
+    res_nan = estimator.estimate(
+        df_nan, id_nan, scm_nan, target_value=0.5, single_regime_confirmed=True
+    )
+    assert res_nan.status == "INSUFFICIENT_DATA"
+
+    # Invalid binary failure value (2) -> ValueError
+    df_bin = df.rename(columns={"Y": "failure"}).copy()
+    df_bin["failure"] = 0
+    df_bin.loc[0, "failure"] = 2
+    edges_f = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "failure", "TAIL", "ARROW", "C --> failure"),
+        DiscoveredEdge("X", "failure", "TAIL", "ARROW", "X --> failure"),
+    )
+    rep_b, scm_b = _build_pipeline_inputs(df_bin, edges_f)
+    id_b = InterventionIdentifier().identify(scm_b, rep_b, "X", "failure")
+    with pytest.raises(ValueError, match="outside"):
+        estimator.estimate(df_bin, id_b, scm_b, target_value=0.5, single_regime_confirmed=True)
+
+
+def test_continuous_ols_and_binary_logistic_g_computation_recovery() -> None:
+    """Recover true causal contrasts for both continuous OLS and binary logistic outcomes."""
+    df, edges = _make_confounded_continuous_df(n_rows=400, seed=7)
+    report, scm = _build_pipeline_inputs(df, edges)
+    id_ok = InterventionIdentifier().identify(scm, report, "X", "Y")
+
+    estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=60, block_size=20))
+    res = estimator.estimate(
+        df,
+        id_ok,
+        scm,
+        target_value=1.0,
+        baseline_value=0.0,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res.status == "ESTIMATED"
+    assert res.estimator_name == "ols_g_computation"
+    assert res.outcome_type == "continuous"
+    assert res.bootstrap_method == "moving_block_bootstrap"
+    assert res.estimated_effect == pytest.approx(2.0, abs=0.2)
+    assert res.ci_lower is not None and res.ci_upper is not None
+    assert res.ci_lower <= res.estimated_effect <= res.ci_upper
+    json.dumps(res.to_dict(), allow_nan=False)
+
+    # Binary logistic g-computation
+    rng = np.random.default_rng(12)
+    n = 500
+    v = rng.normal(0.0, 1.0, size=n)
+    c = rng.normal(0.0, 1.0, size=n)
+    x = 0.35 * v + 0.35 * c + rng.normal(0.0, 1.0, size=n)
+    logits = -0.5 + 1.4 * x - 0.8 * c
+    probs = 1.0 / (1.0 + np.exp(-logits))
+    failure = rng.binomial(1, probs, size=n).astype(np.int64)
+    df_bin = pd.DataFrame(
+        {"V": v, "C": c, "X": x, "failure": failure},
+        index=pd.Index(np.arange(n, dtype=np.int64), name="timestamp"),
+    )
+    edges_f = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "failure", "TAIL", "ARROW", "C --> failure"),
+        DiscoveredEdge("X", "failure", "TAIL", "ARROW", "X --> failure"),
+    )
+    rep_f, scm_f = _build_pipeline_inputs(df_bin, edges_f)
+    id_f = InterventionIdentifier().identify(scm_f, rep_f, "X", "failure")
+    res_f = estimator.estimate(
+        df_bin,
+        id_f,
+        scm_f,
+        target_value=1.0,
+        baseline_value=-1.0,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res_f.status == "ESTIMATED"
+    assert res_f.estimator_name == "logistic_g_computation"
+    assert res_f.outcome_type == "binary"
+    assert 0.25 < res_f.estimated_effect < 0.75
+    json.dumps(res_f.to_dict(), allow_nan=False)
+
+
+def test_marginal_and_conditional_support_checks() -> None:
+    """Reject out-of-range marginal values and high conditional extrapolation for target or baseline."""
+    rng = np.random.default_rng(21)
+    n = 300
+    v = rng.normal(0.0, 1.0, size=n)
+    c = rng.normal(0.0, 1.0, size=n)
+    # X is tightly determined by C + V (small noise 0.05) -> marginal range is wide, conditional support is narrow
+    x = 2.0 * c + 0.1 * v + rng.normal(0.0, 0.05, size=n)
+    y = 1.0 * x + 0.5 * c + rng.normal(0.0, 0.2, size=n)
+    df = pd.DataFrame({"V": v, "C": c, "X": x, "Y": y})
+    edges = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "Y", "TAIL", "ARROW", "C --> Y"),
+        DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+    )
+    rep, scm = _build_pipeline_inputs(df, edges)
+    id_ok = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+
+    # Marginal out-of-support
+    res_marg = estimator.estimate(
+        df, id_ok, scm, target_value=float(df["X"].max() + 1.0), single_regime_confirmed=True
+    )
+    assert res_marg.status == "UNSUPPORTED"
+
+    # Target inside marginal range (0.5), baseline inside marginal range (0.0), but conditional support violated
+    res_cond_t = estimator.estimate(
+        df, id_ok, scm, target_value=1.5, baseline_value=0.0, single_regime_confirmed=True
+    )
+    assert res_cond_t.status == "UNSUPPORTED"
+    assert res_cond_t.diagnostics["target_extrapolation_fraction"] > 0.25
+    assert res_cond_t.diagnostics["baseline_extrapolation_fraction"] > 0.25
+
+
+def test_constant_rank_deficient_condition_number_and_rare_separation() -> None:
+    """Reject constant X, rank-deficient Z, high condition number, rare events, and separation."""
+    df, edges = _make_confounded_continuous_df(n_rows=120, seed=33)
+
+    # Constant treatment
+    df_cx = df.copy()
+    df_cx["X"] = 1.0
+    rep_cx, scm_cx = _build_pipeline_inputs(df_cx, edges)
+    id_cx = InterventionIdentifier().identify(scm_cx, rep_cx, "X", "Y")
+    assert (
+        CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+        .estimate(df_cx, id_cx, scm_cx, target_value=1.0, single_regime_confirmed=True)
+        .status
+        == "INSUFFICIENT_DATA"
+    )
+
+    # Exact collinearity between C and V -> rank-deficient
+    df_rank = df.copy()
+    df_rank["V"] = df_rank["C"] * 2.0
+    rep_rk, scm_rk = _build_pipeline_inputs(df_rank, edges)
+    id_rk = InterventionIdentifier().identify(scm_rk, rep_rk, "X", "Y")
+    assert (
+        CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+        .estimate(df_rank, id_rk, scm_rk, target_value=0.5, single_regime_confirmed=True)
+        .status
+        == "INSUFFICIENT_DATA"
+    )
+
+    # High standardized condition number exceeding max_condition_number
+    df_ill = df.copy()
+    df_ill["V"] = df_ill["C"] * 2.0 + np.random.default_rng(1).normal(0.0, 1e-4, size=len(df))
+    rep_ill, scm_ill = _build_pipeline_inputs(df_ill, edges)
+    id_ill = InterventionIdentifier().identify(scm_ill, rep_ill, "X", "Y")
+    res_ill = CausalEffectEstimator(
+        EffectEstimatorConfig(n_bootstrap=0, max_condition_number=100.0)
+    ).estimate(df_ill, id_ill, scm_ill, target_value=0.5, single_regime_confirmed=True)
+    assert res_ill.status == "INSUFFICIENT_DATA"
+
+    # Rare binary outcome (< 10*(len(Z)+2) = 40) -> INSUFFICIENT_DATA
+    df_rare = df.rename(columns={"Y": "failure"}).copy()
+    df_rare["failure"] = 0
+    df_rare.loc[:4, "failure"] = 1
+    edges_f = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "failure", "TAIL", "ARROW", "C --> failure"),
+        DiscoveredEdge("X", "failure", "TAIL", "ARROW", "X --> failure"),
+    )
+    rep_r, scm_r = _build_pipeline_inputs(df_rare, edges_f)
+    id_r = InterventionIdentifier().identify(scm_r, rep_r, "X", "failure")
+    assert (
+        CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+        .estimate(df_rare, id_r, scm_r, target_value=0.5, single_regime_confirmed=True)
+        .status
+        == "INSUFFICIENT_DATA"
+    )
+
+    # IRLS non-convergence / separation when max_iter is tiny or max_coef_norm is strict
+    rng = np.random.default_rng(44)
+    n = 200
+    v = rng.normal(0.0, 1.0, size=n)
+    c = rng.normal(0.0, 1.0, size=n)
+    x = 0.8 * v + 0.5 * c + rng.normal(0.0, 0.5, size=n)
+    # Perfect separation on X > 0
+    failure = (x > 0.0).astype(np.int64)
+    df_sep = pd.DataFrame({"V": v, "C": c, "X": x, "failure": failure})
+    rep_s, scm_s = _build_pipeline_inputs(df_sep, edges_f)
+    id_s = InterventionIdentifier().identify(scm_s, rep_s, "X", "failure")
+    res_sep = CausalEffectEstimator(
+        EffectEstimatorConfig(n_bootstrap=0, l2_reg=0.0, max_coef_norm=5.0)
+    ).estimate(df_sep, id_s, scm_s, target_value=0.5, single_regime_confirmed=True)
+    assert res_sep.status == "INSUFFICIENT_DATA"
+
+
+def test_bootstrap_continuity_fallback_and_convergence_threshold() -> None:
+    """Verify RangeIndex/non-contiguous fallback and null CI when bootstrap success < threshold."""
+    # RangeIndex even with temporal_continuity_confirmed=True falls back to uncalibrated row bootstrap
+    df_rng, edges = _make_confounded_continuous_df(n_rows=200, seed=50, use_range_index=True)
+    rep_rng, scm_rng = _build_pipeline_inputs(df_rng, edges)
+    id_rng = InterventionIdentifier().identify(scm_rng, rep_rng, "X", "Y")
+    res_row = CausalEffectEstimator(
+        EffectEstimatorConfig(n_bootstrap=30, block_size=20)
+    ).estimate(
+        df_rng,
+        id_rng,
+        scm_rng,
+        target_value=0.5,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res_row.bootstrap_method == "iid_bootstrap_uncalibrated_under_temporal_dependence"
+    assert res_row.ci_lower is not None
+
+    # Disabling row fallback omits CI when index is RangeIndex
+    res_no_ci = CausalEffectEstimator(
+        EffectEstimatorConfig(n_bootstrap=30, block_size=20, allow_row_bootstrap_fallback=False)
+    ).estimate(
+        df_rng,
+        id_rng,
+        scm_rng,
+        target_value=0.5,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res_no_ci.bootstrap_method == "none"
+    assert res_no_ci.ci_lower is None and res_no_ci.ci_upper is None
+
+    # Bootstrap failure threshold: force replicates to fail via tight max_coef_norm on binary fit
+    # where point estimate succeeds (barely under max_coef_norm) or min_bootstrap_success_rate=1.0
+    # with block_size=20 on 100 rows where some blocks have few positives
+    rng = np.random.default_rng(60)
+    n = 120
+    v = rng.normal(0.0, 1.0, size=n)
+    x = 0.8 * v + rng.normal(0.0, 0.5, size=n)
+    failure = np.zeros(n, dtype=np.int64)
+    # Put 30 positives clustered in first 40 rows so many blocks of size 20 have 0 positives
+    failure[:30] = 1
+    df_clus = pd.DataFrame(
+        {"V": v, "X": x, "failure": failure},
+        index=pd.Index(np.arange(n, dtype=np.int64), name="timestamp"),
+    )
+    edges_b = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("X", "failure", "TAIL", "ARROW", "X --> failure"),
+    )
+    rep_c, scm_c = _build_pipeline_inputs(df_clus, edges_b)
+    id_c = InterventionIdentifier().identify(scm_c, rep_c, "X", "failure")
+    res_fail_ci = CausalEffectEstimator(
+        EffectEstimatorConfig(
+            n_bootstrap=40,
+            block_size=20,
+            min_bootstrap_success_rate=0.95,
+            seed=1,
+        )
+    ).estimate(
+        df_clus,
+        id_c,
+        scm_c,
+        target_value=0.5,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res_fail_ci.status == "ESTIMATED"
+    assert res_fail_ci.bootstrap_success_count < res_fail_ci.bootstrap_requested_count
+    assert res_fail_ci.ci_lower is None and res_fail_ci.ci_upper is None
+    json.dumps(res_fail_ci.to_dict(), allow_nan=False)
+
+
+def test_estimator_has_no_engine_or_evaluation_imports() -> None:
+    """Confirm estimator.py has zero imports from causaltwin.engine or causaltwin.evaluation."""
+    est_path = Path(__file__).resolve().parents[1] / "src" / "causaltwin" / "scm" / "estimator.py"
+    tree = ast.parse(est_path.read_text(encoding="utf-8"))
+    forbidden = ("causaltwin.engine", "causaltwin.evaluation")
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                assert not alias.name.startswith(forbidden)
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            assert not node.module.startswith(forbidden)
