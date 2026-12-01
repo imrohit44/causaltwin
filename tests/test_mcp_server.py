@@ -377,6 +377,29 @@ def test_load_telemetry_simulator_returns_observables_and_unique_handles() -> No
     }.intersection(data.columns)
 
 
+def test_simulator_config_is_available_as_package_resource() -> None:
+    from importlib import resources
+
+    from causaltwin.engine.simulator import load_simulator_config
+
+    config_resource = resources.files("causaltwin").joinpath(
+        "configs", "simulator.yaml"
+    )
+    repository_config = (
+        Path(__file__).resolve().parents[1] / "configs" / "simulator.yaml"
+    )
+
+    assert config_resource.is_file()
+    assert config_resource.read_text(encoding="utf-8") == repository_config.read_text(
+        encoding="utf-8"
+    )
+    with resources.as_file(config_resource) as config_path:
+        config = load_simulator_config(config_path)
+
+    assert config.n_observations == 10000
+    assert config.regime_shift_timestep == 5000
+
+
 def test_load_telemetry_rejects_invalid_simulator_parameters() -> None:
     from mcp.server.fastmcp.exceptions import ToolError
 

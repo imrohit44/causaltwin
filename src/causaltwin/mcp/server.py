@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from importlib import resources
 import io
 import json
 import logging
@@ -283,8 +284,11 @@ class CausalTwinServer(FastMCP):
             load_simulator_config,
         )
 
-        config_path = Path(__file__).resolve().parents[3] / "configs" / "simulator.yaml"
-        config = load_simulator_config(config_path)
+        config_resource = resources.files("causaltwin").joinpath(
+            "configs", "simulator.yaml"
+        )
+        with resources.as_file(config_resource) as config_path:
+            config = load_simulator_config(config_path)
         simulator = FactorySimulator(config, seed=seed)
         data = simulator.run(n_samples=sample_count)
         if tuple(data.columns) != OBSERVABLE_COLUMNS:

@@ -1,0 +1,56 @@
+# CausalTwin Factory Simulator Configuration
+
+n_observations: 10000
+random_seed: 42
+regime_shift_timestep: 5000
+
+sensor_noise:
+  temperature_std: 0.75
+  vibration_std: 0.12
+  pressure_std: 0.50
+  coolant_flow_std: 0.25
+  machine_load_std: 0.03
+  internal_stress_std: 0.25
+
+operating_limits:
+  load_min: 0.10
+  load_max: 1.00
+  coolant_flow_min: 5.0
+  coolant_flow_max: 40.0
+  temperature_min: 20.0
+  temperature_max: 115.0
+  vibration_min: 0.1
+  vibration_max: 8.5
+  pressure_min: 10.0
+  pressure_max: 180.0
+
+coolant_coefficients:
+  initial: 0.85
+  degraded: 0.45
+
+structural_equations:
+  load_setpoint_mean: 0.60
+  load_setpoint_std: 0.20
+  coolant_setpoint_min: 10.0
+  coolant_setpoint_max: 35.0
+  load_tracking_gain: 1.0
+  coolant_tracking_gain: 1.0
+  temperature_ambient: 45.0
+  temperature_load_coeff: 65.0
+  vibration_base: 0.60
+  vibration_load_coeff: 5.50
+  pressure_base: 35.0
+  pressure_load_coeff: 110.0
+  stress_load_coeff: 2.50
+  stress_vibration_coeff: 0.55
+  stress_pressure_coeff: 1.00
+
+failure_model:
+  stress_intercept: -2.80
+  stress_slope: 1.60
+  stress_reference: 4.80
+
+events:
+  shift_interval: 480
+  maintenance_interval: 2000
+  coolant_adjustment_prob: 0.015
