@@ -1,0 +1,8 @@
+numpy>=1.26
+pandas>=2.1
+PyYAML>=6.0
+causal-learn<0.2,>=0.1.4.8
+mcp<2,>=1.30
+
+[dev]
+pytest>=8.0
