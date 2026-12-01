@@ -20,7 +20,7 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
-from causaltwin.engine.simulator import OBSERVABLE_COLUMNS
+from causaltwin._telemetry import OBSERVABLE_COLUMNS
 
 RegimeStatus = Literal["STABLE", "CHANGE_DETECTED", "INSUFFICIENT_DATA"]
 ShiftSeverity = Literal["LOW", "MEDIUM", "HIGH"]

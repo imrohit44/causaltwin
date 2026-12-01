@@ -55,6 +55,27 @@ def _call_quality_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("assess_data_quality", arguments))
 
 
+def _call_regime_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("assess_regime_shift", arguments))
+
+
+def _regime_dataframe(window_size: int = 40, *, shift: float = 0.0):
+    import numpy as np
+    import pandas as pd
+
+    reference = np.random.default_rng(42).normal(50.0, 1.0, size=window_size)
+    if window_size >= 30:
+        reference[0] = 987.654
+    current = reference.copy() + shift
+    return pd.DataFrame(
+        {"temperature": np.concatenate((reference, current))},
+        index=pd.Index(
+            np.arange(1000, 1000 + 2 * window_size, dtype=np.int64),
+            name="sample",
+        ),
+    )
+
+
 def test_server_construction_name_and_registry_isolation() -> None:
     from causaltwin.mcp.session import SessionRegistry
 
@@ -82,6 +103,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
     assert [tool.name for tool in tools] == [
         "load_telemetry",
         "assess_data_quality",
+        "assess_regime_shift",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -263,6 +285,137 @@ def test_assess_data_quality_validates_dataset_and_configuration() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("window_size", "shift", "expected_status"),
+    (
+        (40, 0.0, "STABLE"),
+        (40, 15.0, "CHANGE_DETECTED"),
+        (10, 0.0, "INSUFFICIENT_DATA"),
+    ),
+)
+def test_assess_regime_shift_reports_windows_without_mutation(
+    window_size: int,
+    shift: float,
+    expected_status: str,
+) -> None:
+    import pandas as pd
+
+    from causaltwin.monitoring.regime_monitor import (
+        RegimeMonitor,
+        RegimeMonitorConfig,
+    )
+
+    server = server_module.create_server()
+    data = _regime_dataframe(window_size, shift=shift)
+    original = data.copy(deep=True)
+    dataset_id = server.session_registry.register_dataset(data)
+    arguments = {
+        "dataset_id": dataset_id,
+        "reference_start": 0,
+        "reference_end": window_size,
+        "current_start": window_size,
+        "current_end": 2 * window_size,
+    }
+
+    result = _structured_result(_call_regime_tool(server, arguments))
+    expected_report = RegimeMonitor(RegimeMonitorConfig()).assess(
+        original.iloc[:window_size],
+        original.iloc[window_size:],
+    ).to_dict()
+
+    assert result == {
+        "dataset_id": dataset_id,
+        "reference_window": {
+            "start": 0,
+            "end": window_size,
+            "row_count": window_size,
+        },
+        "current_window": {
+            "start": window_size,
+            "end": 2 * window_size,
+            "row_count": window_size,
+        },
+        "report": json.loads(json.dumps(expected_report)),
+    }
+    assert result["report"]["status"] == expected_status
+    pd.testing.assert_frame_equal(
+        server.session_registry.get_dataset(dataset_id), original
+    )
+    assert "987.654" not in repr(result)
+
+
+def test_assess_regime_shift_rejects_unknown_dataset_and_invalid_ranges() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    base_arguments = {
+        "dataset_id": "ds_missing",
+        "reference_start": 0,
+        "reference_end": 10,
+        "current_start": 20,
+        "current_end": 30,
+    }
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_regime_tool(server, base_arguments)
+
+    dataset_id = server.session_registry.register_dataset(_regime_dataframe(25))
+    base_arguments["dataset_id"] = dataset_id
+    invalid_ranges = (
+        ({"reference_start": -1}, "non-negative"),
+        ({"reference_start": 10, "reference_end": 5}, "non-empty"),
+        ({"reference_start": 10, "reference_end": 10}, "non-empty"),
+        ({"current_start": 30, "current_end": 20}, "non-empty"),
+        ({"current_start": 20, "current_end": 20}, "non-empty"),
+        ({"current_start": 9}, "must not overlap"),
+        ({"current_end": 51}, "within dataset row positions"),
+    )
+    for overrides, message in invalid_ranges:
+        with pytest.raises(ToolError, match=message):
+            _call_regime_tool(server, {**base_arguments, **overrides})
+
+
+def test_assess_regime_shift_validates_config_and_exposes_only_config_fields() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    dataset_id = server.session_registry.register_dataset(_regime_dataframe())
+    with pytest.raises(ToolError, match="min_observations must be an integer of at least 3"):
+        _call_regime_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "reference_start": 0,
+                "reference_end": 40,
+                "current_start": 40,
+                "current_end": 80,
+                "min_observations": 2,
+            },
+        )
+
+    tools = asyncio.run(server.list_tools())
+    regime_tool = next(tool for tool in tools if tool.name == "assess_regime_shift")
+    assert set(regime_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "reference_start",
+        "reference_end",
+        "current_start",
+        "current_end",
+        "columns",
+        "min_observations",
+        "mean_shift_threshold",
+        "std_change_threshold",
+        "ks_stat_threshold",
+        "correlation_change_threshold",
+    }
+    assert set(regime_tool.inputSchema["required"]) == {
+        "dataset_id",
+        "reference_start",
+        "reference_end",
+        "current_start",
+        "current_end",
+    }
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -336,6 +489,8 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
                     "dataset_id = server.session_registry.register_dataset(data)",
                     "asyncio.run(server.call_tool('assess_data_quality', {'dataset_id': dataset_id}))",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "asyncio.run(server.call_tool('assess_regime_shift', {'dataset_id': dataset_id, 'reference_start': 0, 'reference_end': 1, 'current_start': 1, 'current_end': 2}))",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "asyncio.run(server.call_tool('load_telemetry', {'source': 'simulator', 'sample_count': 2, 'seed': 7}))",
                     "assert 'causaltwin.engine.simulator' in sys.modules",

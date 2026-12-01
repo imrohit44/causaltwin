@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import StrictInt, StrictStr
+from pydantic import StrictFloat, StrictInt, StrictStr
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -46,6 +46,11 @@ class CausalTwinServer(FastMCP):
             description="Assess the quality of a registered telemetry dataset without modifying it.",
             structured_output=True,
         )(self._assess_data_quality)
+        self.tool(
+            name="assess_regime_shift",
+            description="Compare two explicit telemetry windows for statistical regime shifts.",
+            structured_output=True,
+        )(self._assess_regime_shift)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -198,6 +203,89 @@ class CausalTwinServer(FastMCP):
 
         report = TelemetryQualityMonitor(config).assess(data).to_dict()
         return {"dataset_id": dataset_id, **report}
+
+    def _assess_regime_shift(
+        self,
+        dataset_id: StrictStr,
+        reference_start: StrictInt,
+        reference_end: StrictInt,
+        current_start: StrictInt,
+        current_end: StrictInt,
+        columns: list[StrictStr] | None = None,
+        min_observations: StrictInt | None = None,
+        mean_shift_threshold: StrictFloat | None = None,
+        std_change_threshold: StrictFloat | None = None,
+        ks_stat_threshold: StrictFloat | None = None,
+        correlation_change_threshold: StrictFloat | None = None,
+    ) -> dict[str, Any]:
+        try:
+            data = self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        boundaries = (reference_start, reference_end, current_start, current_end)
+        if any(boundary < 0 for boundary in boundaries):
+            raise ToolError("Window boundaries must be non-negative row positions.")
+
+        if reference_start >= reference_end:
+            raise ToolError("Reference window must be non-empty with start < end.")
+        if current_start >= current_end:
+            raise ToolError("Current window must be non-empty with start < end.")
+
+        row_count = len(data)
+        if reference_end > row_count or current_end > row_count:
+            raise ToolError(
+                f"Window boundaries must be within dataset row positions [0, {row_count}]."
+            )
+
+        if not (
+            reference_end <= current_start or current_end <= reference_start
+        ):
+            raise ToolError("Reference and current windows must not overlap.")
+
+        from causaltwin.monitoring.regime_monitor import (
+            RegimeMonitor,
+            RegimeMonitorConfig,
+        )
+
+        overrides: dict[str, Any] = {}
+        if columns is not None:
+            overrides["columns"] = tuple(columns)
+        if min_observations is not None:
+            overrides["min_observations"] = min_observations
+        if mean_shift_threshold is not None:
+            overrides["mean_shift_threshold"] = mean_shift_threshold
+        if std_change_threshold is not None:
+            overrides["std_change_threshold"] = std_change_threshold
+        if ks_stat_threshold is not None:
+            overrides["ks_stat_threshold"] = ks_stat_threshold
+        if correlation_change_threshold is not None:
+            overrides["correlation_change_threshold"] = correlation_change_threshold
+
+        try:
+            config = RegimeMonitorConfig(**overrides)
+        except ValueError as exc:
+            raise ToolError(f"Invalid regime-monitor configuration: {exc}") from exc
+
+        reference = data.iloc[reference_start:reference_end]
+        current = data.iloc[current_start:current_end]
+        report = RegimeMonitor(config).assess(reference, current).to_dict()
+        return {
+            "dataset_id": dataset_id,
+            "reference_window": {
+                "start": reference_start,
+                "end": reference_end,
+                "row_count": len(reference),
+            },
+            "current_window": {
+                "start": current_start,
+                "end": current_end,
+                "row_count": len(current),
+            },
+            "report": report,
+        }
 
 
 def create_server() -> CausalTwinServer:
