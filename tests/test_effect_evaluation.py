@@ -72,9 +72,18 @@ def test_successful_estimate_and_estimator_abstention_vs_oracle() -> None:
     estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=30, block_size=20))
 
     # 1. Successful estimate: machine_load_setpoint = 0.25 -> temperature
-    ora_sim = FactorySimulator(cfg, seed=99)
-    ora_load_df, _ = ora_sim.compare_interventions(
-        {"machine_load_setpoint": 0.25}, n_repeats=5, n_samples=500, base_seed=99
+    from causaltwin.evaluation.effect_evaluation import _compute_paired_oracle_contrast_df
+
+    obs_load_mean = float(obs_df["machine_load_setpoint"].mean())
+    ora_load_df = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="pre_shift",
+        treatment="machine_load_setpoint",
+        target_value=0.25,
+        baseline_value=obs_load_mean,
+        n_samples=500,
+        n_repeats=5,
+        base_seed=99,
     )
     res_ok = evaluate_single_intervention(
         obs_df,
@@ -97,7 +106,7 @@ def test_successful_estimate_and_estimator_abstention_vs_oracle() -> None:
     assert isinstance(res_ok["ci_contains_oracle"], bool)
     assert res_ok["sample_count"] == 500
     assert res_ok["bootstrap_method"] == "moving_block_bootstrap"
-    assert res_ok["estimand_alignment"] == "APPROXIMATE_LINEAR_CONTRAST"
+    assert res_ok["estimand_alignment"] == "ALIGNED_DO_CONTRAST"
 
     # 2. Estimator abstention: coolant_setpoint = 38.0 is above observed [10, 35]
     edges_cool = (
@@ -107,8 +116,15 @@ def test_successful_estimate_and_estimator_abstention_vs_oracle() -> None:
     )
     report_cool = _make_discovery_report(obs_df, edges_cool, regime_label="pre_shift")
     scm_cool = SCMBuilder().fit(obs_df, report_cool)
-    ora_cool_df, _ = ora_sim.compare_interventions(
-        {"coolant_setpoint": 38.0}, n_repeats=3, n_samples=500, base_seed=199
+    ora_cool_df = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="pre_shift",
+        treatment="coolant_setpoint",
+        target_value=38.0,
+        baseline_value=float(obs_df["coolant_setpoint"].mean()),
+        n_samples=500,
+        n_repeats=3,
+        base_seed=199,
     )
     res_est_abs = evaluate_single_intervention(
         obs_df,
@@ -236,8 +252,10 @@ def test_empty_and_unsupported_evaluation_inputs() -> None:
         run_effect_evaluation(bad_cfg)
 
 
-def test_binary_failure_estimated_masks_incomparable_error_and_ci() -> None:
-    """ESTIMATED binary failure retains independent effects but nulls error and CI coverage."""
+def test_binary_failure_estimated_aligned_and_mismatch_masking() -> None:
+    """Aligned binary failure populates error/CI coverage; non-aligned masks them."""
+    from causaltwin.evaluation.effect_evaluation import _compute_paired_oracle_contrast_df
+
     base_cfg = load_simulator_config(CONFIG_PATH)
     cfg = replace(base_cfg, n_observations=600, regime_shift_timestep=600)
     obs_df = FactorySimulator(cfg, seed=11).run()
@@ -249,11 +267,18 @@ def test_binary_failure_estimated_masks_incomparable_error_and_ci() -> None:
     )
     report = _make_discovery_report(obs_df, edges, regime_label="pre_shift")
     scm = SCMBuilder().fit(obs_df, report)
-    ora_df, _ = FactorySimulator(cfg, seed=99).compare_interventions(
-        {"machine_load_setpoint": 0.25}, n_repeats=3, n_samples=600, base_seed=99
+    ora_df = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="pre_shift",
+        treatment="machine_load_setpoint",
+        target_value=0.25,
+        baseline_value=float(obs_df["machine_load_setpoint"].mean()),
+        n_samples=600,
+        n_repeats=3,
+        base_seed=99,
     )
 
-    res = evaluate_single_intervention(
+    res_aligned = evaluate_single_intervention(
         obs_df,
         regime_label="pre_shift",
         discovery_report=report,
@@ -262,15 +287,37 @@ def test_binary_failure_estimated_masks_incomparable_error_and_ci() -> None:
         oracle_obs_df=ora_df,
         identifier=InterventionIdentifier(),
         estimator=CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=20, block_size=20)),
+        estimand_alignment="ALIGNED_DO_CONTRAST",
     )
-    assert res["pipeline_outcome"] == "ESTIMATED"
-    assert res["estimand_alignment"] == "NONLINEAR_BASELINE_MISMATCH"
-    assert res["estimated_effect"] is not None
-    assert res["oracle_effect"] is not None
-    assert res["absolute_estimation_error"] is None
-    assert res["ci_contains_oracle"] is None
-    assert res["failure_event_count"] == int((obs_df["failure"] == 1).sum())
-    json.dumps(res, allow_nan=False)
+    assert res_aligned["pipeline_outcome"] == "ESTIMATED"
+    assert res_aligned["estimand_alignment"] == "ALIGNED_DO_CONTRAST"
+    assert res_aligned["estimated_effect"] is not None
+    assert res_aligned["oracle_effect"] is not None
+    assert res_aligned["absolute_estimation_error"] == pytest.approx(
+        abs(res_aligned["estimated_effect"] - res_aligned["oracle_effect"]), abs=1e-12
+    )
+    assert isinstance(res_aligned["ci_contains_oracle"], bool)
+    assert res_aligned["failure_event_count"] == int((obs_df["failure"] == 1).sum())
+    json.dumps(res_aligned, allow_nan=False)
+
+    res_mismatch = evaluate_single_intervention(
+        obs_df,
+        regime_label="pre_shift",
+        discovery_report=report,
+        scm=scm,
+        spec=InterventionEvalSpec("machine_load_setpoint", 0.25, "failure"),
+        oracle_obs_df=ora_df,
+        identifier=InterventionIdentifier(),
+        estimator=CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=20, block_size=20)),
+        estimand_alignment="NONLINEAR_BASELINE_MISMATCH",
+    )
+    assert res_mismatch["pipeline_outcome"] == "ESTIMATED"
+    assert res_mismatch["estimand_alignment"] == "NONLINEAR_BASELINE_MISMATCH"
+    assert res_mismatch["estimated_effect"] is not None
+    assert res_mismatch["oracle_effect"] is not None
+    assert res_mismatch["absolute_estimation_error"] is None
+    assert res_mismatch["ci_contains_oracle"] is None
+    json.dumps(res_mismatch, allow_nan=False)
 
 
 def test_single_regime_oracle_config_uses_correct_coolant_coefficient() -> None:
@@ -303,3 +350,94 @@ def test_atomic_json_rejects_non_finite_without_clobbering(tmp_path: Path) -> No
 
     assert json.loads(out_file.read_text(encoding="utf-8")) == {"sentinel": True}
     assert list(tmp_path.iterdir()) == [out_file]
+
+
+def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify paired target-vs-mean-treatment oracle contrasts, paired seeds, and regime seed separation."""
+    from causaltwin.evaluation.effect_evaluation import _compute_paired_oracle_contrast_df
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
+
+    recorded_calls: list[tuple[dict[str, float], int | None, int | None]] = []
+    orig_intervene = FactorySimulator.intervene
+
+    def _spy_intervene(
+        self: FactorySimulator,
+        interventions: dict[str, float],
+        n_samples: int | None = None,
+        seed: int | None = None,
+    ) -> pd.DataFrame:
+        recorded_calls.append((dict(interventions), n_samples, seed))
+        return orig_intervene(self, interventions, n_samples=n_samples, seed=seed)
+
+    monkeypatch.setattr(FactorySimulator, "intervene", _spy_intervene)
+
+    # Direct verification of paired target vs baseline do()-contrast for temperature and failure
+    ora_df = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="pre_shift",
+        treatment="machine_load_setpoint",
+        target_value=0.25,
+        baseline_value=0.60,
+        n_samples=60,
+        n_repeats=3,
+        base_seed=700,
+    )
+    assert len(ora_df) == 3
+    assert len(recorded_calls) == 6
+    for idx in range(3):
+        tgt_call = recorded_calls[2 * idx]
+        base_call = recorded_calls[2 * idx + 1]
+        assert tgt_call == ({"machine_load_setpoint": 0.25}, 60, 700 + idx)
+        assert base_call == ({"machine_load_setpoint": 0.60}, 60, 700 + idx)
+
+    # Recompute repeat 0 manually to verify exact delta_temperature_mean and delta_failure_rate
+    t0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run(
+        n_samples=60, interventions={"machine_load_setpoint": 0.25}, seed=700
+    )
+    b0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run(
+        n_samples=60, interventions={"machine_load_setpoint": 0.60}, seed=700
+    )
+    assert ora_df.loc[0, "delta_temperature_mean"] == pytest.approx(
+        float(t0["temperature"].mean() - b0["temperature"].mean()), abs=1e-12
+    )
+    assert ora_df.loc[0, "delta_failure_rate"] == pytest.approx(
+        float(t0["failure"].mean() - b0["failure"].mean()), abs=1e-12
+    )
+
+    # Determinism: same inputs/seeds yield identical oracle DataFrame
+    ora_df_2 = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="pre_shift",
+        treatment="machine_load_setpoint",
+        target_value=0.25,
+        baseline_value=0.60,
+        n_samples=60,
+        n_repeats=3,
+        base_seed=700,
+    )
+    pd.testing.assert_frame_equal(ora_df, ora_df_2)
+
+    # Regime seed separation inside run_effect_evaluation
+    recorded_calls.clear()
+    payload = run_effect_evaluation(
+        cfg,
+        specs=(InterventionEvalSpec("machine_load_setpoint", 0.25, "temperature"),),
+        discovery_config=DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=40, seed=5),
+        estimator_config=EffectEstimatorConfig(n_bootstrap=0),
+        regimes=("pre_shift", "post_shift"),
+        oracle_repeats=2,
+        obs_seed=15,
+        oracle_base_seed=500,
+    )
+    # 2 regimes * 2 repeats * 2 (target + baseline) = 8 intervene calls
+    assert len(recorded_calls) == 8
+    pre_seeds = {c[2] for c in recorded_calls[:4]}
+    post_seeds = {c[2] for c in recorded_calls[4:]}
+    assert pre_seeds == {500, 501}
+    assert post_seeds == {1500, 1501}
+    assert pre_seeds.isdisjoint(post_seeds)
+    json.dumps(payload, allow_nan=False)

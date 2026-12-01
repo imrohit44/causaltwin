@@ -80,6 +80,52 @@ def _single_regime_oracle_config(
     raise ValueError(f"Unsupported regime_label {regime_label!r}.")
 
 
+def _compute_paired_oracle_contrast_df(
+    sim_config: SimulatorConfig,
+    *,
+    regime_label: str,
+    treatment: str,
+    target_value: float,
+    baseline_value: float,
+    n_samples: int,
+    n_repeats: int,
+    base_seed: int,
+) -> pd.DataFrame:
+    """Run paired single-regime do()-interventions at target and baseline treatment values.
+
+    For each repeat, executes ``do({treatment: target_value})`` and
+    ``do({treatment: baseline_value})`` under the same explicit seed and
+    regime-specific configuration, returning per-repeat outcome contrasts
+    ``E[Y | do(X=target)] - E[Y | do(X=baseline)]`` for ``temperature`` and
+    binary ``failure``.
+    """
+    ora_cfg = _single_regime_oracle_config(sim_config, regime_label, n_samples)
+    ora_sim = FactorySimulator(ora_cfg, seed=base_seed)
+
+    rows: list[dict[str, float | int]] = []
+    for idx in range(n_repeats):
+        run_seed = base_seed + idx
+        target_obs = ora_sim.intervene(
+            {treatment: target_value}, n_samples=n_samples, seed=run_seed
+        )
+        baseline_obs = ora_sim.intervene(
+            {treatment: baseline_value}, n_samples=n_samples, seed=run_seed
+        )
+        rows.append(
+            {
+                "repeat": idx,
+                "seed": run_seed,
+                "delta_temperature_mean": float(
+                    target_obs["temperature"].mean() - baseline_obs["temperature"].mean()
+                ),
+                "delta_failure_rate": float(
+                    target_obs["failure"].mean() - baseline_obs["failure"].mean()
+                ),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def evaluate_single_intervention(
     window_df: pd.DataFrame,
     *,
@@ -90,6 +136,7 @@ def evaluate_single_intervention(
     oracle_obs_df: pd.DataFrame,
     identifier: InterventionIdentifier,
     estimator: CausalEffectEstimator,
+    estimand_alignment: str = "ALIGNED_DO_CONTRAST",
 ) -> dict[str, Any]:
     """Evaluate one (treatment, target_value, outcome) against an offline oracle DataFrame."""
     if spec.outcome not in ORACLE_DELTA_COLUMNS:
@@ -131,15 +178,9 @@ def evaluate_single_intervention(
         pipeline_outcome = "ESTIMATED"
         abstention_reason = []
 
-    estimand_alignment = (
-        "APPROXIMATE_LINEAR_CONTRAST"
-        if spec.outcome == "temperature"
-        else "NONLINEAR_BASELINE_MISMATCH"
-    )
-
     if pipeline_outcome == "ESTIMATED" and estimate.estimated_effect is not None:
         est_effect: float | None = float(estimate.estimated_effect)
-        if estimand_alignment == "APPROXIMATE_LINEAR_CONTRAST":
+        if estimand_alignment == "ALIGNED_DO_CONTRAST":
             abs_error: float | None = float(abs(est_effect - oracle_effect))
             if estimate.ci_lower is not None and estimate.ci_upper is not None:
                 ci_contains: bool | None = bool(
@@ -156,10 +197,11 @@ def evaluate_single_intervention(
         ci_contains = None
 
     estimand_note = (
-        "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator "
-        "compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align "
-        "approximately for linear unclipped temperature, but differ for nonlinear "
-        "binary failure via Jensen's inequality."
+        "Both the estimator (with baseline_value=None) and the paired simulator oracle "
+        "evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within "
+        "the single-regime simulator configuration."
+        if estimand_alignment == "ALIGNED_DO_CONTRAST"
+        else "Estimator and oracle contrasts are marked non-aligned; error and CI coverage are suppressed."
     )
 
     return {
@@ -246,8 +288,8 @@ def run_effect_evaluation(
     identifier = InterventionIdentifier()
     estimator = CausalEffectEstimator(e_cfg)
 
-    # Cache oracle runs per (regime_label, treatment, target_value)
-    oracle_cache: dict[tuple[str, str, float], pd.DataFrame] = {}
+    # Cache paired oracle runs per (regime_label, treatment, target_value, baseline_mean)
+    oracle_cache: dict[tuple[str, str, float, float], pd.DataFrame] = {}
     results: list[dict[str, Any]] = []
     regime_summaries: dict[str, dict[str, Any]] = {}
 
@@ -274,17 +316,19 @@ def run_effect_evaluation(
         }
 
         for spec in specs:
-            cache_key = (reg, spec.treatment, spec.target_value)
+            observed_mean_treatment = float(window_df[spec.treatment].mean())
+            cache_key = (reg, spec.treatment, spec.target_value, observed_mean_treatment)
             if cache_key not in oracle_cache:
-                ora_cfg = _single_regime_oracle_config(sim_config, reg, len(window_df))
-                ora_sim = FactorySimulator(ora_cfg, seed=reg_ora_seed)
-                ora_obs_df, _ = ora_sim.compare_interventions(
-                    {spec.treatment: spec.target_value},
-                    n_repeats=oracle_repeats,
+                oracle_cache[cache_key] = _compute_paired_oracle_contrast_df(
+                    sim_config,
+                    regime_label=reg,
+                    treatment=spec.treatment,
+                    target_value=spec.target_value,
+                    baseline_value=observed_mean_treatment,
                     n_samples=len(window_df),
+                    n_repeats=oracle_repeats,
                     base_seed=reg_ora_seed,
                 )
-                oracle_cache[cache_key] = ora_obs_df
 
             row = evaluate_single_intervention(
                 window_df,
@@ -295,6 +339,7 @@ def run_effect_evaluation(
                 oracle_obs_df=oracle_cache[cache_key],
                 identifier=identifier,
                 estimator=estimator,
+                estimand_alignment="ALIGNED_DO_CONTRAST",
             )
             results.append(row)
 

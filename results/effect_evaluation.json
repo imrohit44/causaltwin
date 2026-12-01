@@ -1,0 +1,294 @@
+{
+  "evaluation_metadata": {
+    "generated_at_utc": "2026-12-01T14:09:25.008228+00:00",
+    "obs_seed": 42,
+    "oracle_base_seed": 10042,
+    "oracle_repeats": 10,
+    "discovery_algorithm": "fci",
+    "ci_test": "kci",
+    "regimes_evaluated": [
+      "pre_shift",
+      "post_shift"
+    ]
+  },
+  "regime_summaries": {
+    "pre_shift": {
+      "n_rows": 5000,
+      "data_quality_status": "PASS",
+      "within_window_regime_status": "CHANGE_DETECTED",
+      "discovery_status": "SUCCESS",
+      "scm_status": "ANCESTRAL_ONLY",
+      "n_discovered_edges": 5
+    },
+    "post_shift": {
+      "n_rows": 5000,
+      "data_quality_status": "PASS",
+      "within_window_regime_status": "CHANGE_DETECTED",
+      "discovery_status": "SUCCESS",
+      "scm_status": "ANCESTRAL_ONLY",
+      "n_discovered_edges": 4
+    }
+  },
+  "summary_counts": {
+    "total_evaluations": 8,
+    "estimated": 1,
+    "identification_abstentions": 1,
+    "estimator_abstentions": 6
+  },
+  "evaluations": [
+    {
+      "regime_label": "pre_shift",
+      "treatment": "machine_load_setpoint",
+      "target_value": 0.25,
+      "outcome": "temperature",
+      "pipeline_outcome": "IDENTIFICATION_ABSTENTION",
+      "identification_status": "UNSUPPORTED",
+      "identification_rigour": "UNSUPPORTED",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Non-amenable causal path machine_load_setpoint -> machine_load -> pressure -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+      ],
+      "adjustment_set": null,
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 643,
+      "estimated_effect": null,
+      "oracle_effect": -22.908441651588486,
+      "oracle_repeat_std": 1.8783843243430651,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "pre_shift",
+      "treatment": "machine_load_setpoint",
+      "target_value": 0.25,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Conditional-support extrapolation fraction exceeded threshold 0.25 (target=0.915, baseline=0.649)."
+      ],
+      "adjustment_set": [
+        "machine_load",
+        "pressure",
+        "temperature",
+        "vibration"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 643,
+      "estimated_effect": null,
+      "oracle_effect": -0.13525999999999996,
+      "oracle_repeat_std": 0.004680978055444774,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "pre_shift",
+      "treatment": "coolant_setpoint",
+      "target_value": 38.0,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Target (38.0) or baseline (22.024513514884507) is outside observed treatment range [10.052945578506083, 34.99845134672525]."
+      ],
+      "adjustment_set": [
+        "coolant_flow",
+        "machine_load",
+        "machine_load_setpoint",
+        "pressure",
+        "vibration"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 643,
+      "estimated_effect": null,
+      "oracle_effect": -13.046837296751159,
+      "oracle_repeat_std": 1.0720406045326143,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "pre_shift",
+      "treatment": "coolant_setpoint",
+      "target_value": 38.0,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Target (38.0) or baseline (22.024513514884507) is outside observed treatment range [10.052945578506083, 34.99845134672525]."
+      ],
+      "adjustment_set": [
+        "coolant_flow"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 643,
+      "estimated_effect": null,
+      "oracle_effect": -0.002300000000000002,
+      "oracle_repeat_std": 0.00421874125513497,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "post_shift",
+      "treatment": "machine_load_setpoint",
+      "target_value": 0.25,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Conditional-support extrapolation fraction exceeded threshold 0.25 (target=0.913, baseline=0.656)."
+      ],
+      "adjustment_set": [
+        "machine_load",
+        "pressure",
+        "vibration"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 693,
+      "estimated_effect": null,
+      "oracle_effect": -22.880658689033492,
+      "oracle_repeat_std": 0.7318254763580411,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "post_shift",
+      "treatment": "machine_load_setpoint",
+      "target_value": 0.25,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATED",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "ESTIMATED",
+      "abstention_reason": [],
+      "adjustment_set": [],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 693,
+      "estimated_effect": -0.04897199601722559,
+      "oracle_effect": -0.13438,
+      "oracle_repeat_std": 0.0047994907137227745,
+      "absolute_estimation_error": null,
+      "ci_lower": -0.05625438605004208,
+      "ci_upper": -0.04279150688531803,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "moving_block_bootstrap",
+      "bootstrap_success_rate": 1.0,
+      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "post_shift",
+      "treatment": "coolant_setpoint",
+      "target_value": 38.0,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Target (38.0) or baseline (23.420495160787763) is outside observed treatment range [10.485344509986053, 34.5544474406195]."
+      ],
+      "adjustment_set": [
+        "coolant_flow",
+        "machine_load",
+        "pressure",
+        "vibration"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 693,
+      "estimated_effect": null,
+      "oracle_effect": -7.095230610700381,
+      "oracle_repeat_std": 0.5138889710182015,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    },
+    {
+      "regime_label": "post_shift",
+      "treatment": "coolant_setpoint",
+      "target_value": 38.0,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "identification_status": "IDENTIFIED",
+      "identification_rigour": "FORMAL",
+      "estimation_status": "UNSUPPORTED",
+      "abstention_reason": [
+        "Target (38.0) or baseline (23.420495160787763) is outside observed treatment range [10.485344509986053, 34.5544474406195]."
+      ],
+      "adjustment_set": [
+        "coolant_flow"
+      ],
+      "discovery_algorithm": "fci",
+      "ci_test": "kci",
+      "sample_count": 5000,
+      "failure_event_count": 693,
+      "estimated_effect": null,
+      "oracle_effect": 0.0010200000000000014,
+      "oracle_repeat_std": 0.004574761681710259,
+      "absolute_estimation_error": null,
+      "ci_lower": null,
+      "ci_upper": null,
+      "ci_contains_oracle": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
+      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+    }
+  ]
+}
