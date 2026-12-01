@@ -1,8 +1,13 @@
-"""Structural Causal Model (SCM) representation package for CausalTwin."""
+"""Structural Causal Model (SCM) representation and identification package for CausalTwin."""
 
 from __future__ import annotations
 
 from causaltwin.scm.builder import SCMBuilder, compute_dataset_fingerprint
+from causaltwin.scm.identifier import (
+    InterventionIdentificationResult,
+    InterventionIdentifier,
+    is_valid_adjustment_set,
+)
 from causaltwin.scm.models import (
     AncestralSpec,
     DataProvenance,
@@ -16,9 +21,12 @@ __all__ = [
     "AncestralSpec",
     "DataProvenance",
     "DiscoveryMetadata",
+    "InterventionIdentificationResult",
+    "InterventionIdentifier",
     "ObservationalSummary",
     "PartialSCM",
     "SCMBuilder",
     "VariableModel",
     "compute_dataset_fingerprint",
+    "is_valid_adjustment_set",
 ]
