@@ -273,3 +273,128 @@ def test_identifier_has_no_engine_or_ground_truth_imports() -> None:
                 assert not alias.name.startswith("causaltwin.engine")
         elif isinstance(node, ast.ImportFrom) and node.module:
             assert not node.module.startswith("causaltwin.engine")
+
+
+def test_negative_collider_path_visibility() -> None:
+    """Collider path where internal vertex C is not a definite parent of Y does not witness visibility."""
+    rep, scm = _build_report_and_scm(
+        ("V", "C", "X", "Y"),
+        (
+            DiscoveredEdge("V", "C", "CIRCLE", "ARROW", "V o-> C"),
+            DiscoveredEdge("C", "X", "ARROW", "ARROW", "C <-> X"),
+            DiscoveredEdge("C", "Y", "CIRCLE", "ARROW", "C o-> Y"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        ),
+    )
+    res = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    assert res.status == "UNSUPPORTED"
+    assert res.rigour == "UNSUPPORTED"
+    assert any("invisible" in r for r in res.reasoning)
+
+
+def test_multi_step_collider_path_visibility() -> None:
+    """Multi-step collider path V o-> C1 <-> C2 <-> X with C1-->Y, C2-->Y witnesses visibility."""
+    rep, scm = _build_report_and_scm(
+        ("V", "C1", "C2", "X", "Y"),
+        (
+            DiscoveredEdge("V", "C1", "CIRCLE", "ARROW", "V o-> C1"),
+            DiscoveredEdge("C1", "C2", "ARROW", "ARROW", "C1 <-> C2"),
+            DiscoveredEdge("C2", "X", "ARROW", "ARROW", "C2 <-> X"),
+            DiscoveredEdge("C1", "Y", "TAIL", "ARROW", "C1 --> Y"),
+            DiscoveredEdge("C2", "Y", "TAIL", "ARROW", "C2 --> Y"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        ),
+    )
+    res = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    assert res.status == "IDENTIFIED"
+    assert res.rigour == "FORMAL"
+    assert res.adjustment_set is not None
+    assert is_valid_adjustment_set(rep, "X", "Y", ("C1", "C2"))[0] is True
+
+
+def test_disconnected_undirected_edge_rejected() -> None:
+    """Unrelated A --- B component causes whole-graph UNSUPPORTED / False rejection."""
+    rep, scm = _build_report_and_scm(
+        ("V", "X", "Y", "A", "B"),
+        (
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+            DiscoveredEdge("A", "B", "TAIL", "TAIL", "A --- B"),
+        ),
+    )
+    res = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    assert res.status == "UNSUPPORTED"
+    assert res.rigour == "UNSUPPORTED"
+    ok, reasons = is_valid_adjustment_set(rep, "X", "Y", ())
+    assert ok is False
+    assert any("---" in r for r in reasons)
+
+
+def test_cyclic_uncertain_subgraph_terminates_and_fails_closed() -> None:
+    """Three-node o-o cycle with <-> edges terminates cleanly and returns UNSUPPORTED."""
+    rep, scm = _build_report_and_scm(
+        ("X", "A", "B", "Y"),
+        (
+            DiscoveredEdge("X", "A", "CIRCLE", "CIRCLE", "X o-o A"),
+            DiscoveredEdge("A", "Y", "CIRCLE", "CIRCLE", "A o-o Y"),
+            DiscoveredEdge("Y", "X", "CIRCLE", "CIRCLE", "Y o-o X"),
+            DiscoveredEdge("X", "B", "ARROW", "ARROW", "X <-> B"),
+            DiscoveredEdge("B", "Y", "ARROW", "ARROW", "B <-> Y"),
+        ),
+    )
+    res = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    assert res.status == "UNSUPPORTED"
+    assert res.rigour == "UNSUPPORTED"
+    assert res.adjustment_set is None
+
+
+def test_vacuously_amenable_disconnected_and_blocked_non_causal_only() -> None:
+    """Disconnected X, Y and blocked-collider-only graphs satisfy GAC without inventing effects."""
+    identifier = InterventionIdentifier()
+
+    rep_disc, scm_disc = _build_report_and_scm(("X", "Y"), ())
+    res_disc = identifier.identify(scm_disc, rep_disc, "X", "Y")
+    assert res_disc.status == "IDENTIFIED"
+    assert res_disc.rigour == "FORMAL"
+    assert res_disc.adjustment_set == ()
+    payload = res_disc.to_dict()
+    assert "effect_size" not in payload
+
+    rep_blk, scm_blk = _build_report_and_scm(
+        ("X", "K", "Y"),
+        (
+            DiscoveredEdge("X", "K", "ARROW", "ARROW", "X <-> K"),
+            DiscoveredEdge("K", "Y", "ARROW", "ARROW", "K <-> Y"),
+        ),
+    )
+    res_blk = identifier.identify(scm_blk, rep_blk, "X", "Y")
+    assert res_blk.status == "IDENTIFIED"
+    assert res_blk.adjustment_set == ()
+    res_blk_open = identifier.identify(
+        scm_blk, rep_blk, "X", "Y", candidate_adjustment_set=("K",)
+    )
+    assert res_blk_open.status == "UNSUPPORTED"
+
+
+def test_invalid_candidate_adjustment_set_via_identify() -> None:
+    """Invalid caller-supplied candidate_adjustment_set (X, Y, forbidden M) never returns IDENTIFIED."""
+    identifier = InterventionIdentifier()
+    rep, scm = _build_report_and_scm(
+        ("V", "X", "M", "Y"),
+        (
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "M", "TAIL", "ARROW", "X --> M"),
+            DiscoveredEdge("M", "Y", "TAIL", "ARROW", "M --> Y"),
+        ),
+    )
+
+    for bad_set in (("X",), ("Y",), ("M",)):
+        res = identifier.identify(
+            scm, rep, "X", "Y", candidate_adjustment_set=bad_set
+        )
+        assert res.status == "UNSUPPORTED"
+        assert res.rigour == "UNSUPPORTED"
+        assert res.adjustment_set is None
+
+    with pytest.raises(ValueError, match="unknown variables"):
+        identifier.identify(scm, rep, "X", "Y", candidate_adjustment_set=("UNKNOWN",))
