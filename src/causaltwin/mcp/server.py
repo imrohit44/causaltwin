@@ -777,4 +777,9 @@ def create_server() -> CausalTwinServer:
 def main() -> None:
     """Run the CausalTwin MCP server over stdio."""
     logging.basicConfig(stream=sys.stderr, level=logging.INFO)
-    create_server().run(transport="stdio")
+    server = create_server()
+    server.session_registry
+    # Load native scientific dependencies before the stdio event loop starts.
+    from causaltwin.discovery.engine import CausalDiscoveryEngine as _DiscoveryEngine
+
+    server.run(transport="stdio")

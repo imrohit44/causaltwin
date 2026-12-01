@@ -1472,10 +1472,376 @@ def test_failure_investigation_prompt_isolated_in_fresh_process() -> None:
     assert completed.stdout == ""
 
 
+def test_stdio_client_end_to_end_mcp_workflow() -> None:
+    from datetime import timedelta
+    import tempfile
+
+    from mcp.client.session import ClientSession
+    from mcp.client.stdio import StdioServerParameters, stdio_client
+    from pydantic import AnyUrl
+
+    repository_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    src_path = str(repository_root / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (src_path, env.get("PYTHONPATH")))
+    )
+    server_params = StdioServerParameters(
+        command=sys.executable,
+        args=[
+            "-c",
+            "from causaltwin.mcp.server import main; main()",
+        ],
+        cwd=str(repository_root),
+        env=env,
+    )
+
+    async def run_workflow():
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as server_stderr:
+            async with stdio_client(
+                server_params, errlog=server_stderr
+            ) as (read_stream, write_stream):
+                async with ClientSession(
+                    read_stream,
+                    write_stream,
+                    read_timeout_seconds=timedelta(seconds=120),
+                ) as client:
+                    await client.initialize()
+
+                    tools = await client.list_tools()
+                    tool_map = {tool.name: tool for tool in tools.tools}
+                    expected_properties = {
+                        "load_telemetry": {
+                            "source",
+                            "path",
+                            "sample_count",
+                            "seed",
+                        },
+                        "assess_data_quality": {
+                            "dataset_id",
+                            "min_observations",
+                            "constant_window",
+                            "stale_repeat_threshold",
+                            "max_example_indices",
+                        },
+                        "assess_regime_shift": {
+                            "dataset_id",
+                            "reference_start",
+                            "reference_end",
+                            "current_start",
+                            "current_end",
+                            "columns",
+                            "min_observations",
+                            "mean_shift_threshold",
+                            "std_change_threshold",
+                            "ks_stat_threshold",
+                            "correlation_change_threshold",
+                        },
+                        "discover_causal_graph": {
+                            "dataset_id",
+                            "algorithm",
+                            "ci_test",
+                            "alpha",
+                            "max_samples",
+                            "seed",
+                            "enforce_setpoint_tiers",
+                            "min_failure_events",
+                            "subsampling_strategy",
+                        },
+                        "build_partial_scm": {
+                            "dataset_id",
+                            "report_id",
+                            "dataset_version",
+                            "assumed_exogenous_roots",
+                        },
+                        "identify_intervention": {
+                            "dataset_id",
+                            "report_id",
+                            "model_id",
+                            "treatment",
+                            "outcome",
+                        },
+                        "estimate_causal_effect": {
+                            "dataset_id",
+                            "report_id",
+                            "model_id",
+                            "identification_id",
+                            "target_value",
+                            "baseline_value",
+                            "single_regime_confirmed",
+                            "temporal_continuity_confirmed",
+                        },
+                    }
+                    assert set(tool_map) == set(expected_properties)
+                    for name, properties in expected_properties.items():
+                        assert set(tool_map[name].inputSchema["properties"]) == properties
+
+                    expected_required = {
+                        "load_telemetry": {"source"},
+                        "assess_data_quality": {"dataset_id"},
+                        "assess_regime_shift": {
+                            "dataset_id",
+                            "reference_start",
+                            "reference_end",
+                            "current_start",
+                            "current_end",
+                        },
+                        "discover_causal_graph": {"dataset_id"},
+                        "build_partial_scm": {"dataset_id", "report_id"},
+                        "identify_intervention": {
+                            "dataset_id",
+                            "report_id",
+                            "model_id",
+                            "treatment",
+                            "outcome",
+                        },
+                        "estimate_causal_effect": {
+                            "dataset_id",
+                            "report_id",
+                            "model_id",
+                            "identification_id",
+                            "target_value",
+                        },
+                    }
+                    for name, required in expected_required.items():
+                        assert set(tool_map[name].inputSchema["required"]) == required
+
+                    templates = await client.list_resource_templates()
+                    graph_template = next(
+                        template
+                        for template in templates.resourceTemplates
+                        if template.name == "causaltwin_graph"
+                    )
+                    assert graph_template.uriTemplate == _GRAPH_RESOURCE_URI_TEMPLATE
+                    assert graph_template.mimeType == "application/json"
+
+                    prompts = await client.list_prompts()
+                    investigation_prompt = next(
+                        prompt
+                        for prompt in prompts.prompts
+                        if prompt.name == "investigate_industrial_failure"
+                    )
+                    assert [
+                        argument.name for argument in investigation_prompt.arguments
+                    ] == ["dataset_id", "report_id", "model_id"]
+                    assert all(
+                        argument.required
+                        for argument in investigation_prompt.arguments
+                    )
+
+                    invalid_regime = await client.call_tool(
+                        "assess_regime_shift", {"dataset_id": "ds_missing"}
+                    )
+                    assert invalid_regime.isError
+
+                    def structured(result):
+                        assert not result.isError, result.content
+                        assert isinstance(result.structuredContent, dict)
+                        return result.structuredContent
+
+                    loaded = structured(
+                        await client.call_tool(
+                            "load_telemetry",
+                            {
+                                "source": "simulator",
+                                "sample_count": 240,
+                                "seed": 17,
+                            },
+                        )
+                    )
+                    dataset_id = loaded["dataset_id"]
+                    assert loaded["row_count"] == 240
+                    assert set(loaded["columns"]) == {
+                        "machine_load_setpoint",
+                        "machine_load",
+                        "coolant_setpoint",
+                        "coolant_flow",
+                        "temperature",
+                        "vibration",
+                        "pressure",
+                        "failure",
+                    }
+                    assert "data" not in loaded
+
+                    quality = structured(
+                        await client.call_tool(
+                            "assess_data_quality", {"dataset_id": dataset_id}
+                        )
+                    )
+                    assert quality["dataset_id"] == dataset_id
+                    assert quality["n_rows"] == loaded["row_count"]
+                    assert quality["status"] in {"PASS", "WARNING", "FAIL"}
+                    assert "data" not in quality
+
+                    regime = structured(
+                        await client.call_tool(
+                            "assess_regime_shift",
+                            {
+                                "dataset_id": dataset_id,
+                                "reference_start": 0,
+                                "reference_end": 80,
+                                "current_start": 80,
+                                "current_end": 160,
+                            },
+                        )
+                    )
+                    assert regime["dataset_id"] == dataset_id
+                    assert regime["reference_window"] == {
+                        "start": 0,
+                        "end": 80,
+                        "row_count": 80,
+                    }
+                    assert regime["current_window"] == {
+                        "start": 80,
+                        "end": 160,
+                        "row_count": 80,
+                    }
+                    assert regime["report"]["status"] in {
+                        "STABLE",
+                        "CHANGE_DETECTED",
+                        "INSUFFICIENT_DATA",
+                    }
+
+                    discovery = structured(
+                        await client.call_tool(
+                            "discover_causal_graph",
+                            {
+                                "dataset_id": dataset_id,
+                                "algorithm": "pc",
+                                "ci_test": "fisherz",
+                                "max_samples": 30,
+                                "seed": 17,
+                                "enforce_setpoint_tiers": True,
+                            },
+                        )
+                    )
+                    report_id = discovery["report_id"]
+                    assert discovery["dataset_id"] == dataset_id
+                    assert discovery["report"]["algorithm"] == "pc"
+                    assert discovery["report"]["ci_test"] == "fisherz"
+
+                    scm_result = structured(
+                        await client.call_tool(
+                            "build_partial_scm",
+                            {"dataset_id": dataset_id, "report_id": report_id},
+                        )
+                    )
+                    model_id = scm_result["model_id"]
+                    assert scm_result["dataset_id"] == dataset_id
+                    assert scm_result["report_id"] == report_id
+                    assert (
+                        scm_result["scm"]["data_provenance"]["dataset_fingerprint"]
+                        == loaded["dataset_fingerprint"]
+                    )
+
+                    resource_uri = (
+                        f"causaltwin://datasets/{dataset_id}/reports/{report_id}/"
+                        f"models/{model_id}/graph"
+                    )
+                    resource = await client.read_resource(AnyUrl(resource_uri))
+                    assert len(resource.contents) == 1
+                    assert resource.contents[0].mimeType == "application/json"
+                    graph_payload = json.loads(resource.contents[0].text)
+                    assert graph_payload == {
+                        "dataset_id": dataset_id,
+                        "report_id": report_id,
+                        "model_id": model_id,
+                        "report": discovery["report"],
+                        "scm": scm_result["scm"],
+                    }
+                    assert "data" not in graph_payload
+                    json.dumps(graph_payload, allow_nan=False)
+
+                    identification = structured(
+                        await client.call_tool(
+                            "identify_intervention",
+                            {
+                                "dataset_id": dataset_id,
+                                "report_id": report_id,
+                                "model_id": model_id,
+                                "treatment": "machine_load_setpoint",
+                                "outcome": "temperature",
+                            },
+                        )
+                    )
+                    identification_id = identification["identification_id"]
+                    assert identification["dataset_id"] == dataset_id
+                    assert identification["report_id"] == report_id
+                    assert identification["model_id"] == model_id
+                    assert identification["identification"]["model_id"] == model_id
+                    assert identification["identification"]["status"] in {
+                        "IDENTIFIED",
+                        "INSUFFICIENT_INFORMATION",
+                        "UNSUPPORTED",
+                    }
+                    assert "data" not in identification
+
+                    estimate = None
+                    if identification["identification"]["status"] == "IDENTIFIED":
+                        estimate = structured(
+                            await client.call_tool(
+                                "estimate_causal_effect",
+                                {
+                                    "dataset_id": dataset_id,
+                                    "report_id": report_id,
+                                    "model_id": model_id,
+                                    "identification_id": identification_id,
+                                    "target_value": 0.5,
+                                },
+                            )
+                        )
+                        assert estimate["dataset_id"] == dataset_id
+                        assert estimate["report_id"] == report_id
+                        assert estimate["model_id"] == model_id
+                        assert estimate["identification_id"] == identification_id
+                        assert estimate["estimate"]["status"] in {
+                            "ESTIMATED",
+                            "INSUFFICIENT_DATA",
+                            "UNSUPPORTED",
+                        }
+                        if estimate["estimate"]["status"] != "ESTIMATED":
+                            assert estimate["estimate"]["estimated_effect"] is None
+
+                    prompt_result = await client.get_prompt(
+                        "investigate_industrial_failure",
+                        {
+                            "dataset_id": dataset_id,
+                            "report_id": report_id,
+                            "model_id": model_id,
+                        },
+                    )
+                    assert len(prompt_result.messages) == 1
+                    assert prompt_result.messages[0].role == "user"
+                    prompt_text = prompt_result.messages[0].content.text
+                    assert dataset_id in prompt_text
+                    assert report_id in prompt_text
+                    assert model_id in prompt_text
+                    assert resource_uri in prompt_text
+                    assert "Never invent window boundaries" in prompt_text
+
+            server_stderr.seek(0)
+            return identification, estimate, server_stderr.read()
+
+    identification_result, estimate_result, server_stderr = asyncio.run(
+        run_workflow()
+    )
+    assert "Processing request" in server_stderr
+    if identification_result["identification"]["status"] == "IDENTIFIED":
+        assert estimate_result is not None
+    else:
+        assert estimate_result is None
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
+    registry_accesses: list[bool] = []
 
     class FakeServer:
+        @property
+        def session_registry(self):
+            registry_accesses.append(True)
+            return object()
+
         def run(self, *, transport: str) -> None:
             transports.append(transport)
 
@@ -1484,6 +1850,7 @@ def test_main_runs_stdio_transport(monkeypatch) -> None:
     server_module.main()
 
     assert transports == ["stdio"]
+    assert registry_accesses == [True]
 
 
 def test_importing_server_does_not_write_to_stdout(capsys) -> None:
