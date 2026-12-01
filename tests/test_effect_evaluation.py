@@ -234,3 +234,72 @@ def test_empty_and_unsupported_evaluation_inputs() -> None:
     bad_cfg = replace(base_cfg, n_observations=50, regime_shift_timestep=50)
     with pytest.raises(ValueError, match="exceed regime_shift_timestep"):
         run_effect_evaluation(bad_cfg)
+
+
+def test_binary_failure_estimated_masks_incomparable_error_and_ci() -> None:
+    """ESTIMATED binary failure retains independent effects but nulls error and CI coverage."""
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=600, regime_shift_timestep=600)
+    obs_df = FactorySimulator(cfg, seed=11).run()
+
+    edges = (
+        DiscoveredEdge("machine_load_setpoint", "machine_load", "TAIL", "ARROW", "machine_load_setpoint --> machine_load"),
+        DiscoveredEdge("machine_load", "failure", "TAIL", "ARROW", "machine_load --> failure"),
+        DiscoveredEdge("coolant_flow", "machine_load_setpoint", "CIRCLE", "ARROW", "coolant_flow o-> machine_load_setpoint"),
+    )
+    report = _make_discovery_report(obs_df, edges, regime_label="pre_shift")
+    scm = SCMBuilder().fit(obs_df, report)
+    ora_df, _ = FactorySimulator(cfg, seed=99).compare_interventions(
+        {"machine_load_setpoint": 0.25}, n_repeats=3, n_samples=600, base_seed=99
+    )
+
+    res = evaluate_single_intervention(
+        obs_df,
+        regime_label="pre_shift",
+        discovery_report=report,
+        scm=scm,
+        spec=InterventionEvalSpec("machine_load_setpoint", 0.25, "failure"),
+        oracle_obs_df=ora_df,
+        identifier=InterventionIdentifier(),
+        estimator=CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=20, block_size=20)),
+    )
+    assert res["pipeline_outcome"] == "ESTIMATED"
+    assert res["estimand_alignment"] == "NONLINEAR_BASELINE_MISMATCH"
+    assert res["estimated_effect"] is not None
+    assert res["oracle_effect"] is not None
+    assert res["absolute_estimation_error"] is None
+    assert res["ci_contains_oracle"] is None
+    assert res["failure_event_count"] == int((obs_df["failure"] == 1).sum())
+    json.dumps(res, allow_nan=False)
+
+
+def test_single_regime_oracle_config_uses_correct_coolant_coefficient() -> None:
+    """Verify pre_shift uses initial (0.85) and post_shift uses degraded (0.45) coefficient."""
+    from causaltwin.evaluation.effect_evaluation import _single_regime_oracle_config
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    pre_cfg = _single_regime_oracle_config(base_cfg, "pre_shift", 150)
+    post_cfg = _single_regime_oracle_config(base_cfg, "post_shift", 150)
+
+    pre_sim = FactorySimulator(pre_cfg, seed=7)
+    pre_sim.run()
+    pre_coeff = pre_sim.get_ground_truth().get_latent_state()["coolant_coefficient"].to_numpy()
+    assert np.allclose(pre_coeff, base_cfg.coolant_coefficients.initial)
+
+    post_sim = FactorySimulator(post_cfg, seed=7)
+    post_sim.run()
+    post_coeff = post_sim.get_ground_truth().get_latent_state()["coolant_coefficient"].to_numpy()
+    assert np.allclose(post_coeff, base_cfg.coolant_coefficients.degraded)
+
+
+def test_atomic_json_rejects_non_finite_without_clobbering(tmp_path: Path) -> None:
+    """NaN/Inf payloads raise ValueError, preserve existing file, and leave no temp files."""
+    out_file = tmp_path / "eval.json"
+    out_file.write_text('{"sentinel": true}', encoding="utf-8")
+
+    for bad_val in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError):
+            write_effect_evaluation_json({"bad": bad_val}, out_file)
+
+    assert json.loads(out_file.read_text(encoding="utf-8")) == {"sentinel": True}
+    assert list(tmp_path.iterdir()) == [out_file]

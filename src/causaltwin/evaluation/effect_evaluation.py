@@ -95,11 +95,7 @@ def evaluate_single_intervention(
     if spec.outcome not in ORACLE_DELTA_COLUMNS:
         raise ValueError(f"Unsupported oracle outcome {spec.outcome!r}.")
 
-    oracle_col = ORACLE_DELTA_COLUMNS[spec.outcome]
-    oracle_vals = oracle_obs_df[oracle_col].to_numpy(dtype=np.float64)
-    oracle_effect = float(np.mean(oracle_vals))
-    oracle_std = float(np.std(oracle_vals, ddof=1)) if len(oracle_vals) > 1 else 0.0
-
+    # 1-2. Run identification and estimation strictly before inspecting oracle outputs
     identification: InterventionIdentificationResult = identifier.identify(
         scm, discovery_report, spec.treatment, spec.outcome, effect_type="total"
     )
@@ -112,6 +108,12 @@ def evaluate_single_intervention(
         single_regime_confirmed=True,
         temporal_continuity_confirmed=True,
     )
+
+    # 3. Oracle comparison runs only after the causal pipeline has finished
+    oracle_col = ORACLE_DELTA_COLUMNS[spec.outcome]
+    oracle_vals = oracle_obs_df[oracle_col].to_numpy(dtype=np.float64)
+    oracle_effect = float(np.mean(oracle_vals))
+    oracle_std = float(np.std(oracle_vals, ddof=1)) if len(oracle_vals) > 1 else 0.0
 
     failure_count = (
         int(np.sum(window_df["failure"].to_numpy() == 1))
@@ -129,25 +131,30 @@ def evaluate_single_intervention(
         pipeline_outcome = "ESTIMATED"
         abstention_reason = []
 
+    estimand_alignment = (
+        "APPROXIMATE_LINEAR_CONTRAST"
+        if spec.outcome == "temperature"
+        else "NONLINEAR_BASELINE_MISMATCH"
+    )
+
     if pipeline_outcome == "ESTIMATED" and estimate.estimated_effect is not None:
         est_effect: float | None = float(estimate.estimated_effect)
-        abs_error: float | None = float(abs(est_effect - oracle_effect))
-        if estimate.ci_lower is not None and estimate.ci_upper is not None:
-            ci_contains: bool | None = bool(
-                estimate.ci_lower <= oracle_effect <= estimate.ci_upper
-            )
+        if estimand_alignment == "APPROXIMATE_LINEAR_CONTRAST":
+            abs_error: float | None = float(abs(est_effect - oracle_effect))
+            if estimate.ci_lower is not None and estimate.ci_upper is not None:
+                ci_contains: bool | None = bool(
+                    estimate.ci_lower <= oracle_effect <= estimate.ci_upper
+                )
+            else:
+                ci_contains = None
         else:
+            abs_error = None
             ci_contains = None
     else:
         est_effect = None
         abs_error = None
         ci_contains = None
 
-    estimand_alignment = (
-        "APPROXIMATE_LINEAR_CONTRAST"
-        if spec.outcome == "temperature"
-        else "NONLINEAR_BASELINE_MISMATCH"
-    )
     estimand_note = (
         "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator "
         "compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align "
@@ -244,7 +251,8 @@ def run_effect_evaluation(
     results: list[dict[str, Any]] = []
     regime_summaries: dict[str, dict[str, Any]] = {}
 
-    for reg in regimes:
+    for reg_idx, reg in enumerate(regimes):
+        reg_ora_seed = ora_seed + reg_idx * 1_000
         window_df = windows[reg]
         dq_report = quality_monitor.assess(window_df)
         mid = len(window_df) // 2
@@ -269,12 +277,12 @@ def run_effect_evaluation(
             cache_key = (reg, spec.treatment, spec.target_value)
             if cache_key not in oracle_cache:
                 ora_cfg = _single_regime_oracle_config(sim_config, reg, len(window_df))
-                ora_sim = FactorySimulator(ora_cfg, seed=ora_seed)
+                ora_sim = FactorySimulator(ora_cfg, seed=reg_ora_seed)
                 ora_obs_df, _ = ora_sim.compare_interventions(
                     {spec.treatment: spec.target_value},
                     n_repeats=oracle_repeats,
                     n_samples=len(window_df),
-                    base_seed=ora_seed,
+                    base_seed=reg_ora_seed,
                 )
                 oracle_cache[cache_key] = ora_obs_df
 
