@@ -422,3 +422,156 @@ def test_estimator_has_no_engine_or_evaluation_imports() -> None:
                 assert not alias.name.startswith(forbidden)
         elif isinstance(node, ast.ImportFrom) and node.module:
             assert not node.module.startswith(forbidden)
+
+
+def test_non_finite_condition_number_returns_insufficient_data(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Non-finite standardized condition numbers must abstain cleanly without crashing."""
+    df, edges = _make_confounded_continuous_df(n_rows=100, seed=77)
+    rep, scm = _build_pipeline_inputs(df, edges)
+    id_ok = InterventionIdentifier().identify(scm, rep, "X", "Y")
+    monkeypatch.setattr(np.linalg, "cond", lambda _mat: np.inf)
+
+    res = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0)).estimate(
+        df, id_ok, scm, target_value=0.5, single_regime_confirmed=True
+    )
+    assert res.status == "INSUFFICIENT_DATA"
+    assert res.estimated_effect is None
+    assert res.diagnostics["standardized_condition_number"] is None
+    json.dumps(res.to_dict(), allow_nan=False)
+
+
+def test_logistic_irls_scale_invariance() -> None:
+    """Equivalent binary data on vastly different scales yields consistent effects."""
+    rng = np.random.default_rng(101)
+    n = 400
+    v = rng.normal(0.0, 1.0, size=n)
+    c = rng.normal(0.0, 1.0, size=n)
+    x = 0.35 * v + 0.35 * c + rng.normal(0.0, 1.0, size=n)
+    logits = -0.3 + 1.2 * x - 0.7 * c
+    probs = 1.0 / (1.0 + np.exp(-logits))
+    failure = rng.binomial(1, probs, size=n).astype(np.int64)
+
+    edges_f = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("C", "X", "TAIL", "ARROW", "C --> X"),
+        DiscoveredEdge("C", "failure", "TAIL", "ARROW", "C --> failure"),
+        DiscoveredEdge("X", "failure", "TAIL", "ARROW", "X --> failure"),
+    )
+    df_raw = pd.DataFrame({"V": v, "C": c, "X": x, "failure": failure})
+    rep_raw, scm_raw = _build_pipeline_inputs(df_raw, edges_f)
+    id_raw = InterventionIdentifier().identify(scm_raw, rep_raw, "X", "failure")
+
+    # Rescale predictors by 1e-4 (would exceed unstandardized max_coef_norm=25) and 1e4
+    df_scaled = pd.DataFrame(
+        {
+            "V": v * 1e-3,
+            "C": c * 1e4 - 1000.0,
+            "X": x * 1e-4 + 50.0,
+            "failure": failure,
+        }
+    )
+    rep_sc, scm_sc = _build_pipeline_inputs(df_scaled, edges_f)
+    id_sc = InterventionIdentifier().identify(scm_sc, rep_sc, "X", "failure")
+
+    est = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+    res_raw = est.estimate(
+        df_raw,
+        id_raw,
+        scm_raw,
+        target_value=1.0,
+        baseline_value=-1.0,
+        single_regime_confirmed=True,
+    )
+    res_sc = est.estimate(
+        df_scaled,
+        id_sc,
+        scm_sc,
+        target_value=1.0 * 1e-4 + 50.0,
+        baseline_value=-1.0 * 1e-4 + 50.0,
+        single_regime_confirmed=True,
+    )
+    assert res_raw.status == "ESTIMATED"
+    assert res_sc.status == "ESTIMATED"
+    assert res_sc.estimated_target_mean == pytest.approx(res_raw.estimated_target_mean, abs=1e-6)
+    assert res_sc.estimated_baseline_mean == pytest.approx(res_raw.estimated_baseline_mean, abs=1e-6)
+    assert res_sc.estimated_effect == pytest.approx(res_raw.estimated_effect, abs=1e-6)
+
+
+def test_empty_adjustment_set_default_baseline_gapped_index_and_constant_z() -> None:
+    """Cover empty adjustment set, default baseline mean, gapped integer index, and constant Z."""
+    rng = np.random.default_rng(202)
+    n = 150
+    v = rng.normal(0.0, 1.0, size=n)
+    x = 2.0 + 0.5 * v + rng.normal(0.0, 1.0, size=n)
+    y = 0.5 + 1.5 * x + rng.normal(0.0, 0.2, size=n)
+    df_unconf = pd.DataFrame({"V": v, "X": x, "Y": y})
+    edges_unconf = (
+        DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+        DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+    )
+    rep_u, scm_u = _build_pipeline_inputs(df_unconf, edges_unconf)
+    id_u = InterventionIdentifier().identify(
+        scm_u, rep_u, "X", "Y", candidate_adjustment_set=()
+    )
+    assert id_u.status == "IDENTIFIED"
+    assert id_u.adjustment_set == ()
+
+    est = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=20, block_size=20))
+    res_u = est.estimate(
+        df_unconf,
+        id_u,
+        scm_u,
+        target_value=3.0,
+        baseline_value=None,
+        single_regime_confirmed=True,
+    )
+    assert res_u.status == "ESTIMATED"
+    assert res_u.adjustment_set == ()
+    assert res_u.baseline_value == pytest.approx(float(df_unconf["X"].mean()), abs=1e-12)
+    assert res_u.estimated_effect == pytest.approx(
+        res_u.estimated_target_mean - res_u.estimated_baseline_mean, abs=1e-12
+    )
+    assert res_u.estimated_effect == pytest.approx(
+        1.5 * (3.0 - float(df_unconf["X"].mean())), abs=0.15
+    )
+
+    # Marginal support gate still applies when adjustment_set == ()
+    res_u_oob = est.estimate(
+        df_unconf,
+        id_u,
+        scm_u,
+        target_value=float(df_unconf["X"].max() + 1.0),
+        single_regime_confirmed=True,
+    )
+    assert res_u_oob.status == "UNSUPPORTED"
+    assert res_u_oob.estimated_effect is None
+
+    # Gapped integer index with temporal_continuity_confirmed=True must not use moving-block bootstrap
+    df_gap, edges_gap = _make_confounded_continuous_df(n_rows=150, seed=55)
+    gapped_idx = np.arange(150, dtype=np.int64)
+    gapped_idx[25:] += 2
+    df_gap.index = pd.Index(gapped_idx, name="timestamp")
+    rep_g, scm_g = _build_pipeline_inputs(df_gap, edges_gap)
+    id_g = InterventionIdentifier().identify(scm_g, rep_g, "X", "Y")
+    res_g = est.estimate(
+        df_gap,
+        id_g,
+        scm_g,
+        target_value=0.5,
+        single_regime_confirmed=True,
+        temporal_continuity_confirmed=True,
+    )
+    assert res_g.status == "ESTIMATED"
+    assert res_g.bootstrap_method == "iid_bootstrap_uncalibrated_under_temporal_dependence"
+
+    # Constant adjustment variable C -> INSUFFICIENT_DATA
+    df_cz, edges_cz = _make_confounded_continuous_df(n_rows=100, seed=66)
+    df_cz["C"] = 3.5
+    rep_cz, scm_cz = _build_pipeline_inputs(df_cz, edges_cz)
+    id_cz = InterventionIdentifier().identify(scm_cz, rep_cz, "X", "Y")
+    res_cz = est.estimate(df_cz, id_cz, scm_cz, target_value=0.5, single_regime_confirmed=True)
+    assert res_cz.status == "INSUFFICIENT_DATA"
+    assert res_cz.estimated_effect is None
+    assert res_cz.ci_lower is None and res_cz.ci_upper is None

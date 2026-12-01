@@ -206,14 +206,20 @@ def _fit_logistic_irls_g_computation(
     tol: float,
     max_coef_norm: float,
 ) -> tuple[float, float, float] | None:
-    """Fit additive logistic regression via NumPy IRLS with weak L2 regularization."""
+    """Fit additive logistic regression via NumPy IRLS on standardized predictors with weak L2."""
     n = len(y)
     ones = np.ones((n, 1), dtype=np.float64)
-    design = (
-        np.hstack([ones, x[:, None], z])
-        if z.shape[1] > 0
-        else np.hstack([ones, x[:, None]])
-    )
+    xz_raw = np.hstack([x[:, None], z]) if z.shape[1] > 0 else x[:, None]
+    xz_mean = np.mean(xz_raw, axis=0)
+    xz_std = np.std(xz_raw, axis=0, ddof=1)
+    if not (
+        np.all(np.isfinite(xz_mean))
+        and np.all(np.isfinite(xz_std))
+        and np.all(xz_std > 1e-12)
+    ):
+        return None
+    xz_scaled = (xz_raw - xz_mean) / xz_std
+    design = np.hstack([ones, xz_scaled])
     p_dim = design.shape[1]
     if np.linalg.matrix_rank(design) < p_dim:
         return None
@@ -240,7 +246,7 @@ def _fit_logistic_irls_g_computation(
 
         if not np.all(np.isfinite(beta_new)):
             return None
-        if np.max(np.abs(beta_new)) > max_coef_norm:
+        if np.max(np.abs(beta_new[1:])) > max_coef_norm:
             return None
         if np.max(np.abs(beta_new - beta)) < tol:
             beta = beta_new
@@ -251,10 +257,12 @@ def _fit_logistic_irls_g_computation(
     if not converged:
         return None
 
+    t_scaled = (target_val - xz_mean[0]) / xz_std[0]
+    b_scaled = (baseline_val - xz_mean[0]) / xz_std[0]
     d_target = design.copy()
-    d_target[:, 1] = target_val
+    d_target[:, 1] = t_scaled
     d_base = design.copy()
-    d_base[:, 1] = baseline_val
+    d_base[:, 1] = b_scaled
     prob_t = 1.0 / (1.0 + np.exp(-np.clip(d_target @ beta, -30.0, 30.0)))
     prob_b = 1.0 / (1.0 + np.exp(-np.clip(d_base @ beta, -30.0, 30.0)))
     if not (np.all(np.isfinite(prob_t)) and np.all(np.isfinite(prob_b))):
@@ -577,7 +585,11 @@ class CausalEffectEstimator:
                 reasoning=(
                     f"Standardized condition number ({cond_num:.2f}) exceeds max_condition_number.",
                 ),
-                diagnostics={"standardized_condition_number": cond_num},
+                diagnostics={
+                    "standardized_condition_number": (
+                        cond_num if math.isfinite(cond_num) else None
+                    )
+                },
             )
 
         limitations_list = list(base_limitations)
