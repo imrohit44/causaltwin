@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -11,6 +12,7 @@ import pytest
 
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.mcp import SessionRegistry
+from causaltwin.scm.builder import compute_dataset_fingerprint
 from causaltwin.scm import InterventionIdentifier, SCMBuilder
 
 
@@ -52,7 +54,7 @@ def _make_report(df: pd.DataFrame, *, regime_label: str = "r1") -> DiscoveryRepo
 
 
 def test_register_retrieve_round_trips_and_dataframe_exact_preservation() -> None:
-    """Register and retrieve all four artifact types while preserving exact DataFrame identity."""
+    """Register and retrieve all artifacts while preserving DataFrame structure and values."""
     reg = SessionRegistry()
     df = _make_sample_df()
     report = _make_report(df)
@@ -65,20 +67,23 @@ def test_register_retrieve_round_trips_and_dataframe_exact_preservation() -> Non
     id_id = reg.register_identification(ident, model_id=mod_id, report_id=rep_id)
 
     got_df = reg.get_dataset(ds_id)
-    assert got_df is df
+    assert got_df is not df
     assert list(got_df.columns) == ["V", "X", "Y", "flag"]
     assert got_df.dtypes.to_dict() == df.dtypes.to_dict()
     assert not isinstance(got_df.index, pd.RangeIndex)
     pd.testing.assert_frame_equal(got_df, df)
 
-    assert reg.get_report(rep_id, dataset_id=ds_id) is report
+    got_report = reg.get_report(rep_id, dataset_id=ds_id)
+    assert type(got_report) is type(report)
+    assert got_report == report
+    assert got_report is not report
     assert reg.get_scm(mod_id, dataset_id=ds_id, report_id=rep_id) is scm
-    assert (
-        reg.get_identification(
-            id_id, model_id=mod_id, report_id=rep_id, dataset_id=ds_id
-        )
-        is ident
+    got_ident = reg.get_identification(
+        id_id, model_id=mod_id, report_id=rep_id, dataset_id=ds_id
     )
+    assert type(got_ident) is type(ident)
+    assert got_ident == ident
+    assert got_ident is not ident
 
     handles = reg.list_handles()
     assert handles == {
@@ -87,6 +92,126 @@ def test_register_retrieve_round_trips_and_dataframe_exact_preservation() -> Non
         "model_ids": (mod_id,),
         "identification_ids": (id_id,),
     }
+
+
+def test_dataset_snapshot_isolated_from_original_and_retrieved_copies() -> None:
+    """External DataFrame mutation cannot alter stored contents or lineage."""
+    reg = SessionRegistry()
+    original = _make_sample_df()
+    expected = original.copy(deep=True)
+    report = _make_report(expected)
+    scm = SCMBuilder().fit(expected, report)
+
+    ds_id = reg.register_dataset(original)
+    original.loc[original.index[0], "X"] += 100
+    original["internal_stress"] = 1.0
+
+    first_copy = reg.get_dataset(ds_id)
+    pd.testing.assert_frame_equal(first_copy, expected)
+    first_copy.loc[first_copy.index[0], "X"] -= 200
+    first_copy["failure_probability"] = 1.0
+
+    second_copy = reg.get_dataset(ds_id)
+    pd.testing.assert_frame_equal(second_copy, expected)
+    assert reg._datasets[ds_id].fingerprint == compute_dataset_fingerprint(expected)
+
+    rep_id = reg.register_report(report, dataset_id=ds_id)
+    model_id = reg.register_scm(scm, dataset_id=ds_id, report_id=rep_id)
+    assert reg.get_scm(model_id, dataset_id=ds_id, report_id=rep_id) is scm
+
+
+def test_scm_model_id_is_intrinsic_and_cannot_be_aliased_or_reused() -> None:
+    """Custom IDs must match the SCM, and intrinsic IDs are unique across lineages."""
+    reg = SessionRegistry()
+    df_a = _make_sample_df(seed=1)
+    report_a = _make_report(df_a, regime_label="a")
+    scm_a = SCMBuilder().fit(df_a, report_a)
+    ds_a = reg.register_dataset(df_a)
+    rep_a = reg.register_report(report_a, dataset_id=ds_a)
+
+    with pytest.raises(ValueError, match="must match"):
+        reg.register_scm(
+            scm_a,
+            dataset_id=ds_a,
+            report_id=rep_a,
+            model_id="custom_alias",
+        )
+
+    model_id = reg.register_scm(
+        scm_a,
+        dataset_id=ds_a,
+        report_id=rep_a,
+        model_id=scm_a.model_id,
+    )
+    assert model_id == scm_a.model_id
+
+    df_b = _make_sample_df(seed=2)
+    report_b = _make_report(df_b, regime_label="b")
+    scm_b = replace(SCMBuilder().fit(df_b, report_b), model_id=scm_a.model_id)
+    ds_b = reg.register_dataset(df_b)
+    rep_b = reg.register_report(report_b, dataset_id=ds_b)
+    with pytest.raises(ValueError, match="Duplicate model_id"):
+        reg.register_scm(
+            scm_b,
+            dataset_id=ds_b,
+            report_id=rep_b,
+            model_id=scm_b.model_id,
+        )
+
+
+def test_mutable_nested_report_and_identification_values_are_isolated() -> None:
+    """Mutable values in nominally frozen artifacts cannot mutate registry state."""
+    reg = SessionRegistry()
+    df = _make_sample_df()
+    base_report = _make_report(df)
+    report_edges = list(base_report.edges)
+    report_assumptions = ["original assumption"]
+    report = replace(
+        base_report,
+        edges=report_edges,
+        assumptions=report_assumptions,
+    )
+    scm = SCMBuilder().fit(df, base_report)
+    ident = InterventionIdentifier().identify(scm, base_report, "X", "Y")
+    ident_assumptions = ["original identification assumption"]
+    ident_reasoning = ["original reasoning"]
+    ident = replace(
+        ident,
+        assumptions=ident_assumptions,
+        reasoning=ident_reasoning,
+    )
+
+    ds_id = reg.register_dataset(df)
+    rep_id = reg.register_report(report, dataset_id=ds_id)
+    model_id = reg.register_scm(scm, dataset_id=ds_id, report_id=rep_id)
+    identification_id = reg.register_identification(
+        ident, model_id=model_id, report_id=rep_id
+    )
+
+    report_edges.clear()
+    report_assumptions.append("external change")
+    ident_assumptions.append("external change")
+    ident_reasoning.append("external change")
+
+    stored_report = reg.get_report(rep_id)
+    stored_ident = reg.get_identification(identification_id)
+    assert stored_report.edges == list(base_report.edges)
+    assert stored_report.assumptions == ["original assumption"]
+    assert stored_ident.assumptions == ["original identification assumption"]
+    assert stored_ident.reasoning == ["original reasoning"]
+
+    stored_report.edges.clear()
+    stored_report.assumptions.append("retrieval change")
+    stored_ident.assumptions.append("retrieval change")
+    stored_ident.reasoning.append("retrieval change")
+    assert reg.get_report(rep_id).edges == list(base_report.edges)
+    assert reg.get_report(rep_id).assumptions == ["original assumption"]
+    assert reg.get_identification(identification_id).assumptions == [
+        "original identification assumption"
+    ]
+    assert reg.get_identification(identification_id).reasoning == [
+        "original reasoning"
+    ]
 
 
 def test_unknown_invalid_duplicate_handles_and_type_validation() -> None:
@@ -142,7 +267,10 @@ def test_unknown_invalid_duplicate_handles_and_type_validation() -> None:
         reg.register_identification(
             ident, model_id=mod_id, report_id=rep_id, identification_id="id_custom"
         )
-    assert reg.get_identification(id_id) is ident
+    got_ident = reg.get_identification(id_id)
+    assert type(got_ident) is type(ident)
+    assert got_ident == ident
+    assert got_ident is not ident
 
 
 def test_relationship_mismatch_rejection() -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass
 import uuid
 
@@ -75,7 +76,8 @@ class SessionRegistry:
         """Register an observable DataFrame and return its opaque dataset_id."""
         if not isinstance(data, pd.DataFrame):
             raise TypeError("data must be a pandas DataFrame.")
-        hidden_present = sorted(FORBIDDEN_HIDDEN_COLUMNS & set(map(str, data.columns)))
+        snapshot = data.copy(deep=True)
+        hidden_present = sorted(FORBIDDEN_HIDDEN_COLUMNS & set(map(str, snapshot.columns)))
         if hidden_present:
             raise ValueError(
                 f"Forbidden simulator/ground-truth columns cannot be registered: {hidden_present}."
@@ -89,9 +91,9 @@ class SessionRegistry:
         if handle in self._datasets:
             raise ValueError(f"Duplicate dataset_id {handle!r}.")
 
-        fingerprint = compute_dataset_fingerprint(data)
+        fingerprint = compute_dataset_fingerprint(snapshot)
         self._datasets[handle] = _DatasetEntry(
-            dataset_id=handle, data=data, fingerprint=fingerprint
+            dataset_id=handle, data=snapshot, fingerprint=fingerprint
         )
         return handle
 
@@ -101,7 +103,7 @@ class SessionRegistry:
         entry = self._datasets.get(handle)
         if entry is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
-        return entry.data
+        return entry.data.copy(deep=True)
 
     def register_report(
         self,
@@ -113,17 +115,20 @@ class SessionRegistry:
         """Register a DiscoveryReport linked to its source `dataset_id`."""
         if not isinstance(report, DiscoveryReport):
             raise TypeError("report must be a DiscoveryReport.")
+        report_snapshot = copy.deepcopy(report)
         ds_handle = _validate_handle_id(dataset_id, "dataset_id")
         ds_entry = self._datasets.get(ds_handle)
         if ds_entry is None:
             raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
 
-        if report.n_rows_input != len(ds_entry.data):
+        if report_snapshot.n_rows_input != len(ds_entry.data):
             raise ValueError(
-                f"DiscoveryReport.n_rows_input ({report.n_rows_input}) does not match "
+                f"DiscoveryReport.n_rows_input ({report_snapshot.n_rows_input}) does not match "
                 f"dataset row count ({len(ds_entry.data)})."
             )
-        missing_vars = [v for v in report.variables if v not in ds_entry.data.columns]
+        missing_vars = [
+            v for v in report_snapshot.variables if v not in ds_entry.data.columns
+        ]
         if missing_vars:
             raise ValueError(
                 f"DiscoveryReport references variables missing from dataset {ds_handle!r}: {missing_vars}."
@@ -138,7 +143,7 @@ class SessionRegistry:
             raise ValueError(f"Duplicate report_id {handle!r}.")
 
         self._reports[handle] = _ReportEntry(
-            report_id=handle, dataset_id=ds_handle, report=report
+            report_id=handle, dataset_id=ds_handle, report=report_snapshot
         )
         return handle
 
@@ -156,7 +161,7 @@ class SessionRegistry:
                 raise ValueError(
                     f"report_id {handle!r} belongs to dataset_id {entry.dataset_id!r}, not {ds_handle!r}."
                 )
-        return entry.report
+        return copy.deepcopy(entry.report)
 
     def register_scm(
         self,
@@ -204,11 +209,15 @@ class SessionRegistry:
                 f"PartialSCM discovery metadata/variables do not match report_id {rep_handle!r}."
             )
 
-        handle = (
-            _validate_handle_id(scm.model_id, "model_id")
-            if model_id is None
-            else _validate_handle_id(model_id, "model_id")
-        )
+        intrinsic_model_id = _validate_handle_id(scm.model_id, "model_id")
+        if model_id is not None:
+            requested_model_id = _validate_handle_id(model_id, "model_id")
+            if requested_model_id != intrinsic_model_id:
+                raise ValueError(
+                    f"model_id {requested_model_id!r} must match PartialSCM.model_id "
+                    f"{intrinsic_model_id!r}."
+                )
+        handle = intrinsic_model_id
         if handle in self._scms:
             raise ValueError(f"Duplicate model_id {handle!r}.")
 
@@ -257,6 +266,7 @@ class SessionRegistry:
         """Register an InterventionIdentificationResult linked to its `model_id` and `report_id`."""
         if not isinstance(result, InterventionIdentificationResult):
             raise TypeError("result must be an InterventionIdentificationResult.")
+        result_snapshot = copy.deepcopy(result)
         scm_handle = _validate_handle_id(model_id, "model_id")
         rep_handle = _validate_handle_id(report_id, "report_id")
 
@@ -271,17 +281,17 @@ class SessionRegistry:
             raise ValueError(
                 f"model_id {scm_handle!r} is linked to report_id {scm_entry.report_id!r}, not {rep_handle!r}."
             )
-        if result.model_id != scm_entry.scm.model_id:
+        if result_snapshot.model_id != scm_entry.scm.model_id:
             raise ValueError(
-                f"InterventionIdentificationResult.model_id ({result.model_id!r}) does not match "
+                f"InterventionIdentificationResult.model_id ({result_snapshot.model_id!r}) does not match "
                 f"PartialSCM.model_id ({scm_entry.scm.model_id!r})."
             )
         if (
-            result.treatment not in rep_entry.report.variables
-            or result.outcome not in rep_entry.report.variables
+            result_snapshot.treatment not in rep_entry.report.variables
+            or result_snapshot.outcome not in rep_entry.report.variables
         ):
             raise ValueError(
-                f"Identification variables ({result.treatment!r}, {result.outcome!r}) are not in report_id {rep_handle!r}."
+                f"Identification variables ({result_snapshot.treatment!r}, {result_snapshot.outcome!r}) are not in report_id {rep_handle!r}."
             )
 
         handle = (
@@ -297,7 +307,7 @@ class SessionRegistry:
             model_id=scm_handle,
             report_id=rep_handle,
             dataset_id=scm_entry.dataset_id,
-            result=result,
+            result=result_snapshot,
         )
         return handle
 
@@ -332,7 +342,7 @@ class SessionRegistry:
                 raise ValueError(
                     f"identification_id {handle!r} belongs to dataset_id {entry.dataset_id!r}, not {ds_handle!r}."
                 )
-        return entry.result
+        return copy.deepcopy(entry.result)
 
     def list_handles(self) -> dict[str, tuple[str, ...]]:
         """Return registered opaque handle IDs grouped by artifact type."""
