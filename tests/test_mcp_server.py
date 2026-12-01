@@ -1357,6 +1357,121 @@ def test_graph_resource_rejects_unknown_and_mismatched_lineage() -> None:
         _read_graph_resource(server, dataset_id, report_id, alternate_model_id)
 
 
+def test_failure_investigation_prompt_registration_and_retrieval(monkeypatch) -> None:
+    server = server_module.create_server()
+    assert server._session_registry is None
+
+    prompts = asyncio.run(server.list_prompts())
+    prompt = next(
+        prompt for prompt in prompts
+        if prompt.name == "investigate_industrial_failure"
+    )
+    assert [argument.name for argument in prompt.arguments] == [
+        "dataset_id",
+        "report_id",
+        "model_id",
+    ]
+    assert all(argument.required for argument in prompt.arguments)
+
+    tool_calls = []
+
+    async def fail_if_tool_called(*args, **kwargs):
+        tool_calls.append((args, kwargs))
+        raise AssertionError("Prompt retrieval must not execute tools.")
+
+    monkeypatch.setattr(server, "call_tool", fail_if_tool_called)
+    prompt_result = asyncio.run(
+        server.get_prompt(
+            "investigate_industrial_failure",
+            {
+                "dataset_id": "ds_example",
+                "report_id": "rep_example",
+                "model_id": "model_example",
+            },
+        )
+    )
+
+    assert len(prompt_result.messages) == 1
+    message = prompt_result.messages[0]
+    assert message.role == "user"
+    content = message.content.text
+    assert "ds_example" in content
+    assert "rep_example" in content
+    assert "model_example" in content
+    for tool_name in (
+        "load_telemetry",
+        "assess_data_quality",
+        "assess_regime_shift",
+        "discover_causal_graph",
+        "build_partial_scm",
+        "identify_intervention",
+        "estimate_causal_effect",
+    ):
+        assert f"`{tool_name}`" in content
+    assert (
+        "causaltwin://datasets/ds_example/reports/rep_example/"
+        "models/model_example/graph"
+    ) in content
+    assert "Never invent window boundaries" in content
+    assert "never convert an ambiguous edge into a definite direction" in content
+    assert "UNSUPPORTED` as proof of non-identifiability" in content
+    assert "never convert an abstention into a numeric estimate" in content
+    assert "Correlation is not causal evidence." in content
+    assert "Never claim that a real-world intervention was executed" in content
+    assert "synthetic, not real industrial validation" in content
+    assert "Do not recommend changing real industrial equipment" in content
+    assert not tool_calls
+    assert server._session_registry is None
+
+
+def test_failure_investigation_prompt_requires_all_context_ids() -> None:
+    server = server_module.create_server()
+
+    with pytest.raises(ValueError, match="Missing required arguments"):
+        asyncio.run(
+            server.get_prompt(
+                "investigate_industrial_failure",
+                {"dataset_id": "ds_example"},
+            )
+        )
+
+
+def test_failure_investigation_prompt_isolated_in_fresh_process() -> None:
+    repository_root = Path(__file__).resolve().parents[1]
+    env = os.environ.copy()
+    src_path = str(repository_root / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(None, (src_path, env.get("PYTHONPATH")))
+    )
+    completed = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "\n".join(
+                (
+                    "import asyncio",
+                    "import sys",
+                    "from causaltwin.mcp.server import create_server",
+                    "server = create_server()",
+                    "forbidden = {'causaltwin.engine.simulator', 'causaltwin.engine.ground_truth', 'causaltwin.evaluation'}",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "result = asyncio.run(server.get_prompt('investigate_industrial_failure', {'dataset_id': 'ds_example', 'report_id': 'rep_example', 'model_id': 'model_example'}))",
+                    "assert result.messages[0].role == 'user'",
+                    "assert result.messages[0].content.text",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "assert server._session_registry is None",
+                )
+            ),
+        ],
+        cwd=repository_root,
+        env=env,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert completed.stdout == ""
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 

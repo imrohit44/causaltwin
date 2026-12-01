@@ -169,6 +169,14 @@ class CausalTwinServer(FastMCP):
             ),
             mime_type="application/json",
         )(self._read_graph_resource)
+        self.prompt(
+            name="investigate_industrial_failure",
+            title="Investigate an Industrial Failure",
+            description=(
+                "Guide an evidence-based failure investigation using registered "
+                "CausalTwin telemetry, graph, SCM, identification, and estimation capabilities."
+            ),
+        )(self._investigate_industrial_failure)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -725,6 +733,40 @@ class CausalTwinServer(FastMCP):
             allow_nan=False,
             separators=(",", ":"),
         )
+
+    def _investigate_industrial_failure(
+        self,
+        dataset_id: StrictStr,
+        report_id: StrictStr,
+        model_id: StrictStr,
+    ) -> dict[str, str]:
+        """Render a disciplined investigation workflow without invoking tools."""
+        return {
+            "role": "user",
+            "content": f"""Investigate the reported industrial failure using these registered artifacts:
+- dataset_id: {dataset_id}
+- report_id: {report_id}
+- model_id: {model_id}
+
+Preserve this dataset/report/model lineage. Do not silently substitute artifact IDs. The registered tools are `load_telemetry`, `assess_data_quality`, `assess_regime_shift`, `discover_causal_graph`, `build_partial_scm`, `identify_intervention`, and `estimate_causal_effect`. Use the supplied artifacts by default; load new telemetry or rerun discovery only if explicitly requested, and clearly track any resulting new IDs.
+
+Investigation workflow:
+1. First call `assess_data_quality` with dataset_id `{dataset_id}`. Report its actual status and issues; qualify later conclusions if data quality is poor.
+2. Assess regime stability with `assess_regime_shift` using explicit, zero-based half-open row windows `[start, end)`. Never invent window boundaries. If reference and current boundaries are not already supplied, ask the user for them before calling the tool.
+3. Read the graph resource at `causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph`. Use its existing report and partial SCM serializations, including provenance. Treat `CIRCLE` endpoints and other PAG uncertainty as unresolved; never convert an ambiguous edge into a definite direction or add edges.
+4. If the matching SCM is unavailable and the user wants it built, use `build_partial_scm` with the supplied dataset_id and report_id, then continue only with the returned model_id and its matching lineage.
+5. Choose treatment and outcome only when the available report/SCM variables and investigation context support them. If the choice is unclear, ask the user. Call `identify_intervention` with dataset_id `{dataset_id}`, report_id `{report_id}`, model_id `{model_id}`, and the selected treatment and outcome.
+6. Preserve the identifier's exact status and explanation. Request `estimate_causal_effect` only after an `IDENTIFIED` result, using its returned identification_id and the same dataset/report/model IDs. Do not interpret `UNSUPPORTED` as proof of non-identifiability.
+7. Do not invent target or baseline values. Ask for a supported target_value when it is not provided or justified. Keep `single_regime_confirmed` and `temporal_continuity_confirmed` false unless the regime analysis and other evidence justify explicitly confirming them. Respect all estimator support checks and abstentions; never convert an abstention into a numeric estimate.
+
+Interpretation and safety:
+- Correlation is not causal evidence. Clearly separate associations and observational summaries from identified intervention effects.
+- Never claim that a real-world intervention was executed. CausalTwin interventions are simulator-only; an estimated contrast is not an equipment command or action.
+- Label built-in simulator data as synthetic, not real industrial validation. Do not infer the data source when provenance is unknown.
+- Never invent sensor readings, regime windows, graph edges, or effect estimates, and do not expose raw telemetry values.
+- Do not recommend changing real industrial equipment based solely on this analysis.
+- Present findings, data and model assumptions, uncertainty, limitations, unsupported conclusions, and practical next investigative steps. Distinguish observed evidence from hypotheses and state what additional evidence would resolve uncertainty.""",
+        }
 
 
 def create_server() -> CausalTwinServer:
