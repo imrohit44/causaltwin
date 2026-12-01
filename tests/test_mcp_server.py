@@ -64,6 +64,31 @@ def _call_discovery_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("discover_causal_graph", arguments))
 
 
+def _call_scm_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("build_partial_scm", arguments))
+
+
+def _make_discovery_report(data):
+    from causaltwin.discovery.models import DiscoveryReport
+
+    return DiscoveryReport(
+        status="SUCCESS",
+        algorithm="fci",
+        ci_test="kci",
+        alpha=0.05,
+        n_rows_input=len(data),
+        n_rows_used=len(data),
+        variables=tuple(data.columns),
+        edges=(),
+        sampling_strategy="uniform_random",
+        subsampled=False,
+        regime_label=None,
+        enforce_setpoint_tiers=False,
+        assumptions=("Test report.",),
+        limitations=("Test report only.",),
+    )
+
+
 def _regime_dataframe(window_size: int = 40, *, shift: float = 0.0):
     import numpy as np
     import pandas as pd
@@ -110,6 +135,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
         "assess_data_quality",
         "assess_regime_shift",
         "discover_causal_graph",
+        "build_partial_scm",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -522,6 +548,109 @@ def test_discovery_stdout_is_routed_per_thread_during_background_knowledge(
     assert captured.err == "causal-output\n"
 
 
+def test_build_partial_scm_registers_lineage_and_serializes_model() -> None:
+    server = server_module.create_server()
+    data = _quality_dataframe(40)
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        _make_discovery_report(data), dataset_id=dataset_id
+    )
+
+    result = _structured_result(
+        _call_scm_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "report_id": report_id,
+                "dataset_version": "batch-7",
+                "assumed_exogenous_roots": ["machine_load_setpoint"],
+            },
+        )
+    )
+    scm = server.session_registry.get_scm(
+        result["model_id"], dataset_id=dataset_id, report_id=report_id
+    )
+
+    assert result == {
+        "dataset_id": dataset_id,
+        "report_id": report_id,
+        "model_id": scm.model_id,
+        "scm": scm.to_dict(),
+    }
+    assert result["scm"]["model_id"] == result["model_id"]
+    assert result["scm"]["data_provenance"]["dataset_version"] == "batch-7"
+    assert result["scm"]["variable_models"]["machine_load_setpoint"][
+        "mechanism_status"
+    ] == "ASSUMED_EXOGENOUS_ROOT"
+    assert result["scm"]["variable_models"]["machine_load_setpoint"][
+        "mechanism_parents"
+    ] == []
+    assert "data" not in result["scm"]
+    assert set(result["scm"]["variable_models"]) == set(data.columns)
+    assert set(result["scm"]["data_provenance"]) == {
+        "n_rows",
+        "columns",
+        "dtypes",
+        "dataset_fingerprint",
+        "dataset_version",
+        "subsampled",
+        "sampling_strategy",
+    }
+
+    default_version_result = _structured_result(
+        _call_scm_tool(
+            server, {"dataset_id": dataset_id, "report_id": report_id}
+        )
+    )
+    assert default_version_result["scm"]["data_provenance"]["dataset_version"] is None
+    assert default_version_result["model_id"] != result["model_id"]
+
+    tools = asyncio.run(server.list_tools())
+    scm_tool = next(tool for tool in tools if tool.name == "build_partial_scm")
+    assert set(scm_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "report_id",
+        "dataset_version",
+        "assumed_exogenous_roots",
+    }
+    assert set(scm_tool.inputSchema["required"]) == {"dataset_id", "report_id"}
+
+
+def test_build_partial_scm_rejects_unknown_and_mismatched_lineage() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_scm_tool(
+            server, {"dataset_id": "ds_missing", "report_id": "rep_missing"}
+        )
+
+    data_a = _quality_dataframe(40)
+    dataset_a = server.session_registry.register_dataset(data_a)
+    report_a = server.session_registry.register_report(
+        _make_discovery_report(data_a), dataset_id=dataset_a
+    )
+    dataset_b = server.session_registry.register_dataset(data_a.copy(deep=True))
+
+    with pytest.raises(ToolError, match="Unknown report_id"):
+        _call_scm_tool(
+            server, {"dataset_id": dataset_a, "report_id": "rep_missing"}
+        )
+    with pytest.raises(ToolError, match="belongs to dataset_id"):
+        _call_scm_tool(
+            server, {"dataset_id": dataset_b, "report_id": report_a}
+        )
+    with pytest.raises(ToolError, match="unknown variables"):
+        _call_scm_tool(
+            server,
+            {
+                "dataset_id": dataset_a,
+                "report_id": report_a,
+                "assumed_exogenous_roots": ["not_a_variable"],
+            },
+        )
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -596,7 +725,10 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "positions = np.arange(40)",
                     "discovery_data = pd.DataFrame({'machine_load_setpoint': 0.2 + (positions % 20) * 0.02, 'machine_load': 0.25 + (positions % 25) * 0.025, 'coolant_setpoint': 10.0 + (positions % 15), 'coolant_flow': 12.0 + (positions % 17), 'temperature': 40.0 + (positions % 25) * 1.5, 'vibration': 1.0 + (positions % 10) * 0.2, 'pressure': 30.0 + (positions % 30) * 3.0, 'failure': positions % 2})",
                     "discovery_dataset_id = server.session_registry.register_dataset(discovery_data)",
-                    "asyncio.run(server.call_tool('discover_causal_graph', {'dataset_id': discovery_dataset_id, 'enforce_setpoint_tiers': True}))",
+                    "discovery_result = asyncio.run(server.call_tool('discover_causal_graph', {'dataset_id': discovery_dataset_id, 'enforce_setpoint_tiers': True}))",
+                    "discovery_report_id = discovery_result[1]['report_id']",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "asyncio.run(server.call_tool('build_partial_scm', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id}))",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
                     "dataset_id = server.session_registry.register_dataset(data)",

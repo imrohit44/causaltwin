@@ -8,7 +8,7 @@ import logging
 from pathlib import Path
 import sys
 import threading
-from typing import TYPE_CHECKING, Any, Iterator, Literal
+from typing import TYPE_CHECKING, Any, Generator, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
@@ -87,7 +87,7 @@ _discovery_stdout_router: _ThreadRoutedStdout | None = None
 
 
 @contextmanager
-def _route_discovery_stdout_to_stderr() -> Iterator[None]:
+def _route_discovery_stdout_to_stderr() -> Generator[None, None, None]:
     global _discovery_stdout_router
 
     thread_id = threading.get_ident()
@@ -142,6 +142,11 @@ class CausalTwinServer(FastMCP):
             description="Discover a causal graph from a registered observable telemetry dataset.",
             structured_output=True,
         )(self._discover_causal_graph)
+        self.tool(
+            name="build_partial_scm",
+            description="Build a conservative PartialSCM from a registered dataset and discovery report.",
+            structured_output=True,
+        )(self._build_partial_scm)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -431,6 +436,61 @@ class CausalTwinServer(FastMCP):
             "dataset_id": dataset_id,
             "report_id": report_id,
             "report": report.to_dict(),
+        }
+
+    def _build_partial_scm(
+        self,
+        dataset_id: StrictStr,
+        report_id: StrictStr,
+        dataset_version: StrictStr | None = None,
+        assumed_exogenous_roots: list[StrictStr] | None = None,
+    ) -> dict[str, Any]:
+        try:
+            data = self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        try:
+            report = self.session_registry.get_report(
+                report_id, dataset_id=dataset_id
+            )
+        except KeyError as exc:
+            raise ToolError(f"Unknown report_id {report_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid report_id {report_id!r} for dataset_id {dataset_id!r}: {exc}"
+            ) from exc
+
+        from causaltwin.scm.builder import SCMBuilder
+
+        try:
+            scm = SCMBuilder().fit(
+                data,
+                report,
+                dataset_version=dataset_version,
+                assumed_exogenous_roots=tuple(assumed_exogenous_roots or ()),
+            )
+        except ValueError as exc:
+            raise ToolError(f"Unable to build PartialSCM: {exc}") from exc
+
+        try:
+            model_id = self.session_registry.register_scm(
+                scm,
+                dataset_id=dataset_id,
+                report_id=report_id,
+            )
+        except KeyError as exc:
+            raise ToolError(f"Unable to register PartialSCM: {exc}") from exc
+        except ValueError as exc:
+            raise ToolError(f"Unable to register PartialSCM: {exc}") from exc
+
+        return {
+            "dataset_id": dataset_id,
+            "report_id": report_id,
+            "model_id": model_id,
+            "scm": scm.to_dict(),
         }
 
 
