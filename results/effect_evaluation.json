@@ -1,6 +1,6 @@
 {
   "evaluation_metadata": {
-    "generated_at_utc": "2026-12-01T14:40:10.104400+00:00",
+    "generated_at_utc": "2026-12-01T14:52:46.570104+00:00",
     "obs_seed": 42,
     "oracle_base_seed": 10042,
     "oracle_repeats": 10,
@@ -16,6 +16,8 @@
       "n_rows": 5000,
       "data_quality_status": "PASS",
       "within_window_regime_status": "CHANGE_DETECTED",
+      "within_window_distribution_changes_count": 2,
+      "within_window_relationship_changes_count": 0,
       "discovery_status": "SUCCESS",
       "scm_status": "ANCESTRAL_ONLY",
       "n_discovered_edges": 5
@@ -24,6 +26,8 @@
       "n_rows": 5000,
       "data_quality_status": "PASS",
       "within_window_regime_status": "CHANGE_DETECTED",
+      "within_window_distribution_changes_count": 2,
+      "within_window_relationship_changes_count": 0,
       "discovery_status": "SUCCESS",
       "scm_status": "ANCESTRAL_ONLY",
       "n_discovered_edges": 4
