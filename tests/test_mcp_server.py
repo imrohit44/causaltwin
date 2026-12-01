@@ -76,6 +76,21 @@ def _call_estimate_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("estimate_causal_effect", arguments))
 
 
+_GRAPH_RESOURCE_URI_TEMPLATE = (
+    "causaltwin://datasets/{dataset_id}/reports/{report_id}/"
+    "models/{model_id}/graph"
+)
+
+
+def _read_graph_resource(server, dataset_id: str, report_id: str, model_id: str):
+    uri = _GRAPH_RESOURCE_URI_TEMPLATE.format(
+        dataset_id=dataset_id,
+        report_id=report_id,
+        model_id=model_id,
+    )
+    return asyncio.run(server.read_resource(uri))
+
+
 def _make_discovery_report(
     data, *, edges=(), status="SUCCESS", regime_label=None
 ):
@@ -97,6 +112,29 @@ def _make_discovery_report(
         assumptions=("Test report.",),
         limitations=("Test report only.",),
     )
+
+
+def _register_graph_artifacts(server, data, *, report=None):
+    from causaltwin.discovery.models import DiscoveredEdge
+    from causaltwin.scm.builder import SCMBuilder
+
+    if report is None:
+        report = _make_discovery_report(
+            data,
+            edges=(
+                DiscoveredEdge("V", "X", "CIRCLE", "ARROW", "V o-> X"),
+                DiscoveredEdge("X", "Y", "CIRCLE", "CIRCLE", "X o-o Y"),
+            ),
+        )
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        report, dataset_id=dataset_id
+    )
+    scm = SCMBuilder().fit(data, report)
+    model_id = server.session_registry.register_scm(
+        scm, dataset_id=dataset_id, report_id=report_id
+    )
+    return dataset_id, report_id, model_id, report, scm
 
 
 def _identification_dataframe():
@@ -1204,6 +1242,121 @@ def test_estimate_causal_effect_validates_ids_lineage_and_values() -> None:
         )
 
 
+def test_graph_resource_returns_registered_report_and_scm_as_strict_json() -> None:
+    import pandas as pd
+
+    server = server_module.create_server()
+    data = _identification_dataframe()
+    dataset_id, report_id, model_id, report, scm = _register_graph_artifacts(
+        server, data
+    )
+    registered_data = server.session_registry.get_dataset(dataset_id)
+    registered_report = server.session_registry.get_report(
+        report_id, dataset_id=dataset_id
+    )
+    registered_scm = server.session_registry.get_scm(
+        model_id, dataset_id=dataset_id, report_id=report_id
+    )
+
+    contents = _read_graph_resource(server, dataset_id, report_id, model_id)
+
+    assert len(contents) == 1
+    assert contents[0].mime_type == "application/json"
+    payload = json.loads(contents[0].content)
+    assert set(payload) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "report",
+        "scm",
+    }
+    assert payload["dataset_id"] == dataset_id
+    assert payload["report_id"] == report_id
+    assert payload["model_id"] == model_id
+    assert payload["report"] == report.to_dict()
+    assert payload["report"]["variables"] == ["V", "X", "Y"]
+    assert [
+        (edge["source_endpoint"], edge["target_endpoint"])
+        for edge in payload["report"]["edges"]
+    ] == [("CIRCLE", "ARROW"), ("CIRCLE", "CIRCLE")]
+    assert payload["scm"] == scm.to_dict()
+    assert (
+        payload["scm"]["data_provenance"]["dataset_fingerprint"]
+        == scm.data_provenance.dataset_fingerprint
+    )
+    assert "data" not in payload
+    assert all(
+        json.dumps(row, separators=(",", ":"), allow_nan=False)
+        not in contents[0].content
+        for row in data.to_dict(orient="records")
+    )
+    json.dumps(payload, allow_nan=False)
+
+    templates = asyncio.run(server.list_resource_templates())
+    graph_template = next(
+        template for template in templates if template.name == "causaltwin_graph"
+    )
+    assert graph_template.uriTemplate == _GRAPH_RESOURCE_URI_TEMPLATE
+    assert graph_template.mimeType == "application/json"
+
+    pd.testing.assert_frame_equal(
+        server.session_registry.get_dataset(dataset_id), registered_data
+    )
+    assert (
+        server.session_registry.get_report(report_id, dataset_id=dataset_id).to_dict()
+        == registered_report.to_dict()
+    )
+    assert (
+        server.session_registry.get_scm(
+            model_id, dataset_id=dataset_id, report_id=report_id
+        ).to_dict()
+        == registered_scm.to_dict()
+    )
+
+
+def test_graph_resource_rejects_unknown_and_mismatched_lineage() -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+    from causaltwin.scm.builder import SCMBuilder
+
+    server = server_module.create_server()
+    data = _identification_dataframe()
+    dataset_id, report_id, model_id, _, _ = _register_graph_artifacts(server, data)
+
+    with pytest.raises(ValueError, match="Unknown dataset_id"):
+        _read_graph_resource(server, "ds_missing", report_id, model_id)
+    with pytest.raises(ValueError, match="Unknown report_id"):
+        _read_graph_resource(server, dataset_id, "rep_missing", model_id)
+    with pytest.raises(ValueError, match="Unknown model_id"):
+        _read_graph_resource(server, dataset_id, report_id, "model_missing")
+
+    other_data = _identification_dataframe()
+    other_data.iloc[0, 0] += 1.0
+    other_dataset_id, other_report_id, other_model_id, _, _ = (
+        _register_graph_artifacts(server, other_data)
+    )
+    with pytest.raises(ValueError, match="belongs to dataset_id"):
+        _read_graph_resource(server, dataset_id, other_report_id, other_model_id)
+    with pytest.raises(ValueError, match="belongs to dataset_id"):
+        _read_graph_resource(server, dataset_id, report_id, other_model_id)
+
+    alternate_report = _make_discovery_report(
+        data,
+        edges=(DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),),
+        regime_label="alternate",
+    )
+    alternate_report_id = server.session_registry.register_report(
+        alternate_report, dataset_id=dataset_id
+    )
+    alternate_scm = SCMBuilder().fit(data, alternate_report)
+    alternate_model_id = server.session_registry.register_scm(
+        alternate_scm,
+        dataset_id=dataset_id,
+        report_id=alternate_report_id,
+    )
+    with pytest.raises(ValueError, match="belongs to report_id"):
+        _read_graph_resource(server, dataset_id, report_id, alternate_model_id)
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -1268,6 +1421,7 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                 (
                     "import sys",
                     "import asyncio",
+                    "import json",
                     "import numpy as np",
                     "import pandas as pd",
                     "from causaltwin.mcp.server import create_server",
@@ -1283,6 +1437,11 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "scm_result = asyncio.run(server.call_tool('build_partial_scm', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id}))",
                     "scm_model_id = scm_result[1]['model_id']",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "graph_uri = f'causaltwin://datasets/{discovery_dataset_id}/reports/{discovery_report_id}/models/{scm_model_id}/graph'",
+                    "graph_contents = asyncio.run(server.read_resource(graph_uri))",
+                    "graph_payload = json.loads(graph_contents[0].content)",
+                    "assert graph_payload['report']['edges'] == discovery_result[1]['report']['edges']",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "identification_result = asyncio.run(server.call_tool('identify_intervention', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id, 'model_id': scm_model_id, 'treatment': 'machine_load_setpoint', 'outcome': 'temperature'}))",
                     "assert identification_result[1]['identification_id']",

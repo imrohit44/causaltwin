@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 import io
+import json
 import logging
 from pathlib import Path
 import sys
@@ -11,7 +12,7 @@ import threading
 from typing import TYPE_CHECKING, Any, Generator, Literal
 
 from mcp.server.fastmcp import FastMCP
-from mcp.server.fastmcp.exceptions import ToolError
+from mcp.server.fastmcp.exceptions import ResourceError, ToolError
 from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
 
 if TYPE_CHECKING:
@@ -157,6 +158,17 @@ class CausalTwinServer(FastMCP):
             description="Estimate a supported total causal contrast from registered artifacts.",
             structured_output=True,
         )(self._estimate_causal_effect)
+        self.resource(
+            "causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph",
+            name="causaltwin_graph",
+            description=(
+                "Read-only JSON containing the registered discovery report "
+                "(graph nodes and PAG edges) and its corresponding PartialSCM. "
+                "URI: causaltwin://datasets/{dataset_id}/reports/{report_id}/"
+                "models/{model_id}/graph"
+            ),
+            mime_type="application/json",
+        )(self._read_graph_resource)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -664,6 +676,55 @@ class CausalTwinServer(FastMCP):
             "identification_id": identification_id,
             "estimate": estimate.to_dict(),
         }
+
+    def _read_graph_resource(
+        self,
+        dataset_id: StrictStr,
+        report_id: StrictStr,
+        model_id: StrictStr,
+    ) -> str:
+        try:
+            self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ResourceError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ResourceError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        try:
+            report = self.session_registry.get_report(
+                report_id, dataset_id=dataset_id
+            )
+        except KeyError as exc:
+            raise ResourceError(f"Unknown report_id {report_id!r}.") from exc
+        except ValueError as exc:
+            raise ResourceError(
+                f"Invalid report_id {report_id!r} for dataset_id {dataset_id!r}: {exc}"
+            ) from exc
+
+        try:
+            scm = self.session_registry.get_scm(
+                model_id,
+                dataset_id=dataset_id,
+                report_id=report_id,
+            )
+        except KeyError as exc:
+            raise ResourceError(f"Unknown model_id {model_id!r}.") from exc
+        except ValueError as exc:
+            raise ResourceError(
+                f"Invalid model_id {model_id!r} for the supplied dataset/report: {exc}"
+            ) from exc
+
+        return json.dumps(
+            {
+                "dataset_id": dataset_id,
+                "report_id": report_id,
+                "model_id": model_id,
+                "report": report.to_dict(),
+                "scm": scm.to_dict(),
+            },
+            allow_nan=False,
+            separators=(",", ":"),
+        )
 
 
 def create_server() -> CausalTwinServer:
