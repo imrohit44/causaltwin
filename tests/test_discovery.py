@@ -22,6 +22,18 @@ from causaltwin.discovery import (
     map_causal_learn_edge,
 )
 
+EXPECTED_DISCOVERY_EXPORTS = [
+    "CONTINUOUS_DISCOVERY_COLUMNS",
+    "DISCOVERY_COLUMNS",
+    "CausalDiscoveryEngine",
+    "DiscoveredEdge",
+    "DiscoveryConfig",
+    "DiscoveryReport",
+    "EndpointMark",
+    "format_edge_notation",
+    "map_causal_learn_edge",
+]
+
 
 def _make_synthetic_telemetry(
     n_rows: int = 250,
@@ -60,6 +72,45 @@ def _make_synthetic_telemetry(
         },
         index=pd.Index(np.arange(n_rows, dtype=np.int64), name="timestamp"),
     )
+
+
+def test_package_exports_and_all_are_preserved() -> None:
+    """Package-level config/model imports remain eager and public exports stay stable."""
+    import causaltwin.discovery as discovery_package
+    from causaltwin.discovery import (
+        DiscoveredEdge as PackageDiscoveredEdge,
+        DiscoveryConfig as PackageDiscoveryConfig,
+        DiscoveryReport as PackageDiscoveryReport,
+        EndpointMark as PackageEndpointMark,
+        format_edge_notation as package_format_edge_notation,
+    )
+    from causaltwin.discovery.config import DiscoveryConfig as ConfigClass
+    from causaltwin.discovery.models import (
+        DiscoveredEdge as EdgeClass,
+        DiscoveryReport as ReportClass,
+        EndpointMark as EndpointType,
+        format_edge_notation as format_edge,
+    )
+
+    assert PackageDiscoveryConfig is ConfigClass
+    assert PackageDiscoveredEdge is EdgeClass
+    assert PackageDiscoveryReport is ReportClass
+    assert PackageEndpointMark is EndpointType
+    assert package_format_edge_notation is format_edge
+    assert discovery_package.__all__ == EXPECTED_DISCOVERY_EXPORTS
+
+    with pytest.raises(AttributeError):
+        getattr(discovery_package, "unknown_discovery_export")
+
+
+def test_engine_backed_package_exports_resolve_to_engine_objects() -> None:
+    """Lazy engine exports retain the same objects as their defining module."""
+    from causaltwin.discovery import engine as engine_module
+
+    assert CausalDiscoveryEngine is engine_module.CausalDiscoveryEngine
+    assert CONTINUOUS_DISCOVERY_COLUMNS is engine_module.CONTINUOUS_DISCOVERY_COLUMNS
+    assert DISCOVERY_COLUMNS is engine_module.DISCOVERY_COLUMNS
+    assert map_causal_learn_edge is engine_module.map_causal_learn_edge
 
 
 def test_config_defaults_and_validation() -> None:

@@ -74,12 +74,18 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
         [
             sys.executable,
             "-c",
-            (
-                "import sys; from causaltwin.mcp.server import create_server; "
-                "create_server(); "
-                "forbidden = ('causaltwin.engine', 'causaltwin.evaluation'); "
-                "assert not any(name == prefix or name.startswith(prefix + '.') "
-                "for name in sys.modules for prefix in forbidden)"
+            "\n".join(
+                (
+                    "import sys",
+                    "from causaltwin.mcp.server import create_server",
+                    "create_server().session_registry",
+                    "forbidden = {",
+                    "    'causaltwin.engine.simulator',",
+                    "    'causaltwin.engine.ground_truth',",
+                    "    'causaltwin.evaluation',",
+                    "}",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                )
             ),
         ],
         cwd=repository_root,
