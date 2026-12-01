@@ -11,6 +11,7 @@
 - **Statistical Regime Monitoring** (`causaltwin.monitoring.RegimeMonitor`): Compares explicit reference and current telemetry windows for univariate distribution shifts (mean, standard deviation, two-sample KS shape statistic) and pairwise Pearson correlation changes, returning a structured `RegimeReport`.
 - **Causal Discovery Engine** (`causaltwin.discovery.CausalDiscoveryEngine`): Estimates an uncertainty-aware Partial Ancestral Graph (PAG) from observable telemetry using FCI with KCI (and an optional PC + Fisher-Z continuous-only baseline).
 - **Partial SCM Representation** (`causaltwin.scm.SCMBuilder`): Translates a `DiscoveryReport` PAG and observable telemetry into a deeply immutable `PartialSCM` preserving ancestral vs. ambiguous/confounded relationships, dataset SHA-256 provenance, and strictly non-causal observational summaries (`causal_claim=False`).
+- **Offline Causal Evaluation Harness** (`causaltwin.evaluation`, `scripts/benchmark_discovery.py`): Evaluates discovery reports and `PartialSCM` ambiguity preservation offline against the simulator's latent-projected ground-truth graph across separate pre-shift and post-shift windows.
 
 ## Boundary Between Simulation, Observation, and Evaluation
 
@@ -70,7 +71,10 @@ CausalTwin/
 │       │   ├── __init__.py
 │       │   ├── ground_truth.py
 │       │   └── simulator.py
-│       └── monitoring/
+│       ├── evaluation/
+│       │   ├── __init__.py
+│       │   └── benchmark.py
+│       ├── monitoring/
 │           ├── __init__.py
 │           ├── data_quality.py
 │           └── regime_monitor.py
@@ -79,10 +83,12 @@ CausalTwin/
 │           ├── builder.py
 │           └── models.py
 ├── scripts/
+│   ├── benchmark_discovery.py
 │   └── verify_m1.py
 ├── tests/
 │   ├── test_data_quality.py
 │   ├── test_discovery.py
+│   ├── test_evaluation_harness.py
 │   ├── test_regime_monitor.py
 │   ├── test_scm.py
 │   └── test_simulator.py
@@ -113,3 +119,15 @@ Run the simulator verification and statistical audit script:
 ```bash
 python scripts/verify_m1.py
 ```
+
+Run the offline causal discovery benchmark:
+
+```bash
+python scripts/benchmark_discovery.py --repeats 3 --samples 400
+```
+
+## Offline Evaluation Benchmark (`causaltwin.evaluation`)
+
+- **Latent-Projection Ground Truth**: Marginalizes hidden `internal_stress` out of `GroundTruthSpec.causal_graph`, yielding 9 directed edges over the 8 observable variables (and 6 over the 7 continuous variables for the PC/Fisher-Z track, scored separately).
+- **Metrics**: Reports direct-edge skeleton precision/recall/F1, PAG endpoint compatibility (treating `o->` and `o-o` as valid unresolved ambiguity rather than orientation errors), false definite ancestral claims (using transitive reachability), pairwise skeleton Jaccard stability per `(regime, algorithm, config)` group, and `PartialSCM` ambiguity-preservation checks.
+- **Limitations**: Synthetic data, finite-sample instability, strong collinearity among load/vibration/pressure, rare binary `failure` events, and piecewise-constant `coolant_setpoint` plateaus (uniform random subsampling does not establish IID observations).

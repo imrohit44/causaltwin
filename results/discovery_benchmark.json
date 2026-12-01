@@ -1,0 +1,955 @@
+{
+  "benchmark_metadata": {
+    "repeats": 3,
+    "sample_sizes": [
+      400
+    ],
+    "include_constrained": false,
+    "include_pc": true,
+    "regime_shift_timestep": 5000,
+    "regime_coefficients": {
+      "initial": {
+        "coolant_to_temperature_coeff": 0.85,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0
+      },
+      "degraded": {
+        "coolant_to_temperature_coeff": 0.45,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0
+      }
+    },
+    "sampling_limitation": "Uniform random subsampling within single-regime windows reduces sequential clustering across coolant_setpoint plateaus, but does not establish IID observations."
+  },
+  "ground_truth_latent_projections": {
+    "fci_8_variables": {
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "directed_edges": [
+        [
+          "coolant_flow",
+          "temperature"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ],
+        [
+          "machine_load",
+          "failure"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "machine_load",
+          "temperature"
+        ],
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load_setpoint",
+          "machine_load"
+        ],
+        [
+          "pressure",
+          "failure"
+        ],
+        [
+          "vibration",
+          "failure"
+        ]
+      ],
+      "bidirected_edges": [],
+      "reachable_from": {
+        "machine_load_setpoint": [
+          "failure",
+          "machine_load",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "machine_load": [
+          "failure",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "coolant_setpoint": [
+          "coolant_flow",
+          "temperature"
+        ],
+        "coolant_flow": [
+          "temperature"
+        ],
+        "temperature": [],
+        "vibration": [
+          "failure"
+        ],
+        "pressure": [
+          "failure"
+        ],
+        "failure": []
+      }
+    },
+    "pc_7_continuous_variables": {
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "directed_edges": [
+        [
+          "coolant_flow",
+          "temperature"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "machine_load",
+          "temperature"
+        ],
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load_setpoint",
+          "machine_load"
+        ]
+      ],
+      "bidirected_edges": [],
+      "reachable_from": {
+        "machine_load_setpoint": [
+          "machine_load",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "machine_load": [
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "coolant_setpoint": [
+          "coolant_flow",
+          "temperature"
+        ],
+        "coolant_flow": [
+          "temperature"
+        ],
+        "temperature": [],
+        "vibration": [],
+        "pressure": []
+      }
+    }
+  },
+  "aggregated_results": [
+    {
+      "regime_label": "pre_shift",
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_runs": 3,
+      "mean_runtime_seconds": 14.674655133315051,
+      "mean_skeleton_precision": 0.8111111111111112,
+      "mean_skeleton_recall": 0.4074074074074074,
+      "mean_skeleton_f1": 0.5317460317460317,
+      "mean_fully_oriented_rate": 0.0,
+      "mean_ambiguity_rate": 0.4074074074074074,
+      "mean_false_definite_ancestral_claims": 0.0,
+      "mean_pairwise_skeleton_jaccard": 0.4916666666666667,
+      "all_scm_checks_passed": true
+    },
+    {
+      "regime_label": "pre_shift",
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_runs": 3,
+      "mean_runtime_seconds": 0.04718283334902177,
+      "mean_skeleton_precision": 1.0,
+      "mean_skeleton_recall": 0.6666666666666666,
+      "mean_skeleton_f1": 0.8000000000000002,
+      "mean_fully_oriented_rate": 0.0,
+      "mean_ambiguity_rate": 0.0,
+      "mean_false_definite_ancestral_claims": 0.0,
+      "mean_pairwise_skeleton_jaccard": 1.0,
+      "all_scm_checks_passed": true
+    },
+    {
+      "regime_label": "post_shift",
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_runs": 3,
+      "mean_runtime_seconds": 18.53688546665944,
+      "mean_skeleton_precision": 0.9333333333333332,
+      "mean_skeleton_recall": 0.48148148148148145,
+      "mean_skeleton_f1": 0.6336996336996337,
+      "mean_fully_oriented_rate": 0.0,
+      "mean_ambiguity_rate": 0.48148148148148145,
+      "mean_false_definite_ancestral_claims": 0.0,
+      "mean_pairwise_skeleton_jaccard": 0.5761904761904763,
+      "all_scm_checks_passed": true
+    },
+    {
+      "regime_label": "post_shift",
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_runs": 3,
+      "mean_runtime_seconds": 0.05418223328888416,
+      "mean_skeleton_precision": 1.0,
+      "mean_skeleton_recall": 0.7222222222222222,
+      "mean_skeleton_f1": 0.8363636363636364,
+      "mean_fully_oriented_rate": 0.0,
+      "mean_ambiguity_rate": 0.0,
+      "mean_false_definite_ancestral_claims": 0.0,
+      "mean_pairwise_skeleton_jaccard": 0.7333333333333334,
+      "all_scm_checks_passed": true
+    }
+  ],
+  "per_run_results": [
+    {
+      "repeat": 0,
+      "sim_seed": 42,
+      "discovery_seed": 100,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 643,
+      "failure_negative_count": 4357,
+      "runtime_seconds": 14.037676400039345,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint o-o coolant_flow",
+        "machine_load o-o pressure",
+        "machine_load o-o vibration"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 3,
+        "skeleton_tp": 3,
+        "skeleton_fp": 0,
+        "skeleton_fn": 6,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.3333333333333333,
+        "skeleton_f1": 0.5,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 3,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 6,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.3333333333333333,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 0,
+      "sim_seed": 42,
+      "discovery_seed": 100,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 643,
+      "failure_negative_count": 4357,
+      "runtime_seconds": 0.043578899931162596,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- vibration",
+        "machine_load_setpoint --- machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 2,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_f1": 0.8,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "missing_true_adjacencies": 2,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.6666666666666666,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 0,
+      "sim_seed": 42,
+      "discovery_seed": 100,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 693,
+      "failure_negative_count": 4307,
+      "runtime_seconds": 16.423046799958684,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_flow o-o temperature",
+        "coolant_setpoint o-o coolant_flow",
+        "coolant_setpoint o-o temperature",
+        "machine_load o-o pressure",
+        "machine_load o-o vibration"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 5,
+        "skeleton_tp": 4,
+        "skeleton_fp": 1,
+        "skeleton_fn": 5,
+        "skeleton_precision": 0.8,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_f1": 0.5714285714285714,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 4,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 5,
+        "extra_discovered_adjacencies": 1,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.4444444444444444,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 0,
+      "sim_seed": 42,
+      "discovery_seed": 100,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 693,
+      "failure_negative_count": 4307,
+      "runtime_seconds": 0.053341599996201694,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- temperature",
+        "machine_load --- vibration"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 2,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_f1": 0.8,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "missing_true_adjacencies": 2,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.6666666666666666,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 1,
+      "sim_seed": 43,
+      "discovery_seed": 101,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 648,
+      "failure_negative_count": 4352,
+      "runtime_seconds": 15.406958299921826,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_flow o-o temperature",
+        "coolant_setpoint o-o coolant_flow",
+        "coolant_setpoint o-o temperature",
+        "machine_load o-o pressure",
+        "machine_load o-o vibration",
+        "machine_load_setpoint o-o machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 6,
+        "skeleton_tp": 5,
+        "skeleton_fp": 1,
+        "skeleton_fn": 4,
+        "skeleton_precision": 0.8333333333333334,
+        "skeleton_recall": 0.5555555555555556,
+        "skeleton_f1": 0.6666666666666667,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 5,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 1,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.5555555555555556,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 1,
+      "sim_seed": 43,
+      "discovery_seed": 101,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 648,
+      "failure_negative_count": 4352,
+      "runtime_seconds": 0.05073000001721084,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- vibration",
+        "machine_load_setpoint --- machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 2,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_f1": 0.8,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "missing_true_adjacencies": 2,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.6666666666666666,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 1,
+      "sim_seed": 43,
+      "discovery_seed": 101,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 662,
+      "failure_negative_count": 4338,
+      "runtime_seconds": 22.244551500072703,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint o-o coolant_flow",
+        "machine_load o-o pressure",
+        "machine_load o-o vibration",
+        "machine_load_setpoint o-o machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 5,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_f1": 0.6153846153846153,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 4,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 5,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.4444444444444444,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 1,
+      "sim_seed": 43,
+      "discovery_seed": 101,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 662,
+      "failure_negative_count": 4338,
+      "runtime_seconds": 0.05883319990243763,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- vibration",
+        "machine_load_setpoint --- machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 2,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_f1": 0.8,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "missing_true_adjacencies": 2,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.6666666666666666,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 2,
+      "sim_seed": 44,
+      "discovery_seed": 102,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 727,
+      "failure_negative_count": 4273,
+      "runtime_seconds": 14.579330699983984,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint o-o coolant_flow",
+        "machine_load o-o pressure",
+        "machine_load o-o vibration",
+        "machine_load_setpoint o-o failure",
+        "vibration o-o pressure"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 5,
+        "skeleton_tp": 3,
+        "skeleton_fp": 2,
+        "skeleton_fn": 6,
+        "skeleton_precision": 0.6,
+        "skeleton_recall": 0.3333333333333333,
+        "skeleton_f1": 0.42857142857142855,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 3,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 6,
+        "extra_discovered_adjacencies": 2,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.3333333333333333,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 2,
+      "sim_seed": 44,
+      "discovery_seed": 102,
+      "regime_label": "pre_shift",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 727,
+      "failure_negative_count": 4273,
+      "runtime_seconds": 0.04723960009869188,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- vibration",
+        "machine_load_setpoint --- machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 4,
+        "skeleton_tp": 4,
+        "skeleton_fp": 0,
+        "skeleton_fn": 2,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_f1": 0.8,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "missing_true_adjacencies": 2,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.6666666666666666,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 2,
+      "sim_seed": 44,
+      "discovery_seed": 102,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 665,
+      "failure_negative_count": 4335,
+      "runtime_seconds": 16.94305809994694,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint o-o coolant_flow",
+        "machine_load o-o pressure",
+        "machine_load o-o temperature",
+        "machine_load o-o vibration",
+        "machine_load_setpoint o-o machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 9,
+        "n_discovered_edges": 5,
+        "skeleton_tp": 5,
+        "skeleton_fp": 0,
+        "skeleton_fn": 4,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.5555555555555556,
+        "skeleton_f1": 0.7142857142857143,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 5,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "missing_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.5555555555555556,
+        "incompatible_rate": 0.0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "PASSED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "NOT_EXERCISED"
+        },
+        "failures": []
+      }
+    },
+    {
+      "repeat": 2,
+      "sim_seed": 44,
+      "discovery_seed": 102,
+      "regime_label": "post_shift",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "max_samples": 400,
+      "enforce_setpoint_tiers": false,
+      "n_rows_input": 5000,
+      "n_rows_used": 400,
+      "failure_positive_count": 665,
+      "failure_negative_count": 4335,
+      "runtime_seconds": 0.05037189996801317,
+      "discovery_status": "SUCCESS",
+      "discovered_edges": [
+        "coolant_setpoint --- coolant_flow",
+        "machine_load --- pressure",
+        "machine_load --- temperature",
+        "machine_load --- vibration",
+        "machine_load_setpoint --- machine_load"
+      ],
+      "metrics": {
+        "n_true_edges": 6,
+        "n_discovered_edges": 5,
+        "skeleton_tp": 5,
+        "skeleton_fp": 0,
+        "skeleton_fn": 1,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.8333333333333334,
+        "skeleton_f1": 0.9090909090909091,
+        "fully_oriented_true_edges": 0,
+        "compatible_ambiguous_true_edges": 0,
+        "endpoint_incompatible_true_adjacencies": 5,
+        "missing_true_adjacencies": 1,
+        "extra_discovered_adjacencies": 0,
+        "fully_oriented_rate": 0.0,
+        "ambiguity_rate": 0.0,
+        "incompatible_rate": 0.8333333333333334,
+        "endpoint_compatibility_on_matched": 0.0,
+        "definite_ancestral_claims": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": []
+      },
+      "scm_ambiguity_check": {
+        "passed": true,
+        "category_status": {
+          "o-o": "NOT_EXERCISED",
+          "o->": "NOT_EXERCISED",
+          "<->": "NOT_EXERCISED",
+          "---": "PASSED"
+        },
+        "failures": []
+      }
+    }
+  ]
+}
