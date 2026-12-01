@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 import pytest
 
@@ -59,6 +60,10 @@ def _call_regime_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("assess_regime_shift", arguments))
 
 
+def _call_discovery_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("discover_causal_graph", arguments))
+
+
 def _regime_dataframe(window_size: int = 40, *, shift: float = 0.0):
     import numpy as np
     import pandas as pd
@@ -104,6 +109,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
         "load_telemetry",
         "assess_data_quality",
         "assess_regime_shift",
+        "discover_causal_graph",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -416,6 +422,106 @@ def test_assess_regime_shift_validates_config_and_exposes_only_config_fields() -
     }
 
 
+def test_discover_causal_graph_registers_default_report_without_mutating_data() -> None:
+    import pandas as pd
+
+    server = server_module.create_server()
+    data = _quality_dataframe(40)
+    data.iloc[0, data.columns.get_loc("temperature")] = 54321.987
+    original = data.copy(deep=True)
+    dataset_id = server.session_registry.register_dataset(data)
+
+    result = _structured_result(
+        _call_discovery_tool(server, {"dataset_id": dataset_id})
+    )
+    report = server.session_registry.get_report(
+        result["report_id"], dataset_id=dataset_id
+    )
+    serialized_report = json.loads(json.dumps(report.to_dict(), allow_nan=False))
+
+    assert result == {
+        "dataset_id": dataset_id,
+        "report_id": result["report_id"],
+        "report": serialized_report,
+    }
+    assert result["report"]["status"] == "SUCCESS"
+    assert result["report"]["algorithm"] == "fci"
+    assert result["report"]["ci_test"] == "kci"
+    assert result["report"]["alpha"] == 0.05
+    assert result["report"]["enforce_setpoint_tiers"] is False
+    assert "54321.987" not in repr(result)
+    pd.testing.assert_frame_equal(
+        server.session_registry.get_dataset(dataset_id), original
+    )
+
+    tools = asyncio.run(server.list_tools())
+    discovery_tool = next(
+        tool for tool in tools if tool.name == "discover_causal_graph"
+    )
+    assert set(discovery_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "algorithm",
+        "ci_test",
+        "alpha",
+        "max_samples",
+        "seed",
+        "enforce_setpoint_tiers",
+        "min_failure_events",
+        "subsampling_strategy",
+    }
+    assert discovery_tool.inputSchema["required"] == ["dataset_id"]
+
+
+def test_discover_causal_graph_validates_dataset_and_configuration() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_discovery_tool(server, {"dataset_id": "ds_missing"})
+
+    dataset_id = server.session_registry.register_dataset(_quality_dataframe(40))
+    with pytest.raises(ToolError, match="alpha must be strictly between 0 and 1"):
+        _call_discovery_tool(
+            server, {"dataset_id": dataset_id, "alpha": 1.0}
+        )
+    with pytest.raises(ToolError, match="Unsupported algorithm/ci_test combination"):
+        _call_discovery_tool(
+            server,
+            {"dataset_id": dataset_id, "algorithm": "fci", "ci_test": "fisherz"},
+        )
+
+
+def test_discovery_stdout_is_routed_per_thread_during_background_knowledge(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    server = server_module.create_server()
+    dataset_id = server.session_registry.register_dataset(_quality_dataframe(40))
+
+    result = _structured_result(
+        _call_discovery_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "enforce_setpoint_tiers": True,
+            },
+        )
+    )
+    captured = capsys.readouterr()
+
+    assert result["report"]["enforce_setpoint_tiers"] is True
+    assert captured.out == ""
+    assert "Starting BK Orientation." in captured.err
+
+    with server_module._route_discovery_stdout_to_stderr():
+        worker = threading.Thread(target=lambda: print("protocol-output"))
+        worker.start()
+        worker.join()
+        print("causal-output")
+    captured = capsys.readouterr()
+    assert captured.out == "protocol-output\n"
+    assert captured.err == "causal-output\n"
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -472,7 +578,7 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
     env["PYTHONPATH"] = os.pathsep.join(
         filter(None, (src_path, env.get("PYTHONPATH")))
     )
-    subprocess.run(
+    completed = subprocess.run(
         [
             sys.executable,
             "-c",
@@ -480,11 +586,17 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                 (
                     "import sys",
                     "import asyncio",
+                    "import numpy as np",
                     "import pandas as pd",
                     "from causaltwin.mcp.server import create_server",
                     "server = create_server()",
                     "server.session_registry",
                     "forbidden = {'causaltwin.engine.simulator', 'causaltwin.engine.ground_truth', 'causaltwin.evaluation'}",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "positions = np.arange(40)",
+                    "discovery_data = pd.DataFrame({'machine_load_setpoint': 0.2 + (positions % 20) * 0.02, 'machine_load': 0.25 + (positions % 25) * 0.025, 'coolant_setpoint': 10.0 + (positions % 15), 'coolant_flow': 12.0 + (positions % 17), 'temperature': 40.0 + (positions % 25) * 1.5, 'vibration': 1.0 + (positions % 10) * 0.2, 'pressure': 30.0 + (positions % 30) * 3.0, 'failure': positions % 2})",
+                    "discovery_dataset_id = server.session_registry.register_dataset(discovery_data)",
+                    "asyncio.run(server.call_tool('discover_causal_graph', {'dataset_id': discovery_dataset_id, 'enforce_setpoint_tiers': True}))",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
                     "dataset_id = server.session_registry.register_dataset(data)",
@@ -504,3 +616,5 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
         capture_output=True,
         text=True,
     )
+    assert completed.stdout == ""
+    assert "Starting BK Orientation." in completed.stderr

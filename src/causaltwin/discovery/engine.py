@@ -19,7 +19,7 @@ from causaltwin.discovery.models import (
     EndpointMark,
     format_edge_notation,
 )
-from causaltwin.engine.simulator import OBSERVABLE_COLUMNS, OperatingLimitsConfig
+from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
 from causaltwin.monitoring.data_quality import DataQualityConfig, TelemetryQualityMonitor
 
 DISCOVERY_COLUMNS: tuple[str, ...] = OBSERVABLE_COLUMNS

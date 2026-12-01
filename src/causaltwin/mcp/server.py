@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+from contextlib import contextmanager
+import io
 import logging
 from pathlib import Path
 import sys
-from typing import TYPE_CHECKING, Any, Literal
+import threading
+from typing import TYPE_CHECKING, Any, Iterator, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ToolError
-from pydantic import StrictFloat, StrictInt, StrictStr
+from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -28,6 +31,89 @@ _PERMITTED_OBSERVABLE_COLUMNS = frozenset(
         "failure",
     }
 )
+
+_stdout_route_lock = threading.RLock()
+_active_discovery_threads: dict[int, int] = {}
+
+
+class _ThreadRoutedStdout(io.TextIOBase):
+    """Route discovery-thread writes to stderr without diverting protocol writes."""
+
+    def __init__(self, original: Any) -> None:
+        self._original = original
+        self._route_lock = _stdout_route_lock
+        self._active_threads = _active_discovery_threads
+
+    @property
+    def closed(self) -> bool:
+        return self._original.closed
+
+    @property
+    def encoding(self) -> str | None:
+        return self._original.encoding
+
+    @property
+    def errors(self) -> str | None:
+        return self._original.errors
+
+    @property
+    def buffer(self) -> Any:
+        return self._original.buffer
+
+    def write(self, text: str) -> int:
+        with self._route_lock:
+            is_discovery_thread = threading.get_ident() in self._active_threads
+        destination = sys.stderr if is_discovery_thread else self._original
+        return destination.write(text)
+
+    def flush(self) -> None:
+        if self.closed:
+            return
+        with self._route_lock:
+            is_discovery_thread = threading.get_ident() in self._active_threads
+        destination = sys.stderr if is_discovery_thread else self._original
+        destination.flush()
+
+    def fileno(self) -> int:
+        return self._original.fileno()
+
+    def isatty(self) -> bool:
+        if self.closed:
+            return False
+        return self._original.isatty()
+
+
+_discovery_stdout_router: _ThreadRoutedStdout | None = None
+
+
+@contextmanager
+def _route_discovery_stdout_to_stderr() -> Iterator[None]:
+    global _discovery_stdout_router
+
+    thread_id = threading.get_ident()
+    with _stdout_route_lock:
+        if _discovery_stdout_router is None:
+            _discovery_stdout_router = _ThreadRoutedStdout(sys.stdout)
+            sys.stdout = _discovery_stdout_router
+        elif sys.stdout is not _discovery_stdout_router:
+            raise RuntimeError("sys.stdout changed while discovery output routing was active.")
+        _active_discovery_threads[thread_id] = (
+            _active_discovery_threads.get(thread_id, 0) + 1
+        )
+
+    try:
+        yield
+    finally:
+        with _stdout_route_lock:
+            active_count = _active_discovery_threads[thread_id] - 1
+            if active_count:
+                _active_discovery_threads[thread_id] = active_count
+            else:
+                del _active_discovery_threads[thread_id]
+            if not _active_discovery_threads:
+                if sys.stdout is _discovery_stdout_router:
+                    sys.stdout = _discovery_stdout_router._original
+                _discovery_stdout_router = None
 
 
 class CausalTwinServer(FastMCP):
@@ -51,6 +137,11 @@ class CausalTwinServer(FastMCP):
             description="Compare two explicit telemetry windows for statistical regime shifts.",
             structured_output=True,
         )(self._assess_regime_shift)
+        self.tool(
+            name="discover_causal_graph",
+            description="Discover a causal graph from a registered observable telemetry dataset.",
+            structured_output=True,
+        )(self._discover_causal_graph)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -285,6 +376,61 @@ class CausalTwinServer(FastMCP):
                 "row_count": len(current),
             },
             "report": report,
+        }
+
+    def _discover_causal_graph(
+        self,
+        dataset_id: StrictStr,
+        algorithm: Literal["fci", "pc"] | None = None,
+        ci_test: Literal["kci", "fisherz"] | None = None,
+        alpha: StrictFloat | None = None,
+        max_samples: StrictInt | None = None,
+        seed: StrictInt | None = None,
+        enforce_setpoint_tiers: StrictBool | None = None,
+        min_failure_events: StrictInt | None = None,
+        subsampling_strategy: Literal["uniform_random"] | None = None,
+    ) -> dict[str, Any]:
+        from causaltwin.discovery.config import DiscoveryConfig
+
+        overrides = {
+            "algorithm": algorithm,
+            "ci_test": ci_test,
+            "alpha": alpha,
+            "max_samples": max_samples,
+            "seed": seed,
+            "enforce_setpoint_tiers": enforce_setpoint_tiers,
+            "min_failure_events": min_failure_events,
+            "subsampling_strategy": subsampling_strategy,
+        }
+        try:
+            config = DiscoveryConfig(
+                **{name: value for name, value in overrides.items() if value is not None}
+            )
+        except ValueError as exc:
+            raise ToolError(f"Invalid discovery configuration: {exc}") from exc
+
+        try:
+            data = self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        with _route_discovery_stdout_to_stderr():
+            from causaltwin.discovery.engine import CausalDiscoveryEngine
+
+            try:
+                report = CausalDiscoveryEngine(config).discover(data)
+            except ValueError as exc:
+                raise ToolError(f"Discovery validation failed: {exc}") from exc
+
+        report_id = self.session_registry.register_report(
+            report, dataset_id=dataset_id
+        )
+        return {
+            "dataset_id": dataset_id,
+            "report_id": report_id,
+            "report": report.to_dict(),
         }
 
 
