@@ -1,6 +1,6 @@
 {
   "evaluation_metadata": {
-    "generated_at_utc": "2026-12-01T14:09:25.008228+00:00",
+    "generated_at_utc": "2026-12-01T14:40:10.104400+00:00",
     "obs_seed": 42,
     "oracle_base_seed": 10042,
     "oracle_repeats": 10,
@@ -54,16 +54,16 @@
       "sample_count": 5000,
       "failure_event_count": 643,
       "estimated_effect": null,
-      "oracle_effect": -22.908441651588486,
-      "oracle_repeat_std": 1.8783843243430651,
+      "oracle_effect": -22.403154087614844,
+      "oracle_repeat_std": 8.204640795236539e-15,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "pre_shift",
@@ -88,16 +88,16 @@
       "sample_count": 5000,
       "failure_event_count": 643,
       "estimated_effect": null,
-      "oracle_effect": -0.13525999999999996,
-      "oracle_repeat_std": 0.004680978055444774,
+      "oracle_effect": -0.047060000000000005,
+      "oracle_repeat_std": 0.003337397522355138,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "pre_shift",
@@ -123,16 +123,16 @@
       "sample_count": 5000,
       "failure_event_count": 643,
       "estimated_effect": null,
-      "oracle_effect": -13.046837296751159,
-      "oracle_repeat_std": 1.0720406045326143,
+      "oracle_effect": -13.573782286976046,
+      "oracle_repeat_std": 0.001120066602585149,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "pre_shift",
@@ -154,16 +154,16 @@
       "sample_count": 5000,
       "failure_event_count": 643,
       "estimated_effect": null,
-      "oracle_effect": -0.002300000000000002,
-      "oracle_repeat_std": 0.00421874125513497,
+      "oracle_effect": 0.0,
+      "oracle_repeat_std": 0.0,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "post_shift",
@@ -187,16 +187,16 @@
       "sample_count": 5000,
       "failure_event_count": 693,
       "estimated_effect": null,
-      "oracle_effect": -22.880658689033492,
-      "oracle_repeat_std": 0.7318254763580411,
+      "oracle_effect": -22.66341863298632,
+      "oracle_repeat_std": 4.6338342555307636e-05,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "post_shift",
@@ -214,16 +214,16 @@
       "sample_count": 5000,
       "failure_event_count": 693,
       "estimated_effect": -0.04897199601722559,
-      "oracle_effect": -0.13438,
-      "oracle_repeat_std": 0.0047994907137227745,
-      "absolute_estimation_error": null,
+      "oracle_effect": -0.0489,
+      "oracle_repeat_std": 0.003243112359721409,
+      "absolute_estimation_error": 7.199601722559373e-05,
       "ci_lower": -0.05625438605004208,
       "ci_upper": -0.04279150688531803,
-      "ci_contains_oracle": null,
+      "ci_contains_oracle": true,
       "bootstrap_method": "moving_block_bootstrap",
       "bootstrap_success_rate": 1.0,
-      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "post_shift",
@@ -248,16 +248,16 @@
       "sample_count": 5000,
       "failure_event_count": 693,
       "estimated_effect": null,
-      "oracle_effect": -7.095230610700381,
-      "oracle_repeat_std": 0.5138889710182015,
+      "oracle_effect": -6.560777177645507,
+      "oracle_repeat_std": 4.509443547973947e-15,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "APPROXIMATE_LINEAR_CONTRAST",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     },
     {
       "regime_label": "post_shift",
@@ -279,16 +279,16 @@
       "sample_count": 5000,
       "failure_event_count": 693,
       "estimated_effect": null,
-      "oracle_effect": 0.0010200000000000014,
-      "oracle_repeat_std": 0.004574761681710259,
+      "oracle_effect": 0.0,
+      "oracle_repeat_std": 0.0,
       "absolute_estimation_error": null,
       "ci_lower": null,
       "ci_upper": null,
       "ci_contains_oracle": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
-      "estimand_alignment": "NONLINEAR_BASELINE_MISMATCH",
-      "estimand_note": "Estimator computes E[Y|do(X=x1)] - E[Y|do(X=mean(X))] whereas simulator compare_interventions() computes E[Y|do(X=x1)] - E[Y_obs]; these align approximately for linear unclipped temperature, but differ for nonlinear binary failure via Jensen's inequality."
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
     }
   ]
 }

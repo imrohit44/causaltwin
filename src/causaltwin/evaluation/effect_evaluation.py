@@ -310,6 +310,12 @@ def run_effect_evaluation(
             "n_rows": int(len(window_df)),
             "data_quality_status": dq_report.status,
             "within_window_regime_status": within_regime_report.status,
+            "within_window_distribution_changes_count": len(
+                within_regime_report.distribution_changes
+            ),
+            "within_window_relationship_changes_count": len(
+                within_regime_report.relationship_changes
+            ),
             "discovery_status": disc_report.status,
             "scm_status": scm.status,
             "n_discovered_edges": len(disc_report.edges),

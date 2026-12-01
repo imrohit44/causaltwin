@@ -441,3 +441,62 @@ def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
     assert post_seeds == {1500, 1501}
     assert pre_seeds.isdisjoint(post_seeds)
     json.dumps(payload, allow_nan=False)
+
+
+def test_regime_summary_reports_distribution_and_relationship_change_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Verify regime_summaries reports distribution and relationship change counts without altering status."""
+    from causaltwin.monitoring import (
+        DistributionShiftFinding,
+        RegimeMonitor,
+        RegimeReport,
+    )
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
+
+    def _mock_assess(self: RegimeMonitor, reference: pd.DataFrame, current: pd.DataFrame) -> RegimeReport:
+        return RegimeReport(
+            status="CHANGE_DETECTED",
+            n_reference_rows=len(reference),
+            n_current_rows=len(current),
+            monitored_columns=("coolant_setpoint", "coolant_flow"),
+            skipped_columns=(),
+            distribution_changes=(
+                DistributionShiftFinding(
+                    variable="coolant_setpoint",
+                    shift_types=("distribution_shape",),
+                    severity="MEDIUM",
+                    effect_size=1.5,
+                    evidence={"ks_statistic": 0.225},
+                ),
+                DistributionShiftFinding(
+                    variable="coolant_flow",
+                    shift_types=("distribution_shape",),
+                    severity="MEDIUM",
+                    effect_size=1.4,
+                    evidence={"ks_statistic": 0.21},
+                ),
+            ),
+            relationship_changes=(),
+            affected_variables=("coolant_flow", "coolant_setpoint"),
+        )
+
+    monkeypatch.setattr(RegimeMonitor, "assess", _mock_assess)
+
+    payload = run_effect_evaluation(
+        cfg,
+        specs=(InterventionEvalSpec("machine_load_setpoint", 0.25, "temperature"),),
+        discovery_config=DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=40, seed=5),
+        estimator_config=EffectEstimatorConfig(n_bootstrap=0),
+        regimes=("pre_shift",),
+        oracle_repeats=1,
+        obs_seed=42,
+        oracle_base_seed=500,
+    )
+    summary = payload["regime_summaries"]["pre_shift"]
+    assert summary["within_window_regime_status"] == "CHANGE_DETECTED"
+    assert summary["within_window_distribution_changes_count"] == 2
+    assert summary["within_window_relationship_changes_count"] == 0
+    json.dumps(payload, allow_nan=False)
