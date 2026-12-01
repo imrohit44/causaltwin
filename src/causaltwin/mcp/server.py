@@ -3,13 +3,31 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 import sys
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Literal
 
 from mcp.server.fastmcp import FastMCP
+from mcp.server.fastmcp.exceptions import ToolError
+from pydantic import StrictInt, StrictStr
 
 if TYPE_CHECKING:
+    import pandas as pd
+
     from causaltwin.mcp.session import SessionRegistry
+
+_PERMITTED_OBSERVABLE_COLUMNS = frozenset(
+    {
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure",
+    }
+)
 
 
 class CausalTwinServer(FastMCP):
@@ -18,6 +36,11 @@ class CausalTwinServer(FastMCP):
     def __init__(self) -> None:
         super().__init__(name="causaltwin", log_level="INFO")
         self._session_registry: SessionRegistry | None = None
+        self.tool(
+            name="load_telemetry",
+            description="Load observable telemetry from a local CSV file or the built-in simulator.",
+            structured_output=True,
+        )(self._load_telemetry)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -27,6 +50,113 @@ class CausalTwinServer(FastMCP):
 
             self._session_registry = SessionRegistry()
         return self._session_registry
+
+    def _load_telemetry(
+        self,
+        source: Literal["csv", "simulator"],
+        path: StrictStr | None = None,
+        sample_count: StrictInt | None = None,
+        seed: StrictInt | None = None,
+    ) -> dict[str, Any]:
+        if source == "csv":
+            if path is None or not path:
+                raise ToolError("path is required when source is 'csv'.")
+            if sample_count is not None or seed is not None:
+                raise ToolError(
+                    "sample_count and seed are only valid when source is 'simulator'."
+                )
+            data = self._read_csv(path)
+        elif source == "simulator":
+            if path is not None:
+                raise ToolError("path is only valid when source is 'csv'.")
+            if sample_count is not None and sample_count <= 0:
+                raise ToolError("sample_count must be a positive integer.")
+            if seed is not None and seed < 0:
+                raise ToolError("seed must be a non-negative integer.")
+            data = self._simulate_telemetry(sample_count, seed)
+        else:
+            raise ToolError("source must be either 'csv' or 'simulator'.")
+
+        dataset_id = self.session_registry.register_dataset(data)
+        from causaltwin.scm.builder import compute_dataset_fingerprint
+
+        return {
+            "dataset_id": dataset_id,
+            "row_count": int(len(data)),
+            "columns": [str(column) for column in data.columns],
+            "dtypes": {str(column): str(dtype) for column, dtype in data.dtypes.items()},
+            "dataset_fingerprint": compute_dataset_fingerprint(data),
+        }
+
+    @staticmethod
+    def _read_csv(path: str) -> pd.DataFrame:
+        from urllib.parse import urlsplit
+
+        parsed_path = urlsplit(path)
+        is_windows_drive_path = (
+            len(parsed_path.scheme) == 1
+            and len(path) > 1
+            and path[1] == ":"
+        )
+        if (parsed_path.scheme and not is_windows_drive_path) or parsed_path.netloc:
+            raise ToolError("path must be a local filesystem path, not a URL.")
+        if path.startswith(("\\\\", "//")):
+            raise ToolError("network paths are not supported; provide a local CSV path.")
+
+        csv_path = Path(path)
+        if csv_path.suffix.lower() != ".csv":
+            raise ToolError("path must refer to a .csv file.")
+        if not csv_path.exists():
+            raise ToolError(f"CSV file does not exist: {path!r}.")
+        if not csv_path.is_file():
+            raise ToolError(f"CSV path is not a file: {path!r}.")
+
+        import pandas as pd
+
+        try:
+            data = pd.read_csv(csv_path)
+        except (
+            OSError,
+            UnicodeDecodeError,
+            pd.errors.EmptyDataError,
+            pd.errors.ParserError,
+        ) as exc:
+            raise ToolError(f"Unable to read CSV file {path!r}: {exc}") from exc
+
+        if data.columns.has_duplicates:
+            raise ToolError("CSV file contains duplicate column names.")
+        unexpected_columns = sorted(
+            str(column)
+            for column in data.columns
+            if str(column) not in _PERMITTED_OBSERVABLE_COLUMNS
+        )
+        if unexpected_columns:
+            raise ToolError(
+                f"CSV contains non-observable or unsupported columns: {unexpected_columns}."
+            )
+        return data
+
+    @staticmethod
+    def _simulate_telemetry(
+        sample_count: int | None,
+        seed: int | None,
+    ) -> pd.DataFrame:
+        from causaltwin.engine.simulator import (
+            OBSERVABLE_COLUMNS,
+            FactorySimulator,
+            load_simulator_config,
+        )
+
+        config_path = Path(__file__).resolve().parents[3] / "configs" / "simulator.yaml"
+        config = load_simulator_config(config_path)
+        simulator = FactorySimulator(config, seed=seed)
+        data = simulator.run(n_samples=sample_count)
+        if tuple(data.columns) != OBSERVABLE_COLUMNS:
+            raise RuntimeError(
+                "FactorySimulator.run() returned columns that do not match "
+                "OBSERVABLE_COLUMNS."
+            )
+        return data
 
 
 def create_server() -> CausalTwinServer:
