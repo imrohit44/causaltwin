@@ -152,6 +152,11 @@ class CausalTwinServer(FastMCP):
             description="Evaluate PAG-GAC identification for a treatment and outcome using registered artifacts.",
             structured_output=True,
         )(self._identify_intervention)
+        self.tool(
+            name="estimate_causal_effect",
+            description="Estimate a supported total causal contrast from registered artifacts.",
+            structured_output=True,
+        )(self._estimate_causal_effect)
 
     @property
     def session_registry(self) -> SessionRegistry:
@@ -580,6 +585,86 @@ class CausalTwinServer(FastMCP):
             "identification_id": identification_id,
             "identification": result.to_dict(),
         }
+
+    def _estimate_causal_effect(
+        self,
+        dataset_id: StrictStr,
+        report_id: StrictStr,
+        model_id: StrictStr,
+        identification_id: StrictStr,
+        target_value: StrictFloat,
+        baseline_value: StrictFloat | None = None,
+        single_regime_confirmed: StrictBool = False,
+        temporal_continuity_confirmed: StrictBool = False,
+    ) -> dict[str, Any]:
+        try:
+            data = self.session_registry.get_dataset(dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown dataset_id {dataset_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
+
+        try:
+            self.session_registry.get_report(report_id, dataset_id=dataset_id)
+        except KeyError as exc:
+            raise ToolError(f"Unknown report_id {report_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid report_id {report_id!r} for dataset_id {dataset_id!r}: {exc}"
+            ) from exc
+
+        try:
+            scm = self.session_registry.get_scm(
+                model_id,
+                dataset_id=dataset_id,
+                report_id=report_id,
+            )
+        except KeyError as exc:
+            raise ToolError(f"Unknown model_id {model_id!r}.") from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid model_id {model_id!r} for the supplied dataset/report: {exc}"
+            ) from exc
+
+        try:
+            identification = self.session_registry.get_identification(
+                identification_id,
+                model_id=model_id,
+                report_id=report_id,
+                dataset_id=dataset_id,
+            )
+        except KeyError as exc:
+            raise ToolError(
+                f"Unknown identification_id {identification_id!r}."
+            ) from exc
+        except ValueError as exc:
+            raise ToolError(
+                f"Invalid identification_id {identification_id!r} for the supplied lineage: {exc}"
+            ) from exc
+
+        from causaltwin.scm.estimator import CausalEffectEstimator
+
+        try:
+            estimate = CausalEffectEstimator().estimate(
+                data,
+                identification,
+                scm,
+                target_value=target_value,
+                baseline_value=baseline_value,
+                single_regime_confirmed=single_regime_confirmed,
+                temporal_continuity_confirmed=temporal_continuity_confirmed,
+            )
+        except ValueError as exc:
+            raise ToolError(f"Unable to estimate causal effect: {exc}") from exc
+
+        return {
+            "dataset_id": dataset_id,
+            "report_id": report_id,
+            "model_id": model_id,
+            "identification_id": identification_id,
+            "estimate": estimate.to_dict(),
+        }
+
 
 def create_server() -> CausalTwinServer:
     """Construct a CausalTwin MCP server without starting its transport."""

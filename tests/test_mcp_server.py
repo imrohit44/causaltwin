@@ -72,6 +72,10 @@ def _call_identification_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("identify_intervention", arguments))
 
 
+def _call_estimate_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("estimate_causal_effect", arguments))
+
+
 def _make_discovery_report(
     data, *, edges=(), status="SUCCESS", regime_label=None
 ):
@@ -123,6 +127,69 @@ def _register_identification_artifacts(server, data, report):
     return dataset_id, report_id, model_id
 
 
+def _estimation_dataframe(n_rows: int = 150):
+    import numpy as np
+    import pandas as pd
+
+    rng = np.random.default_rng(10)
+    v = rng.normal(0.0, 1.0, size=n_rows)
+    x = 2.0 + 0.5 * v + rng.normal(0.0, 1.0, size=n_rows)
+    y = 0.5 + 1.5 * x + rng.normal(0.0, 0.2, size=n_rows)
+    return pd.DataFrame(
+        {"V": v, "X": x, "Y": y},
+        index=pd.Index(
+            np.arange(1000, 1000 + n_rows, dtype=np.int64),
+            name="timestamp",
+        ),
+    )
+
+
+def _register_estimation_artifacts(
+    server,
+    data,
+    *,
+    edges=None,
+    report_status="SUCCESS",
+    candidate_adjustment_set=(),
+):
+    from causaltwin.scm.builder import SCMBuilder
+    from causaltwin.scm.identifier import InterventionIdentifier
+
+    if edges is None:
+        from causaltwin.discovery.models import DiscoveredEdge
+
+        edges = (
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+        )
+    report = _make_discovery_report(
+        data,
+        edges=edges,
+        status=report_status,
+    )
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        report, dataset_id=dataset_id
+    )
+    scm = SCMBuilder().fit(data, report)
+    model_id = server.session_registry.register_scm(
+        scm, dataset_id=dataset_id, report_id=report_id
+    )
+    identification = InterventionIdentifier().identify(
+        scm,
+        report,
+        "X",
+        "Y",
+        candidate_adjustment_set=candidate_adjustment_set,
+    )
+    identification_id = server.session_registry.register_identification(
+        identification,
+        model_id=model_id,
+        report_id=report_id,
+    )
+    return dataset_id, report_id, model_id, identification_id
+
+
 def _regime_dataframe(window_size: int = 40, *, shift: float = 0.0):
     import numpy as np
     import pandas as pd
@@ -171,6 +238,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
         "discover_causal_graph",
         "build_partial_scm",
         "identify_intervention",
+        "estimate_causal_effect",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -899,6 +967,243 @@ def test_identify_intervention_rejects_invalid_treatment_and_outcome() -> None:
         _call_identification_tool(server, {**arguments, "outcome": "X"})
 
 
+def test_estimate_causal_effect_returns_default_and_explicit_baseline_estimates() -> None:
+    data = _estimation_dataframe()
+    data.iloc[0, data.columns.get_loc("V")] = 98765.4321
+    server = server_module.create_server()
+    dataset_id, report_id, model_id, identification_id = (
+        _register_estimation_artifacts(server, data)
+    )
+    arguments = {
+        "dataset_id": dataset_id,
+        "report_id": report_id,
+        "model_id": model_id,
+        "identification_id": identification_id,
+        "target_value": 3.0,
+        "single_regime_confirmed": True,
+    }
+
+    default_baseline = _structured_result(
+        _call_estimate_tool(server, arguments)
+    )
+    assert default_baseline["estimate"]["status"] == "ESTIMATED"
+    assert default_baseline["estimate"]["baseline_value"] == pytest.approx(
+        float(data["X"].mean())
+    )
+    assert (
+        default_baseline["estimate"]["bootstrap_method"]
+        == "iid_bootstrap_uncalibrated_under_temporal_dependence"
+    )
+    assert "98765.4321" not in repr(default_baseline)
+
+    explicit_baseline = _structured_result(
+        _call_estimate_tool(
+            server,
+            {
+                **arguments,
+                "baseline_value": 1.0,
+                "temporal_continuity_confirmed": True,
+            },
+        )
+    )
+    assert explicit_baseline["estimate"]["status"] == "ESTIMATED"
+    assert explicit_baseline["estimate"]["baseline_value"] == 1.0
+    assert (
+        explicit_baseline["estimate"]["bootstrap_method"]
+        == "moving_block_bootstrap"
+    )
+    assert set(default_baseline) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "identification_id",
+        "estimate",
+    }
+    assert set(default_baseline["estimate"]) == {
+        "treatment",
+        "outcome",
+        "target_value",
+        "baseline_value",
+        "adjustment_set",
+        "outcome_type",
+        "estimator_name",
+        "status",
+        "estimated_target_mean",
+        "estimated_baseline_mean",
+        "estimated_effect",
+        "ci_lower",
+        "ci_upper",
+        "bootstrap_method",
+        "bootstrap_success_count",
+        "bootstrap_requested_count",
+        "bootstrap_success_rate",
+        "n_rows_used",
+        "diagnostics",
+        "assumptions",
+        "limitations",
+        "reasoning",
+        "model_id",
+    }
+
+    tools = asyncio.run(server.list_tools())
+    estimate_tool = next(
+        tool for tool in tools if tool.name == "estimate_causal_effect"
+    )
+    assert set(estimate_tool.inputSchema["properties"]) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "identification_id",
+        "target_value",
+        "baseline_value",
+        "single_regime_confirmed",
+        "temporal_continuity_confirmed",
+    }
+    assert set(estimate_tool.inputSchema["required"]) == {
+        "dataset_id",
+        "report_id",
+        "model_id",
+        "identification_id",
+        "target_value",
+    }
+
+
+def test_estimate_causal_effect_preserves_abstentions_and_default_regime_gate() -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+
+    server = server_module.create_server()
+    data = _estimation_dataframe()
+    dataset_id, report_id, model_id, identification_id = (
+        _register_estimation_artifacts(server, data)
+    )
+    arguments = {
+        "dataset_id": dataset_id,
+        "report_id": report_id,
+        "model_id": model_id,
+        "identification_id": identification_id,
+        "target_value": 3.0,
+    }
+
+    unconfirmed = _structured_result(_call_estimate_tool(server, arguments))
+    assert unconfirmed["estimate"]["status"] == "UNSUPPORTED"
+    assert unconfirmed["estimate"]["estimated_effect"] is None
+    assert any(
+        "Single-regime stationarity must be explicitly confirmed" in reason
+        for reason in unconfirmed["estimate"]["reasoning"]
+    )
+
+    unsupported_server = server_module.create_server()
+    unsupported_ids = _register_estimation_artifacts(
+        unsupported_server,
+        data,
+        edges=(
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "CIRCLE", "ARROW", "X o-> Y"),
+        ),
+    )
+    unsupported = _structured_result(
+        _call_estimate_tool(
+            unsupported_server,
+            {
+                "dataset_id": unsupported_ids[0],
+                "report_id": unsupported_ids[1],
+                "model_id": unsupported_ids[2],
+                "identification_id": unsupported_ids[3],
+                "target_value": 3.0,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert unsupported["estimate"]["status"] == "UNSUPPORTED"
+    assert unsupported["estimate"]["estimated_effect"] is None
+
+    insufficient_server = server_module.create_server()
+    insufficient_ids = _register_estimation_artifacts(
+        insufficient_server,
+        _estimation_dataframe(20),
+    )
+    insufficient = _structured_result(
+        _call_estimate_tool(
+            insufficient_server,
+            {
+                "dataset_id": insufficient_ids[0],
+                "report_id": insufficient_ids[1],
+                "model_id": insufficient_ids[2],
+                "identification_id": insufficient_ids[3],
+                "target_value": 3.0,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert insufficient["estimate"]["status"] == "INSUFFICIENT_DATA"
+    assert insufficient["estimate"]["estimated_effect"] is None
+
+    out_of_support = _structured_result(
+        _call_estimate_tool(
+            server,
+            {
+                **arguments,
+                "target_value": 1000.0,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert out_of_support["estimate"]["status"] == "UNSUPPORTED"
+    assert out_of_support["estimate"]["estimated_effect"] is None
+
+
+def test_estimate_causal_effect_validates_ids_lineage_and_values() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    data = _estimation_dataframe()
+    ids_a = _register_estimation_artifacts(server, data)
+    arguments = {
+        "dataset_id": ids_a[0],
+        "report_id": ids_a[1],
+        "model_id": ids_a[2],
+        "identification_id": ids_a[3],
+        "target_value": 3.0,
+        "single_regime_confirmed": True,
+    }
+
+    unknown_cases = (
+        ("dataset_id", "ds_missing", "Unknown dataset_id"),
+        ("report_id", "rep_missing", "Unknown report_id"),
+        ("model_id", "model_missing", "Unknown model_id"),
+        ("identification_id", "id_missing", "Unknown identification_id"),
+    )
+    for field, value, message in unknown_cases:
+        with pytest.raises(ToolError, match=message):
+            _call_estimate_tool(server, {**arguments, field: value})
+
+    data_b = _estimation_dataframe()
+    data_b.iloc[0, data_b.columns.get_loc("V")] += 1.0
+    ids_b = _register_estimation_artifacts(server, data_b)
+    with pytest.raises(ToolError, match="belongs to dataset_id"):
+        _call_estimate_tool(server, {**arguments, "dataset_id": ids_b[0]})
+    with pytest.raises(ToolError, match="belongs to dataset_id"):
+        _call_estimate_tool(
+            server,
+            {
+                **arguments,
+                "dataset_id": ids_b[0],
+                "report_id": ids_b[1],
+            },
+        )
+    with pytest.raises(ToolError, match="belongs to model_id"):
+        _call_estimate_tool(
+            server, {**arguments, "identification_id": ids_b[3]}
+        )
+
+    with pytest.raises(ToolError, match="target_value must be finite"):
+        _call_estimate_tool(server, {**arguments, "target_value": float("nan")})
+    with pytest.raises(ToolError, match="baseline_value must be finite"):
+        _call_estimate_tool(
+            server, {**arguments, "baseline_value": float("inf")}
+        )
+
+
 def test_main_runs_stdio_transport(monkeypatch) -> None:
     transports: list[str] = []
 
@@ -981,6 +1286,8 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "identification_result = asyncio.run(server.call_tool('identify_intervention', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id, 'model_id': scm_model_id, 'treatment': 'machine_load_setpoint', 'outcome': 'temperature'}))",
                     "assert identification_result[1]['identification_id']",
+                    "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
+                    "asyncio.run(server.call_tool('estimate_causal_effect', {'dataset_id': discovery_dataset_id, 'report_id': discovery_report_id, 'model_id': scm_model_id, 'identification_id': identification_result[1]['identification_id'], 'target_value': 0.4, 'single_regime_confirmed': True}))",
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "data = pd.DataFrame({'machine_load': [0.2, 0.3]})",
                     "dataset_id = server.session_registry.register_dataset(data)",
