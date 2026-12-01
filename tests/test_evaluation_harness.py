@@ -143,17 +143,103 @@ def test_scm_ambiguity_preservation_and_unexercised_categories() -> None:
     json.dumps(res, allow_nan=False)
 
 
+def test_duplicate_edges_and_empty_graph_scoring() -> None:
+    """Duplicate unordered adjacencies raise ValueError; empty graphs yield JSON-safe nulls."""
+    config = load_simulator_config(CONFIG_PATH)
+    sim = FactorySimulator(config)
+    sim.run(n_samples=20)
+    true_graph = derive_latent_projected_edges(sim.get_ground_truth().spec, DISCOVERY_COLUMNS)
+
+    # Same-direction duplicate
+    dup_same = _make_report(
+        DISCOVERY_COLUMNS,
+        (
+            DiscoveredEdge("machine_load", "temperature", "TAIL", "ARROW", "machine_load --> temperature"),
+            DiscoveredEdge("machine_load", "temperature", "CIRCLE", "CIRCLE", "machine_load o-o temperature"),
+        ),
+    )
+    with pytest.raises(ValueError, match="Duplicate discovered adjacency"):
+        score_discovery_report(dup_same, true_graph)
+
+    # Reversed-direction duplicate
+    dup_rev = _make_report(
+        DISCOVERY_COLUMNS,
+        (
+            DiscoveredEdge("machine_load", "temperature", "TAIL", "ARROW", "machine_load --> temperature"),
+            DiscoveredEdge("temperature", "machine_load", "CIRCLE", "ARROW", "temperature o-> machine_load"),
+        ),
+    )
+    with pytest.raises(ValueError, match="Duplicate discovered adjacency"):
+        score_discovery_report(dup_rev, true_graph)
+
+    # Empty graph
+    empty_report = _make_report(DISCOVERY_COLUMNS, ())
+    empty_scores = score_discovery_report(empty_report, true_graph)
+    assert empty_scores["skeleton_tp"] == 0
+    assert empty_scores["skeleton_fn"] == 9
+    assert empty_scores["skeleton_precision"] is None
+    assert empty_scores["skeleton_f1"] is None
+    assert empty_scores["false_definite_ancestral_rate"] is None
+    assert empty_scores["endpoint_compatibility_on_matched"] is None
+    json.dumps(empty_scores, allow_nan=False)
+
+
+def test_scm_preservation_exercises_bidirected_and_undirected() -> None:
+    """Verify <-> and --- preservation when exercised, and NOT_EXERCISED when absent."""
+    rng = np.random.default_rng(2)
+    df = pd.DataFrame(
+        {col: rng.normal(0.0, 1.0, size=30) for col in DISCOVERY_COLUMNS[:-1]}
+        | {"failure": rng.integers(0, 2, size=30)}
+    )
+    edges = (
+        DiscoveredEdge("machine_load", "temperature", "ARROW", "ARROW", "machine_load <-> temperature"),
+        DiscoveredEdge("coolant_setpoint", "coolant_flow", "TAIL", "TAIL", "coolant_setpoint --- coolant_flow"),
+    )
+    report = _make_report(DISCOVERY_COLUMNS, edges)
+    scm = SCMBuilder().fit(df, report)
+    res = verify_scm_ambiguity_preservation(report, scm)
+
+    assert res["passed"] is True
+    assert res["category_status"]["<->"] == "PASSED"
+    assert res["category_status"]["---"] == "PASSED"
+    assert res["category_status"]["o-o"] == "NOT_EXERCISED"
+    assert res["category_status"]["o->"] == "NOT_EXERCISED"
+    json.dumps(res, allow_nan=False)
+
+
 def test_pairwise_jaccard_and_pc_only_benchmark_reproducibility() -> None:
-    """Verify deterministic PC-only benchmark run, stability Jaccard, and strict JSON output."""
+    """Verify PC-only run_benchmark across 2 seeds & 2 regimes, grouping, and strict JSON."""
     s1 = {frozenset(("a", "b")), frozenset(("b", "c"))}
     s2 = {frozenset(("a", "b")), frozenset(("c", "d"))}
     assert compute_pairwise_jaccard_stability([s1, s2]) == pytest.approx(1.0 / 3.0)
     assert compute_pairwise_jaccard_stability([s1]) is None
 
-    # Fast deterministic PC-only benchmark check (no slow KCI)
     config = load_simulator_config(CONFIG_PATH)
-    # Use a tiny benchmark with skip_fci not exposed in run_benchmark, so test jaccard + JSON directly
-    # and run PC via CausalDiscoveryEngine + score_discovery_report
-    sim_a = FactorySimulator(config, seed=42)
-    sim_b = FactorySimulator(config, seed=42)
-    assert sim_a.run(n_samples=100).equals(sim_b.run(n_samples=100))
+    bench = run_benchmark(
+        config,
+        repeats=2,
+        sample_sizes=(200, 300),
+        include_constrained=False,
+        include_pc=True,
+        include_fci=False,
+    )
+    json.dumps(bench, allow_nan=False)
+
+    # 2 regimes * 2 sample sizes * 1 algorithm (PC/Fisher-Z) = 4 distinct groups, 2 runs each
+    agg = bench["aggregated_results"]
+    assert len(agg) == 4
+    assert len(bench["per_run_results"]) == 8
+
+    for group in agg:
+        assert group["n_runs"] == 2
+        assert group["algorithm"] == "pc"
+        assert group["ci_test"] == "fisherz"
+        assert group["mean_pairwise_skeleton_jaccard"] is not None
+        assert "mean_incompatible_rate" in group
+        assert "mean_false_definite_ancestral_rate" in group
+        assert group["all_scm_checks_passed"] is True
+
+    regimes_seen = {g["regime_label"] for g in agg}
+    sizes_seen = {g["max_samples"] for g in agg}
+    assert regimes_seen == {"pre_shift", "post_shift"}
+    assert sizes_seen == {200, 300}

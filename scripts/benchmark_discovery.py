@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from causaltwin.engine.simulator import load_simulator_config
@@ -108,7 +110,20 @@ def main(argv: list[str] | None = None) -> int:
 
     serialized = json.dumps(report, allow_nan=False, indent=2)
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.write_text(serialized, encoding="utf-8")
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(args.output.parent), prefix=".tmp_benchmark_", suffix=".json"
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(serialized)
+            handle.flush()
+        os.replace(tmp_path, args.output)
+    except Exception:
+        if tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+        raise
+
     _print_summary(report, args.output)
     return 0
 

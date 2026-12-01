@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 import json
 from pathlib import Path
 import time
@@ -133,9 +134,15 @@ def score_discovery_report(
 ) -> dict[str, Any]:
     """Score a DiscoveryReport against a LatentProjectedGraph without penalizing valid ambiguity."""
     true_skeleton = {frozenset((u, v)) for u, v in true_graph.directed_edges}
-    pred_map: dict[frozenset[str], Any] = {
-        frozenset((e.source, e.target)): e for e in report.edges
-    }
+    pred_map: dict[frozenset[str], Any] = {}
+    for edge in report.edges:
+        pair_key = frozenset((edge.source, edge.target))
+        if pair_key in pred_map:
+            pair_sorted = tuple(sorted(pair_key))
+            raise ValueError(
+                f"Duplicate discovered adjacency for node pair {pair_sorted}."
+            )
+        pred_map[pair_key] = edge
     pred_skeleton = set(pred_map.keys())
 
     tp = len(true_skeleton & pred_skeleton)
@@ -362,6 +369,7 @@ def run_benchmark(
     sample_sizes: tuple[int, ...] = (400,),
     include_constrained: bool = False,
     include_pc: bool = True,
+    include_fci: bool = True,
     base_discovery_seed: int = 100,
 ) -> dict[str, Any]:
     """Run the offline causal discovery and SCM benchmark across seeds and regimes."""
@@ -374,20 +382,20 @@ def run_benchmark(
             "Simulator n_observations must exceed regime_shift_timestep for post-shift evaluation."
         )
 
-    # Derive ground-truth latent projections offline
-    sample_sim = FactorySimulator(sim_config, seed=sim_config.random_seed)
-    sample_sim.run(n_samples=10)
-    gt_spec = sample_sim.get_ground_truth().spec
+    # Derive ground-truth latent projections offline directly from configuration
+    gt_spec = GroundTruthSpec.from_config(sim_config)
     true_graph_full = derive_latent_projected_edges(gt_spec, DISCOVERY_COLUMNS)
     true_graph_cont = derive_latent_projected_edges(gt_spec, CONTINUOUS_DISCOVERY_COLUMNS)
 
-    configs_to_run: list[tuple[str, str, bool, LatentProjectedGraph]] = [
-        ("fci", "kci", False, true_graph_full),
-    ]
-    if include_constrained:
-        configs_to_run.append(("fci", "kci", True, true_graph_full))
+    configs_to_run: list[tuple[str, str, bool, LatentProjectedGraph]] = []
+    if include_fci:
+        configs_to_run.append(("fci", "kci", False, true_graph_full))
+        if include_constrained:
+            configs_to_run.append(("fci", "kci", True, true_graph_full))
     if include_pc:
         configs_to_run.append(("pc", "fisherz", False, true_graph_cont))
+    if not configs_to_run:
+        raise ValueError("At least one discovery configuration must be enabled.")
 
     per_run_results: list[dict[str, Any]] = []
     group_skeletons: dict[tuple[Any, ...], list[set[frozenset[str]]]] = {}
@@ -501,8 +509,14 @@ def run_benchmark(
                 "mean_ambiguity_rate": _mean_or_none(
                     [r["metrics"]["ambiguity_rate"] for r in rows]
                 ),
+                "mean_incompatible_rate": _mean_or_none(
+                    [r["metrics"]["incompatible_rate"] for r in rows]
+                ),
                 "mean_false_definite_ancestral_claims": _mean_or_none(
                     [float(r["metrics"]["false_definite_ancestral_claims"]) for r in rows]
+                ),
+                "mean_false_definite_ancestral_rate": _mean_or_none(
+                    [r["metrics"]["false_definite_ancestral_rate"] for r in rows]
                 ),
                 "mean_pairwise_skeleton_jaccard": compute_pairwise_jaccard_stability(
                     group_skeletons.get(key, [])
@@ -515,10 +529,12 @@ def run_benchmark(
 
     return {
         "benchmark_metadata": {
+            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
             "repeats": repeats,
             "sample_sizes": list(sample_sizes),
             "include_constrained": include_constrained,
             "include_pc": include_pc,
+            "include_fci": include_fci,
             "regime_shift_timestep": shift_t,
             "regime_coefficients": gt_spec.regime_parameters["regimes"],
             "sampling_limitation": (
