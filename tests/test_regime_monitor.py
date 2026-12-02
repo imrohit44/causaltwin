@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from causaltwin.engine import FactorySimulator, load_simulator_config
 from causaltwin.monitoring import (
     RegimeMonitor,
     RegimeMonitorConfig,
@@ -37,6 +39,18 @@ def _make_baseline_window(n_rows: int = 300, seed: int = 11) -> pd.DataFrame:
     )
 
 
+@pytest.fixture(scope="module")
+def seed_42_factory_observations() -> pd.DataFrame:
+    config_path = Path(__file__).resolve().parents[1] / "configs" / "simulator.yaml"
+    config = load_simulator_config(config_path)
+    assert config.n_observations == 10_000
+    assert config.random_seed == 42
+    assert config.regime_shift_timestep == 5_000
+    assert config.coolant_coefficients.initial == 0.85
+    assert config.coolant_coefficients.degraded == 0.45
+    return FactorySimulator(config, seed=42).run()
+
+
 def test_identical_windows_are_stable() -> None:
     """Identical reference and current windows report STABLE with no findings."""
     ref = _make_baseline_window(n_rows=200, seed=1)
@@ -49,6 +63,72 @@ def test_identical_windows_are_stable() -> None:
     assert report.distribution_changes == ()
     assert report.relationship_changes == ()
     assert report.affected_variables == ()
+
+
+@pytest.mark.parametrize(
+    (
+        "reference_bounds",
+        "current_bounds",
+        "expected_distribution",
+        "expected_relationships",
+    ),
+    (
+        (
+            (0, 5_000),
+            (5_000, 10_000),
+            {
+                "coolant_setpoint": ("distribution_shape",),
+                "temperature": ("mean", "distribution_shape"),
+            },
+            (),
+        ),
+        (
+            (0, 2_500),
+            (2_500, 5_000),
+            {
+                "coolant_setpoint": ("distribution_shape",),
+                "coolant_flow": ("distribution_shape",),
+            },
+            (),
+        ),
+        (
+            (5_000, 7_500),
+            (7_500, 10_000),
+            {
+                "coolant_setpoint": ("mean", "distribution_shape"),
+                "coolant_flow": ("mean", "distribution_shape"),
+            },
+            (),
+        ),
+    ),
+    ids=("cross-shift", "pre-shift", "post-shift"),
+)
+def test_factory_window_regression_findings(
+    seed_42_factory_observations: pd.DataFrame,
+    reference_bounds: tuple[int, int],
+    current_bounds: tuple[int, int],
+    expected_distribution: dict[str, tuple[str, ...]],
+    expected_relationships: tuple[tuple[str, str], ...],
+) -> None:
+    """Lock observed findings for this seed/config; these are not universal guarantees."""
+    reference = seed_42_factory_observations.iloc[
+        reference_bounds[0] : reference_bounds[1]
+    ]
+    current = seed_42_factory_observations.iloc[
+        current_bounds[0] : current_bounds[1]
+    ]
+
+    report = RegimeMonitor().assess(reference, current)
+
+    assert report.status == "CHANGE_DETECTED"
+    assert {
+        finding.variable: finding.shift_types
+        for finding in report.distribution_changes
+    } == expected_distribution
+    actual_relationships = tuple(
+        finding.variables for finding in report.relationship_changes
+    )
+    assert actual_relationships == expected_relationships
 
 
 def test_mean_and_variance_shifts() -> None:

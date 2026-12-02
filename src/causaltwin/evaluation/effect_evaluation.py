@@ -80,6 +80,245 @@ def _single_regime_oracle_config(
     raise ValueError(f"Unsupported regime_label {regime_label!r}.")
 
 
+def _compare_conditional_cooling_slopes(
+    pre_shift: pd.DataFrame,
+    post_shift: pd.DataFrame,
+    *,
+    block_length: int = 100,
+    n_bootstrap: int = 500,
+    confidence_level: float = 0.95,
+    min_observations: int = 30,
+    max_condition_number: float = 1e10,
+    min_bootstrap_success_rate: float = 0.8,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Compare conditional observational coolant-flow/temperature associations.
+
+    The coolant-flow coefficient comes from an OLS model of temperature on an
+    intercept, observed machine load, and coolant flow. Moving-block bootstrap
+    intervals preserve short-range ordering within each regime window. These
+    are descriptive conditional associations, not causal effects.
+    """
+    if (
+        isinstance(block_length, bool)
+        or not isinstance(block_length, int)
+        or block_length < 1
+    ):
+        raise ValueError("block_length must be a positive integer.")
+    if (
+        isinstance(n_bootstrap, bool)
+        or not isinstance(n_bootstrap, int)
+        or n_bootstrap < 20
+    ):
+        raise ValueError("n_bootstrap must be an integer of at least 20.")
+    if (
+        isinstance(min_observations, bool)
+        or not isinstance(min_observations, int)
+        or min_observations < 4
+    ):
+        raise ValueError("min_observations must be an integer of at least 4.")
+    if (
+        isinstance(confidence_level, bool)
+        or not isinstance(confidence_level, (int, float))
+        or not math.isfinite(float(confidence_level))
+        or not 0.0 < confidence_level < 1.0
+    ):
+        raise ValueError("confidence_level must be finite and between 0 and 1.")
+    if (
+        isinstance(max_condition_number, bool)
+        or not isinstance(max_condition_number, (int, float))
+        or not math.isfinite(float(max_condition_number))
+        or max_condition_number <= 1.0
+    ):
+        raise ValueError("max_condition_number must be finite and greater than 1.")
+    if (
+        isinstance(min_bootstrap_success_rate, bool)
+        or not isinstance(min_bootstrap_success_rate, (int, float))
+        or not math.isfinite(float(min_bootstrap_success_rate))
+        or not 0.0 < min_bootstrap_success_rate <= 1.0
+    ):
+        raise ValueError("min_bootstrap_success_rate must be in (0, 1].")
+    if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+        raise ValueError("seed must be a non-negative integer.")
+
+    required_columns = ("machine_load", "coolant_flow", "temperature")
+    for window_name, window in (("pre_shift", pre_shift), ("post_shift", post_shift)):
+        if not isinstance(window, pd.DataFrame):
+            raise TypeError(f"{window_name} must be a pandas DataFrame.")
+        if not window.columns.is_unique:
+            raise ValueError(f"{window_name} must have unique column names.")
+        missing = [
+            column for column in required_columns if column not in window.columns
+        ]
+        if missing:
+            raise ValueError(f"{window_name} is missing required columns: {missing}.")
+        for column in required_columns:
+            series = window[column]
+            if (
+                not pd.api.types.is_numeric_dtype(series.dtype)
+                or pd.api.types.is_bool_dtype(series.dtype)
+                or pd.api.types.is_complex_dtype(series.dtype)
+            ):
+                raise ValueError(
+                    f"{window_name}.{column} must contain real numeric values."
+                )
+
+    def numeric_window(window: pd.DataFrame) -> tuple[dict[str, np.ndarray], int]:
+        values = {
+            column: window[column].to_numpy(
+                dtype=np.float64, na_value=np.nan, copy=False
+            )
+            for column in required_columns
+        }
+        finite_mask = np.ones(len(window), dtype=bool)
+        for array in values.values():
+            finite_mask &= np.isfinite(array)
+        return values, int(np.sum(finite_mask))
+
+    pre_values, pre_n_valid = numeric_window(pre_shift)
+    post_values, post_n_valid = numeric_window(post_shift)
+    result: dict[str, Any] = {
+        "diagnostic": "conditional_observational_association",
+        "interpretation": (
+            "Conditional observational associations are descriptive and do not "
+            "establish causality."
+        ),
+        "method": "ols_adjusted_for_machine_load_with_moving_block_bootstrap",
+        "status": "INSUFFICIENT_DATA",
+        "pre_shift": {
+            "n_rows": len(pre_shift),
+            "n_valid": pre_n_valid,
+            "coolant_flow_coefficient": None,
+            "confidence_interval": None,
+        },
+        "post_shift": {
+            "n_rows": len(post_shift),
+            "n_valid": post_n_valid,
+            "coolant_flow_coefficient": None,
+            "confidence_interval": None,
+        },
+        "coefficient_difference": None,
+        "coefficient_difference_definition": "post_shift_minus_pre_shift",
+        "coefficient_difference_interval": None,
+        "confidence_level": float(confidence_level),
+        "block_length": block_length,
+        "replicate_count": n_bootstrap,
+        "successful_replicate_count": 0,
+        "reason": None,
+    }
+
+    if min(pre_n_valid, post_n_valid) < min_observations:
+        result["reason"] = "insufficient_finite_observations"
+        return result
+    if min(pre_n_valid, post_n_valid) < block_length:
+        result["reason"] = "block_length_exceeds_valid_observations"
+        return result
+
+    def fit_coefficient(
+        values: dict[str, np.ndarray],
+    ) -> tuple[float | None, str | None]:
+        finite_mask = np.ones(len(values["temperature"]), dtype=bool)
+        for array in values.values():
+            finite_mask &= np.isfinite(array)
+        if int(np.sum(finite_mask)) < min_observations:
+            return None, "insufficient_finite_observations"
+        finite_values = {
+            column: array[finite_mask] for column, array in values.items()
+        }
+        design = np.column_stack(
+            (
+                np.ones(len(finite_values["temperature"]), dtype=np.float64),
+                finite_values["machine_load"],
+                finite_values["coolant_flow"],
+            )
+        )
+        try:
+            if np.linalg.matrix_rank(design) < design.shape[1]:
+                return None, "rank_deficient_regression"
+            condition_number = float(np.linalg.cond(design))
+            if (
+                not math.isfinite(condition_number)
+                or condition_number > max_condition_number
+            ):
+                return None, "ill_conditioned_regression"
+            coefficients = np.linalg.lstsq(
+                design, finite_values["temperature"], rcond=None
+            )[0]
+        except np.linalg.LinAlgError:
+            return None, "regression_linear_algebra_failure"
+        if not np.all(np.isfinite(coefficients)):
+            return None, "non_finite_regression_coefficients"
+        return float(coefficients[2]), None
+
+    pre_coefficient, pre_error = fit_coefficient(pre_values)
+    post_coefficient, post_error = fit_coefficient(post_values)
+    result["pre_shift"]["coolant_flow_coefficient"] = pre_coefficient
+    result["post_shift"]["coolant_flow_coefficient"] = post_coefficient
+    if pre_error is not None or post_error is not None:
+        result["status"] = "UNSTABLE_REGRESSION"
+        result["reason"] = {
+            "pre_shift": pre_error,
+            "post_shift": post_error,
+        }
+        return result
+
+    if pre_coefficient is None or post_coefficient is None:
+        result["status"] = "UNSTABLE_REGRESSION"
+        result["reason"] = "regression_coefficient_unavailable"
+        return result
+    coefficient_difference = post_coefficient - pre_coefficient
+    result["coefficient_difference"] = coefficient_difference
+
+    rng = np.random.default_rng(seed)
+
+    def resample_blocks(values: dict[str, np.ndarray]) -> dict[str, np.ndarray]:
+        n_rows = len(values["temperature"])
+        n_blocks = math.ceil(n_rows / block_length)
+        starts = rng.integers(0, n_rows - block_length + 1, size=n_blocks)
+        indices = np.concatenate(
+            [np.arange(start, start + block_length) for start in starts]
+        )[:n_rows]
+        return {column: array[indices] for column, array in values.items()}
+
+    pre_bootstrap: list[float] = []
+    post_bootstrap: list[float] = []
+    for _ in range(n_bootstrap):
+        pre_sample, pre_sample_error = fit_coefficient(resample_blocks(pre_values))
+        post_sample, post_sample_error = fit_coefficient(resample_blocks(post_values))
+        if (
+            pre_sample_error is not None
+            or post_sample_error is not None
+            or pre_sample is None
+            or post_sample is None
+        ):
+            continue
+        pre_bootstrap.append(pre_sample)
+        post_bootstrap.append(post_sample)
+
+    successful_replicates = len(pre_bootstrap)
+    result["successful_replicate_count"] = successful_replicates
+    required_successes = math.ceil(n_bootstrap * min_bootstrap_success_rate)
+    if successful_replicates < required_successes:
+        result["status"] = "UNSTABLE_BOOTSTRAP"
+        result["reason"] = "minimum_bootstrap_success_rate_not_met"
+        return result
+
+    alpha = (1.0 - confidence_level) / 2.0
+    quantiles = (alpha, 1.0 - alpha)
+    difference_samples = np.asarray(post_bootstrap) - np.asarray(pre_bootstrap)
+    result["pre_shift"]["confidence_interval"] = [
+        float(value) for value in np.quantile(pre_bootstrap, quantiles)
+    ]
+    result["post_shift"]["confidence_interval"] = [
+        float(value) for value in np.quantile(post_bootstrap, quantiles)
+    ]
+    result["coefficient_difference_interval"] = [
+        float(value) for value in np.quantile(difference_samples, quantiles)
+    ]
+    result["status"] = "ESTIMATED"
+    return result
+
+
 def _compute_paired_oracle_contrast_df(
     sim_config: SimulatorConfig,
     *,

@@ -500,3 +500,162 @@ def test_regime_summary_reports_distribution_and_relationship_change_counts(
     assert summary["within_window_distribution_changes_count"] == 2
     assert summary["within_window_relationship_changes_count"] == 0
     json.dumps(payload, allow_nan=False)
+
+
+def test_conditional_cooling_slope_diagnostic_reports_observational_intervals() -> None:
+    from causaltwin.evaluation.effect_evaluation import (
+        _compare_conditional_cooling_slopes,
+    )
+
+    config = load_simulator_config(CONFIG_PATH)
+    observations = FactorySimulator(config, seed=42).run()
+    report = _compare_conditional_cooling_slopes(
+        observations.iloc[:5_000],
+        observations.iloc[5_000:],
+        block_length=100,
+        n_bootstrap=100,
+        seed=17,
+    )
+
+    assert report["status"] == "ESTIMATED"
+    assert report["diagnostic"] == "conditional_observational_association"
+    assert "do not establish causality" in report["interpretation"]
+    assert report["block_length"] == 100
+    assert report["replicate_count"] == 100
+    assert report["successful_replicate_count"] >= 80
+    assert report["pre_shift"]["coolant_flow_coefficient"] == pytest.approx(
+        -0.8506, abs=0.005
+    )
+    assert report["post_shift"]["coolant_flow_coefficient"] == pytest.approx(
+        -0.4500, abs=0.005
+    )
+    assert report["coefficient_difference"] == pytest.approx(0.4005, abs=0.01)
+    for interval in (
+        report["pre_shift"]["confidence_interval"],
+        report["post_shift"]["confidence_interval"],
+        report["coefficient_difference_interval"],
+    ):
+        assert interval is not None
+        assert len(interval) == 2
+        assert np.isfinite(interval).all()
+        assert interval[0] <= interval[1]
+    assert report["coefficient_difference_interval"][0] > 0.0
+
+
+def test_cooling_slope_diagnostic_handles_nonfinite_and_insufficient_data() -> None:
+    from causaltwin.evaluation.effect_evaluation import (
+        _compare_conditional_cooling_slopes,
+    )
+
+    rng = np.random.default_rng(21)
+
+    def _window(n_rows: int) -> pd.DataFrame:
+        machine_load = rng.normal(0.6, 0.1, size=n_rows)
+        coolant_flow = rng.normal(20.0, 3.0, size=n_rows)
+        temperature = (
+            45.0
+            + 65.0 * machine_load
+            - 0.85 * coolant_flow
+            + rng.normal(0.0, 0.75, size=n_rows)
+        )
+        return pd.DataFrame(
+            {
+                "machine_load": machine_load,
+                "coolant_flow": coolant_flow,
+                "temperature": temperature,
+            }
+        )
+
+    pre_shift = _window(120)
+    post_shift = _window(120)
+    pre_shift.loc[:9, "temperature"] = np.nan
+    post_shift.loc[10:19, "coolant_flow"] = np.inf
+
+    report = _compare_conditional_cooling_slopes(
+        pre_shift,
+        post_shift,
+        block_length=10,
+        n_bootstrap=20,
+        seed=11,
+    )
+    assert report["status"] == "ESTIMATED"
+    assert report["pre_shift"]["n_valid"] == 110
+    assert report["post_shift"]["n_valid"] == 110
+
+    insufficient = _compare_conditional_cooling_slopes(
+        pre_shift.iloc[:20],
+        post_shift.iloc[:20],
+        block_length=10,
+        n_bootstrap=20,
+        min_observations=30,
+    )
+    assert insufficient["status"] == "INSUFFICIENT_DATA"
+    assert insufficient["pre_shift"]["confidence_interval"] is None
+    assert insufficient["coefficient_difference_interval"] is None
+
+
+def test_cooling_slope_diagnostic_handles_unstable_designs_and_configs() -> None:
+    from causaltwin.evaluation.effect_evaluation import (
+        _compare_conditional_cooling_slopes,
+    )
+
+    n_rows = 100
+    unstable = pd.DataFrame(
+        {
+            "machine_load": np.linspace(0.2, 0.8, n_rows),
+            "coolant_flow": np.full(n_rows, 20.0),
+            "temperature": np.linspace(50.0, 80.0, n_rows),
+        }
+    )
+    report = _compare_conditional_cooling_slopes(
+        unstable,
+        unstable,
+        block_length=10,
+        n_bootstrap=20,
+    )
+    assert report["status"] == "UNSTABLE_REGRESSION"
+    assert report["pre_shift"]["coolant_flow_coefficient"] is None
+    assert report["coefficient_difference_interval"] is None
+
+    load = np.full(n_rows, 0.5)
+    coolant = np.full(n_rows, 20.0)
+    load[90:] = np.linspace(0.2, 0.8, 10)
+    coolant[90:] = np.linspace(10.0, 30.0, 10) + 2.0 * np.sin(np.arange(10))
+    sparse_pre = pd.DataFrame(
+        {
+            "machine_load": load,
+            "coolant_flow": coolant,
+            "temperature": 45.0 + 65.0 * load - 0.85 * coolant,
+        }
+    )
+    sparse_post = pd.DataFrame(
+        {
+            "machine_load": load,
+            "coolant_flow": coolant,
+            "temperature": 45.0 + 65.0 * load - 0.45 * coolant,
+        }
+    )
+    unstable_bootstrap = _compare_conditional_cooling_slopes(
+        sparse_pre,
+        sparse_post,
+        block_length=10,
+        n_bootstrap=20,
+        min_bootstrap_success_rate=1.0,
+        seed=17,
+    )
+    assert unstable_bootstrap["status"] == "UNSTABLE_BOOTSTRAP"
+    assert unstable_bootstrap["successful_replicate_count"] < 20
+    assert unstable_bootstrap["coefficient_difference_interval"] is None
+
+    for invalid_config in (
+        {"block_length": 0},
+        {"n_bootstrap": 10},
+        {"confidence_level": 1.0},
+        {"min_bootstrap_success_rate": 0.0},
+    ):
+        with pytest.raises(ValueError):
+            _compare_conditional_cooling_slopes(
+                unstable,
+                unstable,
+                **invalid_config,
+            )

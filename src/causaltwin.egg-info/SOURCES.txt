@@ -1,12 +1,14 @@
 README.md
 pyproject.toml
 src/causaltwin/__init__.py
+src/causaltwin/_telemetry.py
 src/causaltwin.egg-info/PKG-INFO
 src/causaltwin.egg-info/SOURCES.txt
 src/causaltwin.egg-info/dependency_links.txt
 src/causaltwin.egg-info/entry_points.txt
 src/causaltwin.egg-info/requires.txt
 src/causaltwin.egg-info/top_level.txt
+src/causaltwin/configs/simulator.yaml
 src/causaltwin/discovery/__init__.py
 src/causaltwin/discovery/config.py
 src/causaltwin/discovery/engine.py
