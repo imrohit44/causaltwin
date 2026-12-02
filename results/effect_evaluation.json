@@ -1,85 +1,481 @@
 {
   "evaluation_metadata": {
-    "generated_at_utc": "2026-12-01T14:52:46.570104+00:00",
+    "abstention_scoring_policy": "Only explicitly designated expected-abstention cases and the known full-transition stationarity condition are scored. A different upstream abstention is reported as unscored rather than counted as correct.",
+    "discovery_config": {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "ci_test": "kci",
+      "enforce_setpoint_tiers": false,
+      "max_samples": 400,
+      "min_failure_events": 15,
+      "seed": 142,
+      "subsampling_strategy": "uniform_random"
+    },
+    "error_metric_policy": "MAE, RMSE, and CI coverage use only estimated cases with aligned oracle estimands. Abstentions are excluded, not treated as zero error.",
+    "estimand": "Total-effect contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within each selected window.",
+    "estimator_config": {
+      "allow_row_bootstrap_fallback": true,
+      "block_size": 50,
+      "irls_max_iter": 100,
+      "irls_tol": 1e-06,
+      "l2_reg": 0.0001,
+      "max_coef_norm": 25.0,
+      "max_condition_number": 1000000.0,
+      "max_extrapolation_fraction": 0.25,
+      "min_bootstrap_success_rate": 0.8,
+      "min_observations": 30,
+      "n_bootstrap": 100,
+      "seed": 42,
+      "warn_condition_number": 30.0
+    },
+    "evaluation": "offline_synthetic_causal_effect_estimation",
+    "limitations": [
+      "Oracle effects are Monte Carlo paired sample contrasts; their repeat standard deviation is reported but not included in estimator confidence intervals.",
+      "When oracle_base_seed differs from obs_seed, the oracle shares the configured source population and window but not the observed realization's random streams.",
+      "Estimator confidence intervals inherit the estimator's bootstrap assumptions and do not establish model correctness.",
+      "Discovery/identification abstentions without an independently designated expected-abstention condition are reported but not scored as correct.",
+      "Results are synthetic and do not establish real-world industrial validity.",
+      "Observational regime-monitor findings are descriptive and are not used as causal evidence."
+    ],
     "obs_seed": 42,
-    "oracle_base_seed": 10042,
-    "oracle_repeats": 10,
-    "discovery_algorithm": "fci",
-    "ci_test": "kci",
+    "oracle_base_seed": 42,
+    "oracle_matches_observation_random_streams": true,
+    "oracle_method": "Matched target/baseline simulator runs use the full configured source scenario and same seed with stage-specific common random streams; the selected half-open window is sliced afterward. By default the first oracle seed matches the observed-data seed.",
+    "oracle_repeats": 5,
     "regimes_evaluated": [
       "pre_shift",
-      "post_shift"
-    ]
-  },
-  "regime_summaries": {
-    "pre_shift": {
-      "n_rows": 5000,
-      "data_quality_status": "PASS",
-      "within_window_regime_status": "CHANGE_DETECTED",
-      "within_window_distribution_changes_count": 2,
-      "within_window_relationship_changes_count": 0,
-      "discovery_status": "SUCCESS",
-      "scm_status": "ANCESTRAL_ONLY",
-      "n_discovered_edges": 5
+      "post_shift",
+      "full_transition"
+    ],
+    "runtime_scope": "Per-evaluation runtime covers the executed causal-evaluation stages (quality assessment for a quality-gated skip, otherwise identification and estimation); shared discovery runtime is separate, and oracle reference generation is excluded.",
+    "simulator_config": {
+      "coolant_coefficients": {
+        "degraded": 0.45,
+        "initial": 0.85
+      },
+      "events": {
+        "coolant_adjustment_prob": 0.015,
+        "maintenance_interval": 2000,
+        "shift_interval": 480
+      },
+      "failure_model": {
+        "stress_intercept": -2.8,
+        "stress_reference": 4.8,
+        "stress_slope": 1.6
+      },
+      "n_observations": 10000,
+      "operating_limits": {
+        "coolant_flow_max": 40.0,
+        "coolant_flow_min": 5.0,
+        "load_max": 1.0,
+        "load_min": 0.1,
+        "pressure_max": 180.0,
+        "pressure_min": 10.0,
+        "temperature_max": 115.0,
+        "temperature_min": 20.0,
+        "vibration_max": 8.5,
+        "vibration_min": 0.1
+      },
+      "random_seed": 42,
+      "regime_shift_timestep": 5000,
+      "sensor_noise": {
+        "coolant_flow_std": 0.25,
+        "internal_stress_std": 0.25,
+        "machine_load_std": 0.03,
+        "pressure_std": 0.5,
+        "temperature_std": 0.75,
+        "vibration_std": 0.12
+      },
+      "structural_equations": {
+        "coolant_setpoint_max": 35.0,
+        "coolant_setpoint_min": 10.0,
+        "coolant_tracking_gain": 1.0,
+        "load_setpoint_mean": 0.6,
+        "load_setpoint_std": 0.2,
+        "load_tracking_gain": 1.0,
+        "pressure_base": 35.0,
+        "pressure_load_coeff": 110.0,
+        "stress_load_coeff": 2.5,
+        "stress_pressure_coeff": 1.0,
+        "stress_vibration_coeff": 0.55,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0,
+        "vibration_base": 0.6,
+        "vibration_load_coeff": 5.5
+      }
     },
-    "post_shift": {
-      "n_rows": 5000,
-      "data_quality_status": "PASS",
-      "within_window_regime_status": "CHANGE_DETECTED",
-      "within_window_distribution_changes_count": 2,
-      "within_window_relationship_changes_count": 0,
-      "discovery_status": "SUCCESS",
-      "scm_status": "ANCESTRAL_ONLY",
-      "n_discovered_edges": 4
-    }
+    "stationarity_policy": "Pre/post single-regime confirmation is based on the configured simulator boundary, not a stable observational monitor result. Full-transition windows are not confirmed single-regime, so the existing estimator must abstain."
   },
-  "summary_counts": {
-    "total_evaluations": 8,
-    "estimated": 1,
-    "identification_abstentions": 1,
-    "estimator_abstentions": 6
+  "evaluation_metrics": {
+    "abstained": 12,
+    "abstained_percentage": 100.0,
+    "abstention_reasons_by_category": {
+      "graph_support": {
+        "count": 11,
+        "reasons": [
+          "A learned graph's missing adjacency is not proof of a true zero effect.",
+          "The discovered PAG contains no possibly directed path from treatment to outcome."
+        ]
+      },
+      "orientation": {
+        "count": 1,
+        "reasons": [
+          "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+        ]
+      }
+    },
+    "attempted_evaluations": 12,
+    "comparable_estimate_count": 0,
+    "confidence_interval_coverage": null,
+    "confidence_interval_coverage_count": 0,
+    "confidence_interval_width_count": 0,
+    "correct_abstention_count": 0,
+    "correct_abstention_rate": null,
+    "estimated": 0,
+    "estimated_percentage": 0.0,
+    "expected_abstention_case_count": 8,
+    "incorrect_estimate_count": 0,
+    "incorrect_estimate_rate": null,
+    "mean_absolute_error": null,
+    "mean_confidence_interval_width": null,
+    "mean_discovery_runtime_seconds": 19.479874733369797,
+    "mean_evaluation_pipeline_runtime_seconds": 0.0032657666985566416,
+    "root_mean_squared_error": null,
+    "scored_expected_abstention_case_count": 0,
+    "unscored_expected_abstention_case_count": 8
   },
   "evaluations": [
     {
-      "regime_label": "pre_shift",
-      "treatment": "machine_load_setpoint",
-      "target_value": 0.25,
-      "outcome": "temperature",
-      "pipeline_outcome": "IDENTIFICATION_ABSTENTION",
-      "identification_status": "UNSUPPORTED",
-      "identification_rigour": "UNSUPPORTED",
-      "estimation_status": "UNSUPPORTED",
-      "abstention_reason": [
-        "Non-amenable causal path machine_load_setpoint -> machine_load -> pressure -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
-      ],
-      "adjustment_set": null,
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 643,
-      "estimated_effect": null,
-      "oracle_effect": -22.403154087614844,
-      "oracle_repeat_std": 8.204640795236539e-15,
       "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [
+        "machine_load",
+        "pressure",
+        "vibration"
+      ],
+      "baseline_value": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 17.617290600086562,
+      "discovery_seed": 142,
       "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [],
+      "expected_abstention_category": null,
+      "failure_event_count": 694,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.600870321056299,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -22.806570868659435,
+      "oracle_repeat_std": 7.105427357601002e-15,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "pre_shift",
+      "runtime_seconds": 0.004335500067099929,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
     },
     {
-      "regime_label": "pre_shift",
-      "treatment": "machine_load_setpoint",
-      "target_value": 0.25,
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [
+        "machine_load",
+        "pressure",
+        "vibration"
+      ],
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 17.617290600086562,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [],
+      "expected_abstention_category": null,
+      "failure_event_count": 694,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.600870321056299,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -0.04992,
+      "oracle_repeat_std": 0.0040855844135202985,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
       "outcome": "failure",
       "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
+      "regime_label": "pre_shift",
+      "runtime_seconds": 0.002659900113940239,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
       "abstention_reason": [
-        "Conditional-support extrapolation fraction exceeded threshold 0.25 (target=0.915, baseline=0.649)."
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [
+        "coolant_flow"
+      ],
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 17.617290600086562,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 694,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 21.65758130696843,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -13.886120118574647,
+      "oracle_repeat_std": 0.0005224035682625954,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "pre_shift",
+      "runtime_seconds": 0.0025716000236570835,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [
+        "coolant_flow"
+      ],
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 17.617290600086562,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 694,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 21.65758130696843,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": 0.0,
+      "oracle_repeat_std": 0.0,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "pre_shift",
+      "runtime_seconds": 0.0024311000015586615,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "orientation",
+      "abstention_reason": [
+        "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+      ],
+      "adjustment_set": null,
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 23.905746800010093,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [],
+      "expected_abstention_category": null,
+      "failure_event_count": 707,
+      "identification_rigour": "UNSUPPORTED",
+      "identification_status": "UNSUPPORTED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.5972866330475174,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -22.57363114808863,
+      "oracle_repeat_std": 6.153480596427404e-15,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "IDENTIFICATION_ABSTENTION",
+      "regime_label": "post_shift",
+      "runtime_seconds": 0.002971300040371716,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
       ],
       "adjustment_set": [
         "machine_load",
@@ -87,33 +483,66 @@
         "temperature",
         "vibration"
       ],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 643,
-      "estimated_effect": null,
-      "oracle_effect": -0.047060000000000005,
-      "oracle_repeat_std": 0.003337397522355138,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
+      "baseline_value": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 23.905746800010093,
+      "discovery_seed": 142,
       "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [],
+      "expected_abstention_category": null,
+      "failure_event_count": 707,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.5972866330475174,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -0.04923999999999999,
+      "oracle_repeat_std": 0.0029879759035172948,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "post_shift",
+      "runtime_seconds": 0.003456900012679398,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
     },
     {
-      "regime_label": "pre_shift",
-      "treatment": "coolant_setpoint",
-      "target_value": 38.0,
-      "outcome": "temperature",
-      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
       "abstention_reason": [
-        "Target (38.0) or baseline (22.024513514884507) is outside observed treatment range [10.052945578506083, 34.99845134672525]."
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
       ],
       "adjustment_set": [
         "coolant_flow",
@@ -122,177 +551,578 @@
         "pressure",
         "vibration"
       ],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 643,
-      "estimated_effect": null,
-      "oracle_effect": -13.573782286976046,
-      "oracle_repeat_std": 0.001120066602585149,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
+      "baseline_value": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 23.905746800010093,
+      "discovery_seed": 142,
       "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 707,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 22.090720387153784,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -7.159175825780795,
+      "oracle_repeat_std": 6.358389842764979e-15,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "post_shift",
+      "runtime_seconds": 0.0029374000150710344,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
     },
     {
-      "regime_label": "pre_shift",
-      "treatment": "coolant_setpoint",
-      "target_value": 38.0,
-      "outcome": "failure",
-      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
       "abstention_reason": [
-        "Target (38.0) or baseline (22.024513514884507) is outside observed treatment range [10.052945578506083, 34.99845134672525]."
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
       ],
       "adjustment_set": [
         "coolant_flow"
       ],
-      "discovery_algorithm": "fci",
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
       "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 643,
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 23.905746800010093,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
       "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 707,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "oracle_baseline_value": 22.090720387153784,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
       "oracle_effect": 0.0,
       "oracle_repeat_std": 0.0,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
-      "bootstrap_method": "none",
-      "bootstrap_success_rate": null,
-      "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
-    },
-    {
-      "regime_label": "post_shift",
-      "treatment": "machine_load_setpoint",
-      "target_value": 0.25,
-      "outcome": "temperature",
-      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
-      "abstention_reason": [
-        "Conditional-support extrapolation fraction exceeded threshold 0.25 (target=0.913, baseline=0.656)."
-      ],
-      "adjustment_set": [
-        "machine_load",
-        "pressure",
-        "vibration"
-      ],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 693,
-      "estimated_effect": null,
-      "oracle_effect": -22.66341863298632,
-      "oracle_repeat_std": 4.6338342555307636e-05,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
-      "bootstrap_method": "none",
-      "bootstrap_success_rate": null,
-      "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
-    },
-    {
-      "regime_label": "post_shift",
-      "treatment": "machine_load_setpoint",
-      "target_value": 0.25,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 5000,
+      "oracle_seed": 42,
       "outcome": "failure",
-      "pipeline_outcome": "ESTIMATED",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "ESTIMATED",
-      "abstention_reason": [],
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "post_shift",
+      "runtime_seconds": 0.002670800080522895,
+      "sample_count": 5000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "window_row_count": 5000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
       "adjustment_set": [],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 693,
-      "estimated_effect": -0.04897199601722559,
-      "oracle_effect": -0.0489,
-      "oracle_repeat_std": 0.003243112359721409,
-      "absolute_estimation_error": 7.199601722559373e-05,
-      "ci_lower": -0.05625438605004208,
-      "ci_upper": -0.04279150688531803,
-      "ci_contains_oracle": true,
-      "bootstrap_method": "moving_block_bootstrap",
-      "bootstrap_success_rate": 1.0,
-      "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
-    },
-    {
-      "regime_label": "post_shift",
-      "treatment": "coolant_setpoint",
-      "target_value": 38.0,
-      "outcome": "temperature",
-      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
-      "abstention_reason": [
-        "Target (38.0) or baseline (23.420495160787763) is outside observed treatment range [10.485344509986053, 34.5544474406195]."
-      ],
-      "adjustment_set": [
-        "coolant_flow",
-        "machine_load",
-        "pressure",
-        "vibration"
-      ],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 693,
-      "estimated_effect": null,
-      "oracle_effect": -6.560777177645507,
-      "oracle_repeat_std": 4.509443547973947e-15,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
+      "baseline_value": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 16.916586800012738,
+      "discovery_seed": 142,
       "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "stationarity"
+      ],
+      "expected_abstention_category": null,
+      "failure_event_count": 1401,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.5990784770519082,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -22.690101008374032,
+      "oracle_repeat_std": 8.140289677804162e-15,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 10000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "full_transition",
+      "runtime_seconds": 0.003951000049710274,
+      "sample_count": 10000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        0,
+        10000
+      ],
+      "window_row_count": 10000,
+      "within_window_regime_status": "CHANGE_DETECTED"
     },
     {
-      "regime_label": "post_shift",
-      "treatment": "coolant_setpoint",
-      "target_value": 38.0,
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [],
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 16.916586800012738,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "stationarity"
+      ],
+      "expected_abstention_category": null,
+      "failure_event_count": 1401,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "oracle_baseline_value": 0.5990784770519082,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -0.04948,
+      "oracle_repeat_std": 0.00196900990347941,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 10000,
+      "oracle_seed": 42,
       "outcome": "failure",
       "pipeline_outcome": "ESTIMATOR_ABSTENTION",
-      "identification_status": "IDENTIFIED",
-      "identification_rigour": "FORMAL",
-      "estimation_status": "UNSUPPORTED",
+      "regime_label": "full_transition",
+      "runtime_seconds": 0.004050599993206561,
+      "sample_count": 10000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 0.25,
+      "treatment": "machine_load_setpoint",
+      "window_bounds": [
+        0,
+        10000
+      ],
+      "window_row_count": 10000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
       "abstention_reason": [
-        "Target (38.0) or baseline (23.420495160787763) is outside observed treatment range [10.485344509986053, 34.5544474406195]."
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
       ],
       "adjustment_set": [
         "coolant_flow"
       ],
-      "discovery_algorithm": "fci",
-      "ci_test": "kci",
-      "sample_count": 5000,
-      "failure_event_count": 693,
-      "estimated_effect": null,
-      "oracle_effect": 0.0,
-      "oracle_repeat_std": 0.0,
-      "absolute_estimation_error": null,
-      "ci_lower": null,
-      "ci_upper": null,
-      "ci_contains_oracle": null,
+      "baseline_value": null,
       "bootstrap_method": "none",
       "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 16.916586800012738,
+      "discovery_seed": 142,
       "estimand_alignment": "ALIGNED_DO_CONTRAST",
-      "estimand_note": "Both the estimator (with baseline_value=None) and the paired simulator oracle evaluate E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within the single-regime simulator configuration."
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "stationarity",
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 1401,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "oracle_baseline_value": 21.87415084706111,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": -10.479334064159183,
+      "oracle_repeat_std": 0.0002612017841262547,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 10000,
+      "oracle_seed": 42,
+      "outcome": "temperature",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "full_transition",
+      "runtime_seconds": 0.00404169992543757,
+      "sample_count": 10000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        0,
+        10000
+      ],
+      "window_row_count": 10000,
+      "within_window_regime_status": "CHANGE_DETECTED"
+    },
+    {
+      "absolute_estimation_error": null,
+      "abstention_category": "graph_support",
+      "abstention_reason": [
+        "The discovered PAG contains no possibly directed path from treatment to outcome.",
+        "A learned graph's missing adjacency is not proof of a true zero effect."
+      ],
+      "adjustment_set": [
+        "coolant_flow"
+      ],
+      "baseline_value": null,
+      "bootstrap_method": "none",
+      "bootstrap_success_rate": null,
+      "ci_contains_oracle": null,
+      "ci_lower": null,
+      "ci_test": "kci",
+      "ci_upper": null,
+      "confidence_interval_width": null,
+      "correct_abstention": false,
+      "data_quality_status": "PASS",
+      "discovery_algorithm": "fci",
+      "discovery_runtime_seconds": 16.916586800012738,
+      "discovery_seed": 142,
+      "estimand_alignment": "ALIGNED_DO_CONTRAST",
+      "estimand_note": "The estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is reported separately and is not included in the estimator interval.",
+      "estimated_effect": null,
+      "estimation_status": "UNSUPPORTED",
+      "estimator_name": "none",
+      "estimator_seed": 42,
+      "expected_abstention_categories": [
+        "stationarity",
+        "support"
+      ],
+      "expected_abstention_category": "support",
+      "failure_event_count": 1401,
+      "identification_rigour": "FORMAL",
+      "identification_status": "IDENTIFIED",
+      "incorrect_estimate": false,
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "oracle_baseline_value": 21.87415084706111,
+      "oracle_comparison_status": "ORACLE_REFERENCE_ONLY_ABSTENTION",
+      "oracle_effect": 0.0,
+      "oracle_repeat_std": 0.0,
+      "oracle_repeats": 5,
+      "oracle_sample_count": 10000,
+      "oracle_seed": 42,
+      "outcome": "failure",
+      "pipeline_outcome": "ESTIMATOR_ABSTENTION",
+      "regime_label": "full_transition",
+      "runtime_seconds": 0.0031114000594243407,
+      "sample_count": 10000,
+      "signed_estimation_error": null,
+      "simulation_seed": 42,
+      "target_value": 38.0,
+      "treatment": "coolant_setpoint",
+      "window_bounds": [
+        0,
+        10000
+      ],
+      "window_row_count": 10000,
+      "within_window_regime_status": "CHANGE_DETECTED"
     }
-  ]
+  ],
+  "metrics_by_regime": {
+    "full_transition": {
+      "abstained": 4,
+      "abstained_percentage": 100.0,
+      "abstention_reasons_by_category": {
+        "graph_support": {
+          "count": 4,
+          "reasons": [
+            "A learned graph's missing adjacency is not proof of a true zero effect.",
+            "The discovered PAG contains no possibly directed path from treatment to outcome."
+          ]
+        }
+      },
+      "attempted_evaluations": 4,
+      "comparable_estimate_count": 0,
+      "confidence_interval_coverage": null,
+      "confidence_interval_coverage_count": 0,
+      "confidence_interval_width_count": 0,
+      "correct_abstention_count": 0,
+      "correct_abstention_rate": null,
+      "estimated": 0,
+      "estimated_percentage": 0.0,
+      "expected_abstention_case_count": 4,
+      "incorrect_estimate_count": 0,
+      "incorrect_estimate_rate": null,
+      "mean_absolute_error": null,
+      "mean_confidence_interval_width": null,
+      "mean_discovery_runtime_seconds": 16.916586800012738,
+      "mean_evaluation_pipeline_runtime_seconds": 0.003788675006944686,
+      "root_mean_squared_error": null,
+      "scored_expected_abstention_case_count": 0,
+      "unscored_expected_abstention_case_count": 4
+    },
+    "post_shift": {
+      "abstained": 4,
+      "abstained_percentage": 100.0,
+      "abstention_reasons_by_category": {
+        "graph_support": {
+          "count": 3,
+          "reasons": [
+            "A learned graph's missing adjacency is not proof of a true zero effect.",
+            "The discovered PAG contains no possibly directed path from treatment to outcome."
+          ]
+        },
+        "orientation": {
+          "count": 1,
+          "reasons": [
+            "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+          ]
+        }
+      },
+      "attempted_evaluations": 4,
+      "comparable_estimate_count": 0,
+      "confidence_interval_coverage": null,
+      "confidence_interval_coverage_count": 0,
+      "confidence_interval_width_count": 0,
+      "correct_abstention_count": 0,
+      "correct_abstention_rate": null,
+      "estimated": 0,
+      "estimated_percentage": 0.0,
+      "expected_abstention_case_count": 2,
+      "incorrect_estimate_count": 0,
+      "incorrect_estimate_rate": null,
+      "mean_absolute_error": null,
+      "mean_confidence_interval_width": null,
+      "mean_discovery_runtime_seconds": 23.905746800010093,
+      "mean_evaluation_pipeline_runtime_seconds": 0.003009100037161261,
+      "root_mean_squared_error": null,
+      "scored_expected_abstention_case_count": 0,
+      "unscored_expected_abstention_case_count": 2
+    },
+    "pre_shift": {
+      "abstained": 4,
+      "abstained_percentage": 100.0,
+      "abstention_reasons_by_category": {
+        "graph_support": {
+          "count": 4,
+          "reasons": [
+            "A learned graph's missing adjacency is not proof of a true zero effect.",
+            "The discovered PAG contains no possibly directed path from treatment to outcome."
+          ]
+        }
+      },
+      "attempted_evaluations": 4,
+      "comparable_estimate_count": 0,
+      "confidence_interval_coverage": null,
+      "confidence_interval_coverage_count": 0,
+      "confidence_interval_width_count": 0,
+      "correct_abstention_count": 0,
+      "correct_abstention_rate": null,
+      "estimated": 0,
+      "estimated_percentage": 0.0,
+      "expected_abstention_case_count": 2,
+      "incorrect_estimate_count": 0,
+      "incorrect_estimate_rate": null,
+      "mean_absolute_error": null,
+      "mean_confidence_interval_width": null,
+      "mean_discovery_runtime_seconds": 17.617290600086562,
+      "mean_evaluation_pipeline_runtime_seconds": 0.002999525051563978,
+      "root_mean_squared_error": null,
+      "scored_expected_abstention_case_count": 0,
+      "unscored_expected_abstention_case_count": 2
+    }
+  },
+  "regime_summaries": {
+    "full_transition": {
+      "data_quality_status": "PASS",
+      "discovery_status": "SUCCESS",
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "n_discovered_edges": 3,
+      "n_rows": 10000,
+      "scm_status": "ANCESTRAL_ONLY",
+      "single_regime_confirmation_source": "not_confirmed_full_transition_crosses_boundary",
+      "single_regime_confirmed": false,
+      "window_bounds": [
+        0,
+        10000
+      ],
+      "within_window_distribution_changes_count": 2,
+      "within_window_regime_status": "CHANGE_DETECTED",
+      "within_window_relationship_changes_count": 2
+    },
+    "post_shift": {
+      "data_quality_status": "PASS",
+      "discovery_status": "SUCCESS",
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "n_discovered_edges": 5,
+      "n_rows": 5000,
+      "scm_status": "ANCESTRAL_ONLY",
+      "single_regime_confirmation_source": "configured_simulator_boundary",
+      "single_regime_confirmed": true,
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "within_window_distribution_changes_count": 2,
+      "within_window_regime_status": "CHANGE_DETECTED",
+      "within_window_relationship_changes_count": 0
+    },
+    "pre_shift": {
+      "data_quality_status": "PASS",
+      "discovery_status": "SUCCESS",
+      "known_boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "n_discovered_edges": 4,
+      "n_rows": 5000,
+      "scm_status": "ANCESTRAL_ONLY",
+      "single_regime_confirmation_source": "configured_simulator_boundary",
+      "single_regime_confirmed": true,
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "within_window_distribution_changes_count": 2,
+      "within_window_regime_status": "CHANGE_DETECTED",
+      "within_window_relationship_changes_count": 0
+    }
+  },
+  "summary_counts": {
+    "data_quality_abstentions": 0,
+    "estimated": 0,
+    "estimator_abstentions": 11,
+    "identification_abstentions": 1,
+    "total_evaluations": 12
+  }
 }

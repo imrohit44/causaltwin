@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import replace
 import json
 from pathlib import Path
+import runpy
 
 import numpy as np
 import pandas as pd
@@ -174,6 +175,7 @@ def test_identification_abstention_is_preserved() -> None:
     )
     assert res["pipeline_outcome"] == "IDENTIFICATION_ABSTENTION"
     assert res["identification_status"] == "UNSUPPORTED"
+    assert res["correct_abstention"] is False
     assert res["estimated_effect"] is None
     assert res["ci_lower"] is None and res["ci_upper"] is None
     assert len(res["abstention_reason"]) > 0
@@ -183,17 +185,19 @@ def test_regime_separation_oracle_isolation_and_atomic_json(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify pre/post regime isolation, zero oracle leakage, and atomic strict JSON."""
+    """Verify all windows, oracle isolation, and atomic strict JSON."""
     base_cfg = load_simulator_config(CONFIG_PATH)
     cfg = replace(base_cfg, n_observations=240, regime_shift_timestep=120)
 
-    seen_discovery_frames: list[pd.DataFrame] = []
+    seen_discovery_windows: list[tuple[int, int, int]] = []
     from causaltwin.discovery import CausalDiscoveryEngine
 
     orig_discover = CausalDiscoveryEngine.discover
 
     def _spy_discover(self: CausalDiscoveryEngine, data: pd.DataFrame, **kwargs: object) -> DiscoveryReport:
-        seen_discovery_frames.append(data)
+        seen_discovery_windows.append(
+            (len(data), int(kwargs["start_row"]), int(kwargs["end_row"]))
+        )
         assert "internal_stress" not in data.columns
         assert "delta_temperature_mean" not in data.columns
         return orig_discover(self, data, **kwargs)  # type: ignore[arg-type]
@@ -208,20 +212,29 @@ def test_regime_separation_oracle_isolation_and_atomic_json(
         ),
         discovery_config=DiscoveryConfig(algorithm="fci", ci_test="kci", max_samples=40, seed=5),
         estimator_config=EffectEstimatorConfig(n_bootstrap=10, block_size=20),
-        regimes=("pre_shift", "post_shift"),
+        regimes=("pre_shift", "post_shift", "full_transition"),
         oracle_repeats=2,
         obs_seed=15,
         oracle_base_seed=500,
     )
 
-    # Pre/post windows were strictly separated (120 rows each, never combined 240)
-    assert len(seen_discovery_frames) == 2
-    assert [len(df) for df in seen_discovery_frames] == [120, 120]
-    assert list(seen_discovery_frames[0].index) == list(range(0, 120))
-    assert list(seen_discovery_frames[1].index) == list(range(120, 240))
+    # Discovery receives the source frame and exact half-open windows, not mixed sliced copies.
+    assert seen_discovery_windows == [
+        (240, 0, 120),
+        (240, 120, 240),
+        (240, 0, 240),
+    ]
     assert payload["regime_summaries"]["pre_shift"]["n_rows"] == 120
     assert payload["regime_summaries"]["post_shift"]["n_rows"] == 120
-    assert payload["summary_counts"]["total_evaluations"] == 4
+    assert payload["regime_summaries"]["full_transition"]["n_rows"] == 240
+    assert payload["summary_counts"]["total_evaluations"] == 6
+    full_rows = [
+        row for row in payload["evaluations"]
+        if row["regime_label"] == "full_transition"
+    ]
+    assert all(row["oracle_sample_count"] == 240 for row in full_rows)
+    assert all("stationarity" in row["expected_abstention_categories"] for row in full_rows)
+    assert all(row["pipeline_outcome"] != "ESTIMATED" for row in full_rows)
 
     out_file = tmp_path / "effect_eval.json"
     written = write_effect_evaluation_json(payload, out_file)
@@ -230,7 +243,7 @@ def test_regime_separation_oracle_isolation_and_atomic_json(
     # No leftover temporary files
     assert list(tmp_path.iterdir()) == [out_file]
     loaded = json.loads(out_file.read_text(encoding="utf-8"))
-    assert loaded["summary_counts"]["total_evaluations"] == 4
+    assert loaded["summary_counts"]["total_evaluations"] == 6
 
 
 def test_empty_and_unsupported_evaluation_inputs() -> None:
@@ -241,6 +254,20 @@ def test_empty_and_unsupported_evaluation_inputs() -> None:
     with pytest.raises(ValueError, match="Unsupported outcome"):
         InterventionEvalSpec("machine_load_setpoint", 0.25, "pressure")
 
+    with pytest.raises(ValueError, match="Unsupported evaluation treatment"):
+        run_effect_evaluation(
+            cfg,
+            specs=(InterventionEvalSpec("temperature", 50.0, "failure"),),
+            regimes=("pre_shift",),
+        )
+
+    with pytest.raises(ValueError, match="outside the simulator's permitted range"):
+        run_effect_evaluation(
+            cfg,
+            specs=(InterventionEvalSpec("machine_load_setpoint", 2.0, "failure"),),
+            regimes=("pre_shift",),
+        )
+
     with pytest.raises(ValueError, match="specs must be non-empty"):
         run_effect_evaluation(cfg, specs=())
 
@@ -250,6 +277,262 @@ def test_empty_and_unsupported_evaluation_inputs() -> None:
     bad_cfg = replace(base_cfg, n_observations=50, regime_shift_timestep=50)
     with pytest.raises(ValueError, match="exceed regime_shift_timestep"):
         run_effect_evaluation(bad_cfg)
+
+
+def test_data_quality_failure_skips_discovery_and_estimation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from causaltwin.discovery import CausalDiscoveryEngine
+    from causaltwin.monitoring import TelemetryQualityMonitor
+    from causaltwin.monitoring.data_quality import DataQualityIssue, DataQualityReport
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
+    quality_report = DataQualityReport(
+        status="FAIL",
+        n_rows=60,
+        n_issues=1,
+        issues=(
+            DataQualityIssue(
+                code="missing_values",
+                severity="FAIL",
+                message="Missing required telemetry values.",
+                affected_columns=("temperature",),
+                count=1,
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        TelemetryQualityMonitor,
+        "assess",
+        lambda _self, _data: quality_report,
+    )
+
+    def unexpected_discovery(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Discovery must not run after failed quality assessment.")
+
+    monkeypatch.setattr(CausalDiscoveryEngine, "discover", unexpected_discovery)
+    payload = run_effect_evaluation(
+        cfg,
+        specs=(InterventionEvalSpec("machine_load_setpoint", 0.25, "temperature"),),
+        regimes=("pre_shift",),
+        obs_seed=13,
+    )
+    row = payload["evaluations"][0]
+    assert row["pipeline_outcome"] == "DATA_QUALITY_ABSTENTION"
+    assert row["identification_status"] == "NOT_RUN"
+    assert row["estimation_status"] == "NOT_RUN"
+    assert row["correct_abstention"]
+    assert row["oracle_effect"] is None
+    assert payload["regime_summaries"]["pre_shift"]["discovery_status"] == "SKIPPED"
+    json.dumps(payload, allow_nan=False)
+
+
+def test_effect_summary_excludes_abstentions_from_error_metrics() -> None:
+    from causaltwin.evaluation.effect_evaluation import _summarize_effect_evaluations
+
+    def evaluation(
+        *,
+        outcome: str,
+        error: float | None,
+        signed_error: float | None,
+        ci_contains: bool | None,
+        ci_width: float | None,
+        expected: list[str],
+        category: str | None,
+        correct: bool,
+        incorrect: bool,
+    ) -> dict[str, object]:
+        return {
+            "pipeline_outcome": outcome,
+            "absolute_estimation_error": error,
+            "signed_estimation_error": signed_error,
+            "ci_contains_oracle": ci_contains,
+            "confidence_interval_width": ci_width,
+            "expected_abstention_categories": expected,
+            "abstention_category": category,
+            "abstention_reason": ["expected support failure"] if category else [],
+            "correct_abstention": correct,
+            "incorrect_estimate": incorrect,
+            "runtime_seconds": 0.1,
+            "discovery_runtime_seconds": 0.2,
+        }
+
+    summary = _summarize_effect_evaluations(
+        [
+            evaluation(
+                outcome="ESTIMATED",
+                error=2.0,
+                signed_error=-2.0,
+                ci_contains=True,
+                ci_width=4.0,
+                expected=[],
+                category=None,
+                correct=False,
+                incorrect=False,
+            ),
+            evaluation(
+                outcome="ESTIMATED",
+                error=6.0,
+                signed_error=6.0,
+                ci_contains=False,
+                ci_width=6.0,
+                expected=["support"],
+                category=None,
+                correct=False,
+                incorrect=True,
+            ),
+            evaluation(
+                outcome="ESTIMATOR_ABSTENTION",
+                error=None,
+                signed_error=None,
+                ci_contains=None,
+                ci_width=None,
+                expected=["support"],
+                category="support",
+                correct=True,
+                incorrect=False,
+            ),
+            evaluation(
+                outcome="ESTIMATOR_ABSTENTION",
+                error=None,
+                signed_error=None,
+                ci_contains=None,
+                ci_width=None,
+                expected=["support"],
+                category="graph_support",
+                correct=False,
+                incorrect=False,
+            ),
+        ]
+    )
+    assert summary["attempted_evaluations"] == 4
+    assert summary["estimated"] == 2
+    assert summary["abstained"] == 2
+    assert summary["mean_absolute_error"] == pytest.approx(4.0)
+    assert summary["root_mean_squared_error"] == pytest.approx(np.sqrt(20.0))
+    assert summary["confidence_interval_coverage"] == pytest.approx(0.5)
+    assert summary["mean_confidence_interval_width"] == pytest.approx(5.0)
+    assert summary["correct_abstention_rate"] == pytest.approx(0.5)
+    assert summary["incorrect_estimate_rate"] == pytest.approx(0.5)
+    assert summary["scored_expected_abstention_case_count"] == 2
+    assert summary["unscored_expected_abstention_case_count"] == 1
+
+    no_estimates = _summarize_effect_evaluations(
+        [
+            evaluation(
+                outcome="ESTIMATOR_ABSTENTION",
+                error=None,
+                signed_error=None,
+                ci_contains=None,
+                ci_width=None,
+                expected=["support"],
+                category="support",
+                correct=True,
+                incorrect=False,
+            )
+        ]
+    )
+    assert no_estimates["mean_absolute_error"] is None
+    assert no_estimates["root_mean_squared_error"] is None
+    assert no_estimates["confidence_interval_coverage"] is None
+
+
+def test_oracle_uses_full_configured_source_before_selecting_window() -> None:
+    from causaltwin.evaluation.effect_evaluation import _compute_paired_oracle_contrast_df
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
+    target_value = 0.25
+    baseline_value = 0.60
+    oracle = _compute_paired_oracle_contrast_df(
+        cfg,
+        regime_label="post_shift",
+        treatment="machine_load_setpoint",
+        target_value=target_value,
+        baseline_value=baseline_value,
+        n_samples=60,
+        n_repeats=1,
+        base_seed=700,
+        window_start_row=60,
+        window_end_row=120,
+    )
+    simulator = FactorySimulator(cfg, seed=700)
+    target = simulator.run_paired(
+        n_samples=120,
+        interventions={"machine_load_setpoint": target_value},
+        seed=700,
+    ).iloc[60:120]
+    baseline = simulator.run_paired(
+        n_samples=120,
+        interventions={"machine_load_setpoint": baseline_value},
+        seed=700,
+    ).iloc[60:120]
+    assert oracle.loc[0, "delta_temperature_mean"] == pytest.approx(
+        target["temperature"].mean() - baseline["temperature"].mean()
+    )
+    assert oracle.loc[0, "delta_failure_rate"] == pytest.approx(
+        target["failure"].mean() - baseline["failure"].mean()
+    )
+
+
+def test_effect_evaluation_cli_writes_reproducible_json(tmp_path: Path) -> None:
+    import yaml
+
+    base_cfg = load_simulator_config(CONFIG_PATH)
+    cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
+    config_path = tmp_path / "simulator.yaml"
+    config_path.write_text(
+        yaml.safe_dump(cfg.to_dict(), sort_keys=True),
+        encoding="utf-8",
+    )
+    output_path = tmp_path / "effect-evaluation.json"
+    main = runpy.run_path(str(PROJECT_ROOT / "scripts" / "evaluate_effects.py"))["main"]
+    arguments = [
+        "--config",
+        str(config_path),
+        "--obs-seed",
+        "7",
+        "--max-samples",
+        "40",
+        "--bootstrap",
+        "0",
+        "--oracle-repeats",
+        "1",
+        "--regimes",
+        "full_transition",
+        "--output",
+        str(output_path),
+    ]
+
+    assert main(arguments) == 0
+    first = json.loads(output_path.read_text(encoding="utf-8"))
+    assert first["evaluation_metadata"]["oracle_matches_observation_random_streams"]
+    assert first["evaluation_metadata"]["oracle_base_seed"] == 7
+    assert first["summary_counts"]["total_evaluations"] == 4
+    assert first["evaluations"][0]["window_bounds"] == [0, 120]
+
+    assert main(arguments) == 0
+    second = json.loads(output_path.read_text(encoding="utf-8"))
+
+    def without_runtime(value: object) -> object:
+        runtime_keys = {
+            "runtime_seconds",
+            "discovery_runtime_seconds",
+            "mean_evaluation_pipeline_runtime_seconds",
+            "mean_discovery_runtime_seconds",
+        }
+        if isinstance(value, dict):
+            return {
+                key: without_runtime(item)
+                for key, item in value.items()
+                if key not in runtime_keys
+            }
+        if isinstance(value, list):
+            return [without_runtime(item) for item in value]
+        return value
+
+    assert without_runtime(first) == without_runtime(second)
 
 
 def test_binary_failure_estimated_aligned_and_mismatch_masking() -> None:
@@ -352,28 +635,30 @@ def test_atomic_json_rejects_non_finite_without_clobbering(tmp_path: Path) -> No
     assert list(tmp_path.iterdir()) == [out_file]
 
 
-def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
+def test_paired_oracle_contrast_semantics_seeds_and_window_selection(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Verify paired target-vs-mean-treatment oracle contrasts, paired seeds, and regime seed separation."""
+    """Verify paired target-vs-mean contrasts and full-source half-open windows."""
     from causaltwin.evaluation.effect_evaluation import _compute_paired_oracle_contrast_df
 
     base_cfg = load_simulator_config(CONFIG_PATH)
     cfg = replace(base_cfg, n_observations=120, regime_shift_timestep=60)
 
     recorded_calls: list[tuple[dict[str, float], int | None, int | None]] = []
-    orig_intervene = FactorySimulator.intervene
+    orig_run_paired = FactorySimulator.run_paired
 
-    def _spy_intervene(
+    def _spy_run_paired(
         self: FactorySimulator,
-        interventions: dict[str, float],
         n_samples: int | None = None,
+        interventions: dict[str, float] | None = None,
         seed: int | None = None,
     ) -> pd.DataFrame:
-        recorded_calls.append((dict(interventions), n_samples, seed))
-        return orig_intervene(self, interventions, n_samples=n_samples, seed=seed)
+        recorded_calls.append((dict(interventions or {}), n_samples, seed))
+        return orig_run_paired(
+            self, n_samples=n_samples, interventions=interventions, seed=seed
+        )
 
-    monkeypatch.setattr(FactorySimulator, "intervene", _spy_intervene)
+    monkeypatch.setattr(FactorySimulator, "run_paired", _spy_run_paired)
 
     # Direct verification of paired target vs baseline do()-contrast for temperature and failure
     ora_df = _compute_paired_oracle_contrast_df(
@@ -395,10 +680,10 @@ def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
         assert base_call == ({"machine_load_setpoint": 0.60}, 60, 700 + idx)
 
     # Recompute repeat 0 manually to verify exact delta_temperature_mean and delta_failure_rate
-    t0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run(
+    t0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run_paired(
         n_samples=60, interventions={"machine_load_setpoint": 0.25}, seed=700
     )
-    b0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run(
+    b0 = FactorySimulator(replace(cfg, n_observations=60, regime_shift_timestep=60), seed=700).run_paired(
         n_samples=60, interventions={"machine_load_setpoint": 0.60}, seed=700
     )
     assert ora_df.loc[0, "delta_temperature_mean"] == pytest.approx(
@@ -421,7 +706,7 @@ def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
     )
     pd.testing.assert_frame_equal(ora_df, ora_df_2)
 
-    # Regime seed separation inside run_effect_evaluation
+    # Each regime uses the same full-source oracle runs and seed sequence, then slices.
     recorded_calls.clear()
     payload = run_effect_evaluation(
         cfg,
@@ -433,13 +718,15 @@ def test_paired_oracle_contrast_semantics_seeds_and_regime_isolation(
         obs_seed=15,
         oracle_base_seed=500,
     )
-    # 2 regimes * 2 repeats * 2 (target + baseline) = 8 intervene calls
-    assert len(recorded_calls) == 8
-    pre_seeds = {c[2] for c in recorded_calls[:4]}
-    post_seeds = {c[2] for c in recorded_calls[4:]}
+    # 2 regimes * 2 repeats * 2 (target + baseline) = 8 paired runs
+    assert len(recorded_calls) == 9
+    assert recorded_calls[0] == ({}, None, 15)
+    oracle_calls = recorded_calls[1:]
+    pre_seeds = {c[2] for c in oracle_calls[:4]}
+    post_seeds = {c[2] for c in oracle_calls[4:]}
     assert pre_seeds == {500, 501}
-    assert post_seeds == {1500, 1501}
-    assert pre_seeds.isdisjoint(post_seeds)
+    assert post_seeds == {500, 501}
+    assert all(c[1] == 120 for c in oracle_calls)
     json.dumps(payload, allow_nan=False)
 
 
