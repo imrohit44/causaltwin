@@ -61,6 +61,11 @@ def derive_latent_projected_edges(
         if variables is None
         else tuple(variables)
     )
+    if len(set(obs_vars)) != len(obs_vars):
+        raise ValueError("Ground-truth variable names must be unique.")
+    unknown = sorted(set(obs_vars) - set(all_nodes))
+    if unknown:
+        raise ValueError(f"Unknown ground-truth variables: {unknown}.")
     obs_set = set(obs_vars)
 
     children_map: dict[str, list[str]] = {n: [] for n in all_nodes}
@@ -132,10 +137,35 @@ def score_discovery_report(
     report: DiscoveryReport,
     true_graph: LatentProjectedGraph,
 ) -> dict[str, Any]:
-    """Score a DiscoveryReport against a LatentProjectedGraph without penalizing valid ambiguity."""
-    true_skeleton = {frozenset((u, v)) for u, v in true_graph.directed_edges}
+    """Score adjacency, endpoint, and directed-edge recovery separately."""
+    report_variables = tuple(report.variables)
+    if len(set(report_variables)) != len(report_variables):
+        raise ValueError("Discovery report variable names must be unique.")
+    if len(set(true_graph.variables)) != len(true_graph.variables):
+        raise ValueError("Ground-truth variable names must be unique.")
+    if set(report_variables) != set(true_graph.variables):
+        raise ValueError(
+            "Discovery report and ground-truth variable sets differ: "
+            f"report_only={sorted(set(report_variables) - set(true_graph.variables))}, "
+            f"ground_truth_only={sorted(set(true_graph.variables) - set(report_variables))}."
+        )
+
+    true_directed_edges = set(true_graph.directed_edges)
+    true_bidirected_edges = {
+        frozenset(edge) for edge in true_graph.bidirected_edges
+    }
+    true_skeleton = {
+        frozenset((u, v)) for u, v in true_directed_edges
+    } | true_bidirected_edges
     pred_map: dict[frozenset[str], Any] = {}
     for edge in report.edges:
+        if edge.source == edge.target:
+            raise ValueError(f"Self-loop discovered for variable {edge.source!r}.")
+        if edge.source not in report_variables or edge.target not in report_variables:
+            raise ValueError(
+                f"Discovered edge {edge.notation!r} contains a variable not declared "
+                "in the report."
+            )
         pair_key = frozenset((edge.source, edge.target))
         if pair_key in pred_map:
             pair_sorted = tuple(sorted(pair_key))
@@ -161,8 +191,9 @@ def score_discovery_report(
     fully_oriented = 0
     compatible_ambiguous = 0
     endpoint_incompatible = 0
+    incorrectly_oriented = 0
 
-    for a, b in true_graph.directed_edges:
+    for a, b in true_directed_edges:
         key = frozenset((a, b))
         if key not in pred_map:
             continue
@@ -174,12 +205,54 @@ def score_discovery_report(
 
         if ep_a == "TAIL" and ep_b == "ARROW":
             fully_oriented += 1
-        elif ep_a == "CIRCLE" and ep_b in ("ARROW", "CIRCLE"):
+        elif (
+            "CIRCLE" in (ep_a, ep_b)
+            and ep_a in ("TAIL", "CIRCLE")
+            and ep_b in ("ARROW", "CIRCLE")
+        ):
             compatible_ambiguous += 1
         else:
             endpoint_incompatible += 1
+            if ep_a == "ARROW" and ep_b == "TAIL":
+                incorrectly_oriented += 1
 
-    n_true = len(true_graph.directed_edges)
+    predicted_directed_edges: set[tuple[str, str]] = set()
+    for edge in report.edges:
+        if edge.source_endpoint == "TAIL" and edge.target_endpoint == "ARROW":
+            predicted_directed_edges.add((edge.source, edge.target))
+        elif edge.source_endpoint == "ARROW" and edge.target_endpoint == "TAIL":
+            predicted_directed_edges.add((edge.target, edge.source))
+
+    directed_tp = len(true_directed_edges & predicted_directed_edges)
+    directed_fp = len(predicted_directed_edges - true_directed_edges)
+    directed_fn = len(true_directed_edges - predicted_directed_edges)
+    directed_precision = (
+        float(directed_tp / len(predicted_directed_edges))
+        if predicted_directed_edges
+        else None
+    )
+    directed_recall = (
+        float(directed_tp / len(true_directed_edges))
+        if true_directed_edges
+        else None
+    )
+    if directed_tp == 0 and (predicted_directed_edges or true_directed_edges):
+        directed_f1: float | None = 0.0
+    elif (
+        directed_precision is not None
+        and directed_recall is not None
+        and directed_precision + directed_recall > 0.0
+    ):
+        directed_f1 = float(
+            2.0
+            * directed_precision
+            * directed_recall
+            / (directed_precision + directed_recall)
+        )
+    else:
+        directed_f1 = None
+
+    n_true = len(true_directed_edges)
     definite_claims = 0
     false_definite_claims = 0
     false_definite_edges: list[str] = []
@@ -196,18 +269,85 @@ def score_discovery_report(
                 false_definite_claims += 1
                 false_definite_edges.append(edge.notation)
 
+    temperature_failure_edges: list[str] = []
+    if {"temperature", "failure"}.issubset(report_variables):
+        for edge in report.edges:
+            if (edge.source, edge.target) == ("temperature", "failure") and (
+                edge.source_endpoint,
+                edge.target_endpoint,
+            ) == ("TAIL", "ARROW"):
+                orientation = ("temperature", "failure")
+            elif (edge.source, edge.target) == ("failure", "temperature") and (
+                edge.source_endpoint,
+                edge.target_endpoint,
+            ) == ("TAIL", "ARROW"):
+                orientation = ("failure", "temperature")
+            elif (edge.source_endpoint, edge.target_endpoint) == (
+                "ARROW",
+                "TAIL",
+            ):
+                orientation = (edge.target, edge.source)
+            else:
+                continue
+            if frozenset(orientation) == frozenset(("temperature", "failure")) and (
+                orientation not in true_directed_edges
+            ):
+                temperature_failure_edges.append(edge.notation)
+
+    resolved_directed = all(
+        (edge.source_endpoint, edge.target_endpoint)
+        in (("TAIL", "ARROW"), ("ARROW", "TAIL"))
+        for edge in report.edges
+    )
+    if resolved_directed and not true_bidirected_edges:
+        true_oriented_edges = set(true_directed_edges)
+        structural_hamming_distance: int | None = 0
+        for left_index, left in enumerate(report_variables):
+            for right in report_variables[left_index + 1 :]:
+                true_forward = (left, right) in true_oriented_edges
+                true_reverse = (right, left) in true_oriented_edges
+                pred_forward = (left, right) in predicted_directed_edges
+                pred_reverse = (right, left) in predicted_directed_edges
+                structural_hamming_distance += int(
+                    (true_forward, true_reverse) != (pred_forward, pred_reverse)
+                )
+        shd_reason = (
+            "One edit per adjacency addition/removal or edge reversal; unresolved "
+            "endpoints and bidirected ground truth are not scored."
+        )
+    else:
+        structural_hamming_distance = None
+        shd_reason = (
+            "Unavailable: SHD is reported only when all discovered edges are "
+            "fully directed and the ground-truth projection has no bidirected edges."
+        )
+
     return {
         "n_true_edges": n_true,
         "n_discovered_edges": len(report.edges),
         "skeleton_tp": tp,
         "skeleton_fp": fp,
         "skeleton_fn": fn,
+        "adjacency_tp": tp,
+        "adjacency_fp": fp,
+        "adjacency_fn": fn,
         "skeleton_precision": precision,
         "skeleton_recall": recall,
         "skeleton_f1": f1,
+        "adjacency_precision": precision,
+        "adjacency_recall": recall,
+        "adjacency_f1": f1,
+        "directed_edge_tp": directed_tp,
+        "directed_edge_fp": directed_fp,
+        "directed_edge_fn": directed_fn,
+        "directed_edge_precision": directed_precision,
+        "directed_edge_recall": directed_recall,
+        "directed_edge_f1": directed_f1,
         "fully_oriented_true_edges": fully_oriented,
         "compatible_ambiguous_true_edges": compatible_ambiguous,
+        "correctly_unresolved_true_edges": compatible_ambiguous,
         "endpoint_incompatible_true_adjacencies": endpoint_incompatible,
+        "incorrectly_oriented_true_edges": incorrectly_oriented,
         "missing_true_adjacencies": fn,
         "extra_discovered_adjacencies": fp,
         "fully_oriented_rate": float(fully_oriented / n_true) if n_true > 0 else None,
@@ -222,6 +362,12 @@ def score_discovery_report(
             float(false_definite_claims / definite_claims) if definite_claims > 0 else None
         ),
         "false_definite_claim_edges": false_definite_edges,
+        "false_direct_temperature_failure_claim_count": len(
+            temperature_failure_edges
+        ),
+        "false_direct_temperature_failure_claim_edges": temperature_failure_edges,
+        "structural_hamming_distance": structural_hamming_distance,
+        "structural_hamming_distance_note": shd_reason,
     }
 
 
@@ -547,5 +693,209 @@ def run_benchmark(
             "pc_7_continuous_variables": true_graph_cont.to_dict(),
         },
         "aggregated_results": aggregated,
+        "per_run_results": per_run_results,
+    }
+
+
+def run_regime_evaluation(
+    sim_config: SimulatorConfig,
+    *,
+    simulation_seeds: tuple[int, ...] = (42, 43, 44),
+    sample_cap: int = 400,
+    base_discovery_seed: int = 100,
+) -> dict[str, Any]:
+    """Evaluate FCI/KCI and PC/Fisher-Z on pre-, post-, and full-transition windows."""
+    if not simulation_seeds:
+        raise ValueError("simulation_seeds must contain at least one seed.")
+    if any(isinstance(seed, bool) or not isinstance(seed, int) for seed in simulation_seeds):
+        raise ValueError("Each simulation seed must be an integer.")
+    if len(set(simulation_seeds)) != len(simulation_seeds):
+        raise ValueError("simulation_seeds must not contain duplicates.")
+    shift_t = sim_config.regime_shift_timestep
+    if not 0 < shift_t < sim_config.n_observations:
+        raise ValueError(
+            "regime_shift_timestep must be strictly inside the simulator observation range."
+        )
+
+    gt_spec = GroundTruthSpec.from_config(sim_config)
+    graph_by_track = {
+        "fci_kci": derive_latent_projected_edges(gt_spec, DISCOVERY_COLUMNS),
+        "pc_fisherz": derive_latent_projected_edges(
+            gt_spec, CONTINUOUS_DISCOVERY_COLUMNS
+        ),
+    }
+    scenarios = (
+        ("pre_shift", 0, shift_t),
+        ("post_shift", shift_t, sim_config.n_observations),
+        ("full_transition", 0, sim_config.n_observations),
+    )
+    tracks = (
+        ("fci_kci", "fci", "kci", False, graph_by_track["fci_kci"]),
+        ("pc_fisherz", "pc", "fisherz", False, graph_by_track["pc_fisherz"]),
+    )
+    per_run_results: list[dict[str, Any]] = []
+
+    for seed_index, simulation_seed in enumerate(simulation_seeds):
+        discovery_seed = base_discovery_seed + seed_index
+        simulator = FactorySimulator(sim_config, seed=simulation_seed)
+        observations = simulator.run()
+        if len(observations) != sim_config.n_observations:
+            raise RuntimeError(
+                "Simulator returned an observation count inconsistent with its configuration."
+            )
+
+        for scenario, start_row, end_row in scenarios:
+            window_rows = end_row - start_row
+            for track, algorithm, ci_test, enforce_tiers, truth_graph in tracks:
+                discovery_config = DiscoveryConfig(
+                    algorithm=algorithm,  # type: ignore[arg-type]
+                    ci_test=ci_test,  # type: ignore[arg-type]
+                    max_samples=sample_cap,
+                    seed=discovery_seed,
+                    enforce_setpoint_tiers=enforce_tiers,
+                )
+                engine = CausalDiscoveryEngine(discovery_config)
+                started = time.perf_counter()
+                report = engine.discover(
+                    observations,
+                    regime_label=scenario,
+                    start_row=start_row,
+                    end_row=end_row,
+                    known_boundary_positions=(shift_t,),
+                )
+                runtime_seconds = float(time.perf_counter() - started)
+                metrics = score_discovery_report(report, truth_graph)
+                per_run_results.append(
+                    {
+                        "scenario": scenario,
+                        "window_bounds": [start_row, end_row],
+                        "n_rows_window": window_rows,
+                        "n_rows_used": report.n_rows_used,
+                        "simulation_seed": simulation_seed,
+                        "discovery_seed": discovery_seed,
+                        "track": track,
+                        "algorithm": algorithm,
+                        "ci_test": ci_test,
+                        "alpha": report.alpha,
+                        "assumptions": list(report.assumptions),
+                        "variables": list(report.variables),
+                        "ground_truth_variables": list(truth_graph.variables),
+                        "variable_set_compatible": (
+                            set(report.variables) == set(truth_graph.variables)
+                        ),
+                        "max_samples": sample_cap,
+                        "enforce_setpoint_tiers": enforce_tiers,
+                        "sampling_strategy": report.sampling_strategy,
+                        "discovery_status": report.status,
+                        "runtime_seconds": runtime_seconds,
+                        "discovered_edges": [edge.to_dict() for edge in report.edges],
+                        "boundary_evidence": report.boundary_evidence.to_dict(),
+                        "metrics": metrics,
+                    }
+                )
+
+    grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    for result in per_run_results:
+        grouped.setdefault((result["scenario"], result["track"]), []).append(result)
+
+    metric_names = (
+        "adjacency_precision",
+        "adjacency_recall",
+        "adjacency_f1",
+        "directed_edge_precision",
+        "directed_edge_recall",
+        "directed_edge_f1",
+        "structural_hamming_distance",
+        "correctly_unresolved_true_edges",
+        "incorrectly_oriented_true_edges",
+        "false_direct_temperature_failure_claim_count",
+    )
+    aggregated_results: list[dict[str, Any]] = []
+    for (scenario, track), rows in grouped.items():
+        aggregation: dict[str, Any] = {
+            "scenario": scenario,
+            "track": track,
+            "algorithm": rows[0]["algorithm"],
+            "ci_test": rows[0]["ci_test"],
+            "variables": rows[0]["variables"],
+            "n_runs": len(rows),
+            "mean_runtime_seconds": _mean_or_none(
+                [row["runtime_seconds"] for row in rows]
+            ),
+        }
+        for metric_name in metric_names:
+            aggregation[f"mean_{metric_name}"] = _mean_or_none(
+                [
+                    row["metrics"][metric_name]
+                    for row in rows
+                    if row["metrics"][metric_name] is not None
+                ]
+            )
+        aggregated_results.append(aggregation)
+
+    fci_variables = list(DISCOVERY_COLUMNS)
+    pc_variables = list(CONTINUOUS_DISCOVERY_COLUMNS)
+    return {
+        "evaluation_metadata": {
+            "evaluation": "offline_synthetic_causal_discovery",
+            "simulation_seeds": list(simulation_seeds),
+            "discovery_seeds": [
+                base_discovery_seed + index
+                for index in range(len(simulation_seeds))
+            ],
+            "sample_cap": sample_cap,
+            "n_observations": sim_config.n_observations,
+            "regime_shift_timestep": shift_t,
+            "simulator_config": sim_config.to_dict(),
+            "discovery_settings": {
+                "alpha": 0.05,
+                "max_samples": sample_cap,
+                "sampling_strategy": "uniform_random",
+                "enforce_setpoint_tiers": False,
+                "seed_policy": "base_discovery_seed plus simulation-seed list index",
+            },
+            "scenario_windows": [
+                {"scenario": label, "start_row": start, "end_row": end}
+                for label, start, end in scenarios
+            ],
+            "known_boundary_positions": [shift_t],
+            "ground_truth_structural_graph_invariant_across_regimes": True,
+            "regime_parameters": gt_spec.regime_parameters["regimes"],
+            "comparison": {
+                "fci_kci": {
+                    "algorithm": "fci",
+                    "ci_test": "kci",
+                    "variables": fci_variables,
+                    "assumption": "FCI permits latent confounding and reports PAG uncertainty.",
+                },
+                "pc_fisherz": {
+                    "algorithm": "pc",
+                    "ci_test": "fisherz",
+                    "variables": pc_variables,
+                    "assumption": (
+                        "PC assumes causal sufficiency; Fisher-Z uses the continuous "
+                        "variables and excludes binary failure."
+                    ),
+                },
+                "variable_sets_match": fci_variables == pc_variables,
+                "metrics_directly_comparable": fci_variables == pc_variables,
+                "comparison_limitation": (
+                    "Per-track metrics are scored against each track's own variable-"
+                    "matched latent projection. FCI/KCI includes binary failure; "
+                    "PC/Fisher-Z excludes it, so their graph-recovery metrics are "
+                    "not direct like-for-like comparisons."
+                ),
+            },
+            "limitations": [
+                "The full-transition window mixes the configured regimes and is not assumed homogeneous.",
+                "Random subsampling does not establish IID observations.",
+                "Synthetic recovery metrics do not establish real-world industrial validity.",
+                "FCI edges retain PAG endpoint uncertainty; unresolved endpoints are not automatically orientation errors.",
+            ],
+        },
+        "ground_truth_latent_projections": {
+            track: graph.to_dict() for track, graph in graph_by_track.items()
+        },
+        "aggregated_results": aggregated_results,
         "per_run_results": per_run_results,
     }

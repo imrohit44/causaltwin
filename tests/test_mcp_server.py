@@ -2473,7 +2473,7 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
                     "assert forbidden.isdisjoint(sys.modules), forbidden & sys.modules.keys()",
                     "asyncio.run(server.call_tool('load_telemetry', {'source': 'simulator', 'sample_count': 2, 'seed': 7}))",
                     "assert 'causaltwin.engine.simulator' in sys.modules",
-                    "assert 'causaltwin.engine.ground_truth' in sys.modules",
+                    "assert 'causaltwin.engine.ground_truth' not in sys.modules",
                 )
             ),
         ],

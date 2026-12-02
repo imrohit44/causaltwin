@@ -1,0 +1,2687 @@
+{
+  "aggregated_results": [
+    {
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "mean_adjacency_f1": 0.5317460317460317,
+      "mean_adjacency_precision": 0.8111111111111112,
+      "mean_adjacency_recall": 0.4074074074074074,
+      "mean_correctly_unresolved_true_edges": 3.6666666666666665,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 17.765884199994616,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "pre_shift",
+      "track": "fci_kci",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "mean_adjacency_f1": 0.8000000000000002,
+      "mean_adjacency_precision": 1.0,
+      "mean_adjacency_recall": 0.6666666666666666,
+      "mean_correctly_unresolved_true_edges": 0.0,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 0.05900749998788039,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "pre_shift",
+      "track": "pc_fisherz",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "mean_adjacency_f1": 0.6336996336996337,
+      "mean_adjacency_precision": 0.9333333333333332,
+      "mean_adjacency_recall": 0.48148148148148145,
+      "mean_correctly_unresolved_true_edges": 4.333333333333333,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 20.689128966730397,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "post_shift",
+      "track": "fci_kci",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "mean_adjacency_f1": 0.8363636363636364,
+      "mean_adjacency_precision": 1.0,
+      "mean_adjacency_recall": 0.7222222222222222,
+      "mean_correctly_unresolved_true_edges": 0.0,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 0.06339926668442786,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "post_shift",
+      "track": "pc_fisherz",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "ci_test": "kci",
+      "mean_adjacency_f1": 0.576923076923077,
+      "mean_adjacency_precision": 1.0,
+      "mean_adjacency_recall": 0.4074074074074074,
+      "mean_correctly_unresolved_true_edges": 3.6666666666666665,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 22.63393680002385,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "full_transition",
+      "track": "fci_kci",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "ci_test": "fisherz",
+      "mean_adjacency_f1": 0.791919191919192,
+      "mean_adjacency_precision": 1.0,
+      "mean_adjacency_recall": 0.6666666666666666,
+      "mean_correctly_unresolved_true_edges": 0.0,
+      "mean_directed_edge_f1": 0.0,
+      "mean_directed_edge_precision": null,
+      "mean_directed_edge_recall": 0.0,
+      "mean_false_direct_temperature_failure_claim_count": 0.0,
+      "mean_incorrectly_oriented_true_edges": 0.0,
+      "mean_runtime_seconds": 0.09684356666790943,
+      "mean_structural_hamming_distance": null,
+      "n_runs": 3,
+      "scenario": "full_transition",
+      "track": "pc_fisherz",
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ]
+    }
+  ],
+  "evaluation_metadata": {
+    "comparison": {
+      "comparison_limitation": "Per-track metrics are scored against each track's own variable-matched latent projection. FCI/KCI includes binary failure; PC/Fisher-Z excludes it, so their graph-recovery metrics are not direct like-for-like comparisons.",
+      "fci_kci": {
+        "algorithm": "fci",
+        "assumption": "FCI permits latent confounding and reports PAG uncertainty.",
+        "ci_test": "kci",
+        "variables": [
+          "machine_load_setpoint",
+          "machine_load",
+          "coolant_setpoint",
+          "coolant_flow",
+          "temperature",
+          "vibration",
+          "pressure",
+          "failure"
+        ]
+      },
+      "metrics_directly_comparable": false,
+      "pc_fisherz": {
+        "algorithm": "pc",
+        "assumption": "PC assumes causal sufficiency; Fisher-Z uses the continuous variables and excludes binary failure.",
+        "ci_test": "fisherz",
+        "variables": [
+          "machine_load_setpoint",
+          "machine_load",
+          "coolant_setpoint",
+          "coolant_flow",
+          "temperature",
+          "vibration",
+          "pressure"
+        ]
+      },
+      "variable_sets_match": false
+    },
+    "discovery_seeds": [
+      100,
+      101,
+      102
+    ],
+    "discovery_settings": {
+      "alpha": 0.05,
+      "enforce_setpoint_tiers": false,
+      "max_samples": 400,
+      "sampling_strategy": "uniform_random",
+      "seed_policy": "base_discovery_seed plus simulation-seed list index"
+    },
+    "evaluation": "offline_synthetic_causal_discovery",
+    "ground_truth_structural_graph_invariant_across_regimes": true,
+    "known_boundary_positions": [
+      5000
+    ],
+    "limitations": [
+      "The full-transition window mixes the configured regimes and is not assumed homogeneous.",
+      "Random subsampling does not establish IID observations.",
+      "Synthetic recovery metrics do not establish real-world industrial validity.",
+      "FCI edges retain PAG endpoint uncertainty; unresolved endpoints are not automatically orientation errors."
+    ],
+    "n_observations": 10000,
+    "regime_parameters": {
+      "degraded": {
+        "coolant_to_temperature_coeff": 0.45,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0
+      },
+      "initial": {
+        "coolant_to_temperature_coeff": 0.85,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0
+      }
+    },
+    "regime_shift_timestep": 5000,
+    "sample_cap": 400,
+    "scenario_windows": [
+      {
+        "end_row": 5000,
+        "scenario": "pre_shift",
+        "start_row": 0
+      },
+      {
+        "end_row": 10000,
+        "scenario": "post_shift",
+        "start_row": 5000
+      },
+      {
+        "end_row": 10000,
+        "scenario": "full_transition",
+        "start_row": 0
+      }
+    ],
+    "simulation_seeds": [
+      42,
+      43,
+      44
+    ],
+    "simulator_config": {
+      "coolant_coefficients": {
+        "degraded": 0.45,
+        "initial": 0.85
+      },
+      "events": {
+        "coolant_adjustment_prob": 0.015,
+        "maintenance_interval": 2000,
+        "shift_interval": 480
+      },
+      "failure_model": {
+        "stress_intercept": -2.8,
+        "stress_reference": 4.8,
+        "stress_slope": 1.6
+      },
+      "n_observations": 10000,
+      "operating_limits": {
+        "coolant_flow_max": 40.0,
+        "coolant_flow_min": 5.0,
+        "load_max": 1.0,
+        "load_min": 0.1,
+        "pressure_max": 180.0,
+        "pressure_min": 10.0,
+        "temperature_max": 115.0,
+        "temperature_min": 20.0,
+        "vibration_max": 8.5,
+        "vibration_min": 0.1
+      },
+      "random_seed": 42,
+      "regime_shift_timestep": 5000,
+      "sensor_noise": {
+        "coolant_flow_std": 0.25,
+        "internal_stress_std": 0.25,
+        "machine_load_std": 0.03,
+        "pressure_std": 0.5,
+        "temperature_std": 0.75,
+        "vibration_std": 0.12
+      },
+      "structural_equations": {
+        "coolant_setpoint_max": 35.0,
+        "coolant_setpoint_min": 10.0,
+        "coolant_tracking_gain": 1.0,
+        "load_setpoint_mean": 0.6,
+        "load_setpoint_std": 0.2,
+        "load_tracking_gain": 1.0,
+        "pressure_base": 35.0,
+        "pressure_load_coeff": 110.0,
+        "stress_load_coeff": 2.5,
+        "stress_pressure_coeff": 1.0,
+        "stress_vibration_coeff": 0.55,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0,
+        "vibration_base": 0.6,
+        "vibration_load_coeff": 5.5
+      }
+    }
+  },
+  "ground_truth_latent_projections": {
+    "fci_kci": {
+      "bidirected_edges": [],
+      "directed_edges": [
+        [
+          "coolant_flow",
+          "temperature"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ],
+        [
+          "machine_load",
+          "failure"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "machine_load",
+          "temperature"
+        ],
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load_setpoint",
+          "machine_load"
+        ],
+        [
+          "pressure",
+          "failure"
+        ],
+        [
+          "vibration",
+          "failure"
+        ]
+      ],
+      "reachable_from": {
+        "coolant_flow": [
+          "temperature"
+        ],
+        "coolant_setpoint": [
+          "coolant_flow",
+          "temperature"
+        ],
+        "failure": [],
+        "machine_load": [
+          "failure",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "machine_load_setpoint": [
+          "failure",
+          "machine_load",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "pressure": [
+          "failure"
+        ],
+        "temperature": [],
+        "vibration": [
+          "failure"
+        ]
+      },
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ]
+    },
+    "pc_fisherz": {
+      "bidirected_edges": [],
+      "directed_edges": [
+        [
+          "coolant_flow",
+          "temperature"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "machine_load",
+          "temperature"
+        ],
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load_setpoint",
+          "machine_load"
+        ]
+      ],
+      "reachable_from": {
+        "coolant_flow": [
+          "temperature"
+        ],
+        "coolant_setpoint": [
+          "coolant_flow",
+          "temperature"
+        ],
+        "machine_load": [
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "machine_load_setpoint": [
+          "machine_load",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "pressure": [],
+        "temperature": [],
+        "vibration": []
+      },
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ]
+    }
+  },
+  "per_run_results": [
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.5,
+        "adjacency_fn": 6,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.3333333333333333,
+        "adjacency_tp": 3,
+        "ambiguity_rate": 0.3333333333333333,
+        "compatible_ambiguous_true_edges": 3,
+        "correctly_unresolved_true_edges": 3,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 6,
+        "n_discovered_edges": 3,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.5,
+        "skeleton_fn": 6,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.3333333333333333,
+        "skeleton_tp": 3,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 19.05484570004046,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 42,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.05797399999573827,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 42,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_flow o-o temperature",
+          "source": "coolant_flow",
+          "source_endpoint": "CIRCLE",
+          "target": "temperature",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "coolant_setpoint o-o temperature",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "temperature",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.5714285714285714,
+        "adjacency_fn": 5,
+        "adjacency_fp": 1,
+        "adjacency_precision": 0.8,
+        "adjacency_recall": 0.4444444444444444,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.4444444444444444,
+        "compatible_ambiguous_true_edges": 4,
+        "correctly_unresolved_true_edges": 4,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 1,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 5,
+        "n_discovered_edges": 5,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.5714285714285714,
+        "skeleton_fn": 5,
+        "skeleton_fp": 1,
+        "skeleton_precision": 0.8,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 16.919671300100163,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 42,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- temperature",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "temperature",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.05763729999307543,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 42,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.5,
+        "adjacency_fn": 6,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.3333333333333333,
+        "adjacency_tp": 3,
+        "ambiguity_rate": 0.3333333333333333,
+        "compatible_ambiguous_true_edges": 3,
+        "correctly_unresolved_true_edges": 3,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 6,
+        "n_discovered_edges": 3,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.5,
+        "skeleton_fn": 6,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.3333333333333333,
+        "skeleton_tp": 3,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 16.70123819995206,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 42,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 100,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.6666666666666666,
+        "adjacency_fn": 3,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.5,
+        "adjacency_tp": 3,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 3,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.5,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 3,
+        "n_discovered_edges": 3,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.6666666666666666,
+        "skeleton_fn": 3,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.5,
+        "skeleton_tp": 3,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 0.09446079994086176,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 42,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_flow o-o temperature",
+          "source": "coolant_flow",
+          "source_endpoint": "CIRCLE",
+          "target": "temperature",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "coolant_setpoint o-o temperature",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "temperature",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "machine_load",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.6666666666666667,
+        "adjacency_fn": 4,
+        "adjacency_fp": 1,
+        "adjacency_precision": 0.8333333333333334,
+        "adjacency_recall": 0.5555555555555556,
+        "adjacency_tp": 5,
+        "ambiguity_rate": 0.5555555555555556,
+        "compatible_ambiguous_true_edges": 5,
+        "correctly_unresolved_true_edges": 5,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 1,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 4,
+        "n_discovered_edges": 6,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.6666666666666667,
+        "skeleton_fn": 4,
+        "skeleton_fp": 1,
+        "skeleton_precision": 0.8333333333333334,
+        "skeleton_recall": 0.5555555555555556,
+        "skeleton_tp": 5,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 17.39060939999763,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 43,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.059635399957187474,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 43,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "machine_load",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.6153846153846153,
+        "adjacency_fn": 5,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.4444444444444444,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.4444444444444444,
+        "compatible_ambiguous_true_edges": 4,
+        "correctly_unresolved_true_edges": 4,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 5,
+        "n_discovered_edges": 4,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.6153846153846153,
+        "skeleton_fn": 5,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 25.715357800014317,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 43,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.06961770006455481,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 43,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "machine_load",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.6153846153846153,
+        "adjacency_fn": 5,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.4444444444444444,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.4444444444444444,
+        "compatible_ambiguous_true_edges": 4,
+        "correctly_unresolved_true_edges": 4,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 5,
+        "n_discovered_edges": 4,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.6153846153846153,
+        "skeleton_fn": 5,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 19.80464490002487,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 43,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- temperature",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "temperature",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 101,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.9090909090909091,
+        "adjacency_fn": 1,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.8333333333333334,
+        "adjacency_tp": 5,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 5,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.8333333333333334,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 1,
+        "n_discovered_edges": 5,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.9090909090909091,
+        "skeleton_fn": 1,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.8333333333333334,
+        "skeleton_tp": 5,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 0.10040060000028461,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 43,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o failure",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "failure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "vibration o-o pressure",
+          "source": "vibration",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.42857142857142855,
+        "adjacency_fn": 6,
+        "adjacency_fp": 2,
+        "adjacency_precision": 0.6,
+        "adjacency_recall": 0.3333333333333333,
+        "adjacency_tp": 3,
+        "ambiguity_rate": 0.3333333333333333,
+        "compatible_ambiguous_true_edges": 3,
+        "correctly_unresolved_true_edges": 3,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 2,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 6,
+        "n_discovered_edges": 5,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.42857142857142855,
+        "skeleton_fn": 6,
+        "skeleton_fp": 2,
+        "skeleton_precision": 0.6,
+        "skeleton_recall": 0.3333333333333333,
+        "skeleton_tp": 3,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 16.85219749994576,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 44,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.059413100010715425,
+      "sampling_strategy": "uniform_random",
+      "scenario": "pre_shift",
+      "simulation_seed": 44,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        5000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o temperature",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "temperature",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "machine_load",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.7142857142857143,
+        "adjacency_fn": 4,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.5555555555555556,
+        "adjacency_tp": 5,
+        "ambiguity_rate": 0.5555555555555556,
+        "compatible_ambiguous_true_edges": 5,
+        "correctly_unresolved_true_edges": 5,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 4,
+        "n_discovered_edges": 5,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.7142857142857143,
+        "skeleton_fn": 4,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.5555555555555556,
+        "skeleton_tp": 5,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 19.432357800076716,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 44,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [],
+        "crosses_known_boundary": false,
+        "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- temperature",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "temperature",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.9090909090909091,
+        "adjacency_fn": 1,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.8333333333333334,
+        "adjacency_tp": 5,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 5,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.8333333333333334,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 1,
+        "n_discovered_edges": 5,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.9090909090909091,
+        "skeleton_fn": 1,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.8333333333333334,
+        "skeleton_tp": 5,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 5000,
+      "runtime_seconds": 0.06294279999565333,
+      "sampling_strategy": "uniform_random",
+      "scenario": "post_shift",
+      "simulation_seed": 44,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        5000,
+        10000
+      ]
+    },
+    {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "assumptions": [
+        "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+        "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "kci",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint o-o coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "coolant_flow",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o pressure",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "pressure",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load o-o vibration",
+          "source": "machine_load",
+          "source_endpoint": "CIRCLE",
+          "target": "vibration",
+          "target_endpoint": "CIRCLE"
+        },
+        {
+          "notation": "machine_load_setpoint o-o machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "CIRCLE",
+          "target": "machine_load",
+          "target_endpoint": "CIRCLE"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.6153846153846153,
+        "adjacency_fn": 5,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.4444444444444444,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.4444444444444444,
+        "compatible_ambiguous_true_edges": 4,
+        "correctly_unresolved_true_edges": 4,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 9,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 1.0,
+        "endpoint_incompatible_true_adjacencies": 0,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.0,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 5,
+        "n_discovered_edges": 4,
+        "n_true_edges": 9,
+        "skeleton_f1": 0.6153846153846153,
+        "skeleton_fn": 5,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.4444444444444444,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 31.395927300094627,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 44,
+      "track": "fci_kci",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure",
+        "failure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    },
+    {
+      "algorithm": "pc",
+      "alpha": 0.05,
+      "assumptions": [
+        "PC comparison baseline assumes causal sufficiency (no unmeasured confounders).",
+        "Fisher-Z assumes linear-Gaussian relationships; binary 'failure' is excluded."
+      ],
+      "boundary_evidence": {
+        "assessment_available": true,
+        "boundary_positions": [
+          5000
+        ],
+        "crosses_known_boundary": true,
+        "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+      },
+      "ci_test": "fisherz",
+      "discovered_edges": [
+        {
+          "notation": "coolant_setpoint --- coolant_flow",
+          "source": "coolant_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "coolant_flow",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- pressure",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "pressure",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load --- vibration",
+          "source": "machine_load",
+          "source_endpoint": "TAIL",
+          "target": "vibration",
+          "target_endpoint": "TAIL"
+        },
+        {
+          "notation": "machine_load_setpoint --- machine_load",
+          "source": "machine_load_setpoint",
+          "source_endpoint": "TAIL",
+          "target": "machine_load",
+          "target_endpoint": "TAIL"
+        }
+      ],
+      "discovery_seed": 102,
+      "discovery_status": "SUCCESS",
+      "enforce_setpoint_tiers": false,
+      "ground_truth_variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "max_samples": 400,
+      "metrics": {
+        "adjacency_f1": 0.8,
+        "adjacency_fn": 2,
+        "adjacency_fp": 0,
+        "adjacency_precision": 1.0,
+        "adjacency_recall": 0.6666666666666666,
+        "adjacency_tp": 4,
+        "ambiguity_rate": 0.0,
+        "compatible_ambiguous_true_edges": 0,
+        "correctly_unresolved_true_edges": 0,
+        "definite_ancestral_claims": 0,
+        "directed_edge_f1": 0.0,
+        "directed_edge_fn": 6,
+        "directed_edge_fp": 0,
+        "directed_edge_precision": null,
+        "directed_edge_recall": 0.0,
+        "directed_edge_tp": 0,
+        "endpoint_compatibility_on_matched": 0.0,
+        "endpoint_incompatible_true_adjacencies": 4,
+        "extra_discovered_adjacencies": 0,
+        "false_definite_ancestral_claims": 0,
+        "false_definite_ancestral_rate": null,
+        "false_definite_claim_edges": [],
+        "false_direct_temperature_failure_claim_count": 0,
+        "false_direct_temperature_failure_claim_edges": [],
+        "fully_oriented_rate": 0.0,
+        "fully_oriented_true_edges": 0,
+        "incompatible_rate": 0.6666666666666666,
+        "incorrectly_oriented_true_edges": 0,
+        "missing_true_adjacencies": 2,
+        "n_discovered_edges": 4,
+        "n_true_edges": 6,
+        "skeleton_f1": 0.8,
+        "skeleton_fn": 2,
+        "skeleton_fp": 0,
+        "skeleton_precision": 1.0,
+        "skeleton_recall": 0.6666666666666666,
+        "skeleton_tp": 4,
+        "structural_hamming_distance": null,
+        "structural_hamming_distance_note": "Unavailable: SHD is reported only when all discovered edges are fully directed and the ground-truth projection has no bidirected edges."
+      },
+      "n_rows_used": 400,
+      "n_rows_window": 10000,
+      "runtime_seconds": 0.0956693000625819,
+      "sampling_strategy": "uniform_random",
+      "scenario": "full_transition",
+      "simulation_seed": 44,
+      "track": "pc_fisherz",
+      "variable_set_compatible": true,
+      "variables": [
+        "machine_load_setpoint",
+        "machine_load",
+        "coolant_setpoint",
+        "coolant_flow",
+        "temperature",
+        "vibration",
+        "pressure"
+      ],
+      "window_bounds": [
+        0,
+        10000
+      ]
+    }
+  ]
+}

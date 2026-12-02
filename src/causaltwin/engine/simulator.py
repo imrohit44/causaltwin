@@ -17,14 +17,16 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Mapping
+from typing import TYPE_CHECKING, Any, Mapping
 
 import numpy as np
 import pandas as pd
 import yaml
 
 from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
-from causaltwin.engine.ground_truth import GroundTruthSpec, SimulatorGroundTruth
+
+if TYPE_CHECKING:
+    from causaltwin.engine.ground_truth import SimulatorGroundTruth
 
 EVENT_LOG_COLUMNS: tuple[str, ...] = (
     "timestamp",
@@ -168,7 +170,6 @@ class FactorySimulator:
         self.config = config
         self.seed = config.random_seed if seed is None else int(seed)
         self._rng = np.random.default_rng(self.seed)
-        self._ground_truth_spec = GroundTruthSpec.from_config(config)
         self._latent_state: pd.DataFrame | None = None
         self._event_log: pd.DataFrame | None = None
         self._last_interventions: dict[str, float] = {}
@@ -223,16 +224,23 @@ class FactorySimulator:
 
     def get_causal_graph(self) -> dict[str, tuple[str, ...]]:
         """Return the true structural causal DAG mapping each node to its parents."""
-        return dict(self._ground_truth_spec.causal_graph)
+        from causaltwin.engine.ground_truth import GroundTruthSpec
+
+        return dict(GroundTruthSpec.from_config(self.config).causal_graph)
 
     def get_ground_truth(self) -> SimulatorGroundTruth:
         """Return the dedicated ground-truth object for simulator/evaluation use only."""
+        from causaltwin.engine.ground_truth import (
+            GroundTruthSpec,
+            SimulatorGroundTruth,
+        )
+
         if self._latent_state is None:
             raise RuntimeError(
                 "No ground truth available yet. Call FactorySimulator.run() first."
             )
         return SimulatorGroundTruth(
-            spec=self._ground_truth_spec,
+            spec=GroundTruthSpec.from_config(self.config),
             latent_state=self._latent_state.copy(),
             interventions=dict(self._last_interventions),
         )

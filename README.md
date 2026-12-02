@@ -182,6 +182,7 @@ For the built-in simulator defaults, `configs/simulator.yaml` sets `regime_shift
 - **Identification uses PAG-GAC for total effects.** Direct-effect identification and some uncertain/undirected graph cases are unsupported. `UNSUPPORTED` means this implementation did not support the requested identification; it is not proof of non-identifiability.
 - **Estimation uses additive outcome-regression g-computation** (OLS for continuous outcomes and logistic regression for binary outcomes). The default baseline is the observed mean treatment value. The estimator requires explicit single-regime confirmation and checks marginal and heuristic conditional treatment support. Those support checks do not prove positivity. A non-estimated result remains an abstention, not a numeric estimate.
 - **Offline synthetic benchmark:** [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py) defaults to three repetitions and a 400-row discovery cap. The committed [`results/discovery_benchmark.json`](results/discovery_benchmark.json) records FCI/KCI on the eight observable variables and PC/Fisher-Z on seven continuous variables, evaluated on separate 5,000-row pre- and post-shift windows from the default 10,000-row simulator. Uniform random subsampling does not establish IID observations. These benchmark results measure this synthetic setup only.
+- **Regime-specific graph recovery:** [`scripts/evaluate_regime_discovery.py`](scripts/evaluate_regime_discovery.py) evaluates pre-shift, post-shift, and full-transition windows with recorded simulator/discovery seeds. It reports adjacency recovery, fully resolved directed-edge recovery, PAG ambiguity, incorrect orientations, conditional SHD, temperature/failure direct-edge claims, and runtime. Each algorithm is scored against its own variable-matched latent projection. FCI/KCI includes binary `failure`; PC/Fisher-Z excludes it and assumes causal sufficiency, so the tracks are not treated as directly comparable graph-accuracy scores. The simulator DAG is structurally invariant across its regimes, although the coolant-to-temperature coefficient changes.
 
 ## 10. Synthetic simulator
 
@@ -203,16 +204,25 @@ Install the development extra, then run:
 
 ```bash
 pytest tests/test_mcp_server.py -v
+pytest tests/test_regime_evaluation.py -v
 pytest -q
 ```
 
-At this revision, the full suite contains 209 tests. The offline synthetic discovery benchmark can be run separately with:
+The pre/post discovery benchmark can be run separately with:
 
 ```bash
 python scripts/benchmark_discovery.py --repeats 3 --samples 400
 ```
 
 It writes `results/discovery_benchmark.json` by default and can overwrite that report. The script's supported options are defined in [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py).
+
+The reproducible three-window evaluation can be run with:
+
+```bash
+python scripts/evaluate_regime_discovery.py --seeds 42 43 44 --samples 400
+```
+
+It writes strict JSON to `results/regime_discovery_evaluation.json` by default. The report records half-open row windows, simulator and discovery seeds, sample counts, variable sets, endpoint-preserving edges, metrics, and runtime. Reported runtime varies by machine; graph discovery remains deterministic for fixed data and seeds. The evaluation is offline and does not tune discovery settings against ground truth.
 
 ## 12. Limitations
 
