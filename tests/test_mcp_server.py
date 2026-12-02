@@ -2450,6 +2450,8 @@ def test_investigate_failure_runs_and_serializes_the_complete_workflow(
 ) -> None:
     import json
 
+    from causaltwin.mcp import investigation as investigation_module
+
     server = server_module.create_server()
     data = _quality_dataframe(80)
     dataset_id = server.session_registry.register_dataset(data)
@@ -2461,6 +2463,18 @@ def test_investigate_failure_runs_and_serializes_the_complete_workflow(
     calls = _patch_investigation_discovery(
         monkeypatch,
         report_with_known_boundary,
+    )
+    forwarded_reports = []
+    real_estimate = investigation_module.CausalEffectEstimator.estimate
+
+    def capture_estimator_report(self, *args, **kwargs):
+        forwarded_reports.append(kwargs.get("discovery_report"))
+        return real_estimate(self, *args, **kwargs)
+
+    monkeypatch.setattr(
+        investigation_module.CausalEffectEstimator,
+        "estimate",
+        capture_estimator_report,
     )
 
     tools = asyncio.run(server.list_tools())
@@ -2515,6 +2529,8 @@ def test_investigate_failure_runs_and_serializes_the_complete_workflow(
         "IDENTIFIED"
     )
     assert result["effect_estimates"][0]["status"] == "ESTIMATED"
+    assert len(forwarded_reports) == 1
+    assert forwarded_reports[0].to_dict() == result["discovery"]["report"]
     assert all(
         item["status"] in {"COMPLETED", "INSUFFICIENT_DATA", "UNAVAILABLE"}
         for item in result["stage_status"].values()
@@ -2548,6 +2564,21 @@ def test_investigate_failure_reports_missing_telemetry_and_session_isolation(
         monkeypatch,
         lambda source, **kwargs: _investigation_report(source, **kwargs),
     )
+    unknown = _structured_result(
+        _call_investigation_tool(
+            server_a,
+            {
+                "dataset_id": "ds_not_registered",
+                "treatment": "machine_load",
+                "outcome": "temperature",
+            },
+        )
+    )
+    assert unknown["stage_status"]["telemetry"]["status"] == "FAILED"
+    assert unknown["dataset"]["dataset_id"] == "ds_not_registered"
+    assert unknown["dataset"]["row_count"] is None
+    assert calls == []
+
     result_a = _structured_result(
         _call_investigation_tool(
             server_a,
@@ -2626,6 +2657,36 @@ def test_investigate_failure_stops_after_quality_failure_and_invalid_window(
     assert discovery_calls == []
 
 
+def test_investigation_quality_examples_serialize_timestamp_index_labels() -> None:
+    import json
+
+    import pandas as pd
+
+    server = server_module.create_server()
+    data = _quality_dataframe(40, invalid_temperature=True)
+    data.index = pd.date_range("2025-01-01", periods=len(data), freq="h")
+    server.session_registry.register_dataset(data)
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+
+    assert result["data_quality"]["status"] == "FAIL"
+    out_of_range_issue = next(
+        issue
+        for issue in result["data_quality"]["issues"]
+        if issue["code"] == "out_of_range"
+    )
+    assert out_of_range_issue["example_indices"] == [
+        data.index[5].isoformat()
+    ]
+    assert result["stage_status"]["discovery"]["status"] == "SKIPPED"
+    json.dumps(result, allow_nan=False)
+
+
 def test_investigate_failure_keeps_boundary_and_regime_unavailability_explicit(
     monkeypatch,
 ) -> None:
@@ -2652,6 +2713,59 @@ def test_investigate_failure_keeps_boundary_and_regime_unavailability_explicit(
             "explanation"
         ],
     }
+
+
+def test_stable_regime_monitor_does_not_authorize_effect_estimation(
+    monkeypatch,
+) -> None:
+    from types import SimpleNamespace
+
+    from causaltwin.mcp import investigation as investigation_module
+
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    def stable_report(self, reference, current):
+        _ = self, reference, current
+        return SimpleNamespace(
+            status="STABLE",
+            to_dict=lambda: {"status": "STABLE"},
+        )
+
+    monkeypatch.setattr(
+        investigation_module.RegimeMonitor, "assess", stable_report
+    )
+    monkeypatch.setattr(
+        investigation_module.CausalEffectEstimator,
+        "estimate",
+        _fail_if_investigation_stage_runs(
+            "A stable monitor result must not authorize estimation."
+        ),
+    )
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "regime_reference_start": 0,
+                "regime_reference_end": 20,
+                "regime_current_start": 20,
+                "regime_current_end": 40,
+                "target_value": 0.6,
+            },
+        )
+    )
+    assert result["regime_assessment"]["observational"]["status"] == "STABLE"
+    assert result["interventions"]["candidates"][0]["identification"]["status"] == (
+        "IDENTIFIED"
+    )
+    assert result["stage_status"]["effect_estimation"]["status"] == "SKIPPED"
+    assert "single_regime_confirmed" in result["effect_estimates"][0]["reason"]
 
 
 def test_investigate_failure_stops_when_discovery_raises(monkeypatch) -> None:

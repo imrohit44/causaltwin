@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import uuid
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -36,6 +37,26 @@ def _stage(status: str, reason: str | None = None) -> dict[str, str]:
     if reason is not None:
         result["reason"] = reason
     return result
+
+
+def _json_safe_index_label(value: Any) -> Any:
+    """Convert data-quality example index labels to strict JSON-compatible values."""
+    if isinstance(value, tuple):
+        return [_json_safe_index_label(item) for item in value]
+    if value is None or isinstance(value, (str, int, bool)):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+
+    isoformat = getattr(value, "isoformat", None)
+    if callable(isoformat):
+        return isoformat()
+    item = getattr(value, "item", None)
+    if callable(item):
+        scalar = item()
+        if scalar is not value:
+            return _json_safe_index_label(scalar)
+    return str(value)
 
 
 def investigate_failure(
@@ -147,7 +168,13 @@ def investigate_failure(
         skip_after("data_quality", reason)
         return finish()
 
-    result["data_quality"] = quality.to_dict()
+    quality_payload = quality.to_dict()
+    for issue in quality_payload["issues"]:
+        issue["example_indices"] = [
+            _json_safe_index_label(label)
+            for label in issue["example_indices"]
+        ]
+    result["data_quality"] = quality_payload
     if quality.has_failures:
         reason = (
             "Telemetry failed data-quality validation; regime assessment, discovery, "
