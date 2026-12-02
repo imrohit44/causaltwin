@@ -65,15 +65,23 @@ class DiscoveryReport:
     assumptions: tuple[str, ...]
     limitations: tuple[str, ...]
     reason: str | None = None
+    n_rows_window: int | None = None
+    window_start_row: int | None = None
+    window_end_row: int | None = None
+    window_timestamp_start: str | None = None
+    window_timestamp_end: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the discovery report to a strictly JSON-safe dictionary."""
-        return {
+        report = {
             "status": self.status,
             "algorithm": self.algorithm,
             "ci_test": self.ci_test,
             "alpha": self.alpha,
             "n_rows_input": self.n_rows_input,
+            "n_rows_window": self.n_rows_window,
+            "window_start_row": self.window_start_row,
+            "window_end_row": self.window_end_row,
             "n_rows_used": self.n_rows_used,
             "variables": list(self.variables),
             "edges": [edge.to_dict() for edge in self.edges],
@@ -85,3 +93,10 @@ class DiscoveryReport:
             "limitations": list(self.limitations),
             "reason": self.reason,
         }
+        if (
+            self.window_timestamp_start is not None
+            and self.window_timestamp_end is not None
+        ):
+            report["window_timestamp_start"] = self.window_timestamp_start
+            report["window_timestamp_end"] = self.window_timestamp_end
+        return report

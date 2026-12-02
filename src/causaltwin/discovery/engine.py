@@ -20,6 +20,7 @@ from causaltwin.discovery.models import (
     format_edge_notation,
 )
 from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
+from causaltwin._windows import normalize_row_window
 from causaltwin.monitoring.data_quality import DataQualityConfig, TelemetryQualityMonitor
 
 DISCOVERY_COLUMNS: tuple[str, ...] = OBSERVABLE_COLUMNS
@@ -27,6 +28,7 @@ CONTINUOUS_DISCOVERY_COLUMNS: tuple[str, ...] = tuple(
     col for col in OBSERVABLE_COLUMNS if col != "failure"
 )
 SETPOINT_COLUMNS: tuple[str, ...] = ("machine_load_setpoint", "coolant_setpoint")
+
 
 def _map_endpoint(ep: Endpoint) -> EndpointMark:
     """Convert a causal-learn Endpoint enum instance to EndpointMark."""
@@ -143,9 +145,7 @@ class CausalDiscoveryEngine:
     def _build_assumptions_and_limitations(
         self, variables: tuple[str, ...], subsampled: bool
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-        assumptions: list[str] = [
-            "Caller supplied a homogeneous single-regime observation window.",
-        ]
+        assumptions: list[str] = []
         if self.config.algorithm == "fci":
             assumptions.append(
                 "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations."
@@ -170,6 +170,7 @@ class CausalDiscoveryEngine:
         limitations: list[str] = [
             "Temporal dependence may remain because multiple sampled rows can belong to the same coolant-setpoint plateau.",
             "Finite-sample conditional independence tests are subject to Type I/II errors.",
+            "Regime homogeneity of the selected rows is not validated by discovery; selecting a row window does not establish regime stability.",
             "No automatic regime detection or regime splitting is performed by discovery.",
             "Discovered edges represent ancestral/PAG relationships under assumptions, not verified industrial physical mechanisms.",
         ]
@@ -188,18 +189,52 @@ class CausalDiscoveryEngine:
         return tuple(assumptions), tuple(limitations)
 
     def discover(
-        self, data: pd.DataFrame, regime_label: str | None = None
+        self,
+        data: pd.DataFrame,
+        regime_label: str | None = None,
+        *,
+        start_row: int | None = None,
+        end_row: int | None = None,
     ) -> DiscoveryReport:
         """Run causal discovery on validated observable telemetry.
+
+        ``start_row`` and ``end_row`` select a half-open positional window from
+        the source DataFrame. When omitted, discovery uses the full DataFrame.
 
         Note: When ``enforce_setpoint_tiers=True``, ``causal-learn`` 0.1.4.8 may
         print background-knowledge orientation messages directly to stdout.
         """
-        self._validate_input(data)
+        if not isinstance(data, pd.DataFrame):
+            raise TypeError("data must be a pandas DataFrame.")
 
         n_rows_input = int(len(data))
+        window_start, window_end = normalize_row_window(
+            n_rows_input, start_row=start_row, end_row=end_row
+        )
+        window_data = data.iloc[window_start:window_end]
+        self._validate_input(window_data)
+
+        window_index = window_data.index
+        window_timestamp_start: str | None = None
+        window_timestamp_end: str | None = None
+        if (
+            isinstance(window_index, pd.DatetimeIndex)
+            and window_index.is_monotonic_increasing
+            and not window_index.hasnans
+        ):
+            window_timestamp_start = window_index[0].isoformat()
+            window_timestamp_end = window_index[-1].isoformat()
+
+        window_metadata = {
+            "n_rows_window": int(len(window_data)),
+            "window_start_row": window_start,
+            "window_end_row": window_end,
+            "window_timestamp_start": window_timestamp_start,
+            "window_timestamp_end": window_timestamp_end,
+        }
+
         variables = self._select_variables()
-        sampled_df, subsampled = self._subsample(data)
+        sampled_df, subsampled = self._subsample(window_data)
         n_rows_used = int(len(sampled_df))
 
         assumptions, limitations = self._build_assumptions_and_limitations(
@@ -216,6 +251,7 @@ class CausalDiscoveryEngine:
                 alpha=self.config.alpha,
                 n_rows_input=n_rows_input,
                 n_rows_used=n_rows_used,
+                **window_metadata,
                 variables=variables,
                 edges=(),
                 sampling_strategy=self.config.subsampling_strategy,
@@ -242,6 +278,7 @@ class CausalDiscoveryEngine:
                     alpha=self.config.alpha,
                     n_rows_input=n_rows_input,
                     n_rows_used=n_rows_used,
+                    **window_metadata,
                     variables=variables,
                     edges=(),
                     sampling_strategy=self.config.subsampling_strategy,
@@ -300,6 +337,7 @@ class CausalDiscoveryEngine:
             alpha=self.config.alpha,
             n_rows_input=n_rows_input,
             n_rows_used=n_rows_used,
+            **window_metadata,
             variables=variables,
             edges=mapped_edges,
             sampling_strategy=self.config.subsampling_strategy,

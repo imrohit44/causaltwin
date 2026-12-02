@@ -74,6 +74,27 @@ def _make_synthetic_telemetry(
     )
 
 
+def _install_pc_spy(
+    monkeypatch: pytest.MonkeyPatch, matrices: list[np.ndarray]
+) -> None:
+    """Replace PC with a deterministic backend that records its input matrix."""
+    import causaltwin.discovery.engine as engine_module
+
+    class _Graph:
+        @staticmethod
+        def get_graph_edges() -> list[object]:
+            return []
+
+    class _PCResult:
+        G = _Graph()
+
+    def _fake_pc(matrix: np.ndarray, **kwargs: object) -> _PCResult:
+        matrices.append(matrix.copy())
+        return _PCResult()
+
+    monkeypatch.setattr(engine_module, "pc", _fake_pc)
+
+
 def test_package_exports_and_all_are_preserved() -> None:
     """Package-level config/model imports remain eager and public exports stay stable."""
     import causaltwin.discovery as discovery_package
@@ -225,11 +246,159 @@ def test_deterministic_subsampling_and_immutability() -> None:
 
     assert rep_a == rep_b
     assert rep_a.n_rows_input == 150
+    assert rep_a.n_rows_window == 150
+    assert rep_a.window_start_row == 0
+    assert rep_a.window_end_row == 150
     assert rep_a.n_rows_used == 80
     assert rep_a.subsampled is True
     assert rep_a.sampling_strategy == "uniform_random"
     assert any("coolant-setpoint plateau" in lim for lim in rep_a.limitations)
     pd.testing.assert_frame_equal(df, df_snap)
+
+
+def test_discovery_uses_full_data_by_default_and_reports_window_metadata(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    original = df.copy(deep=True)
+    matrices: list[np.ndarray] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    report = engine.discover(df)
+
+    expected = df.loc[:, list(CONTINUOUS_DISCOVERY_COLUMNS)].to_numpy(
+        dtype=np.float64
+    )
+    np.testing.assert_array_equal(matrices[0], expected)
+    assert report.status == "SUCCESS"
+    assert report.n_rows_input == len(df)
+    assert report.n_rows_window == len(df)
+    assert report.window_start_row == 0
+    assert report.window_end_row == len(df)
+    assert "window_timestamp_start" not in report.to_dict()
+    assert "window_timestamp_end" not in report.to_dict()
+    pd.testing.assert_frame_equal(df, original)
+
+
+def test_discovery_uses_explicit_window_and_reports_selected_timestamps(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    df.index = pd.date_range("2026-01-01", periods=len(df), freq="min", tz="UTC")
+    original = df.copy(deep=True)
+    matrices: list[np.ndarray] = []
+    selected_frames: list[pd.DataFrame] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+    original_subsample = engine._subsample
+
+    def _record_subsample(data: pd.DataFrame) -> tuple[pd.DataFrame, bool]:
+        selected_frames.append(data.copy(deep=True))
+        return original_subsample(data)
+
+    monkeypatch.setattr(engine, "_subsample", _record_subsample)
+
+    report = engine.discover(df, start_row=5, end_row=35)
+
+    expected_window = df.iloc[5:35]
+    np.testing.assert_array_equal(
+        matrices[0],
+        expected_window.loc[:, list(CONTINUOUS_DISCOVERY_COLUMNS)].to_numpy(
+            dtype=np.float64
+        ),
+    )
+    pd.testing.assert_frame_equal(selected_frames[0], expected_window)
+    assert report.n_rows_input == len(df)
+    assert report.n_rows_window == 30
+    assert report.window_start_row == 5
+    assert report.window_end_row == 35
+    assert report.window_timestamp_start == df.index[5].isoformat()
+    assert report.window_timestamp_end == df.index[34].isoformat()
+    assert report.to_dict()["window_timestamp_start"] == df.index[5].isoformat()
+    assert report.to_dict()["window_timestamp_end"] == df.index[34].isoformat()
+    pd.testing.assert_frame_equal(df, original)
+
+
+@pytest.mark.parametrize(
+    ("start_row", "end_row", "expected_start", "expected_end"),
+    (
+        (20, None, 20, 60),
+        (None, 40, 0, 40),
+    ),
+)
+def test_discovery_normalizes_partial_window_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+    start_row: int | None,
+    end_row: int | None,
+    expected_start: int,
+    expected_end: int,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    matrices: list[np.ndarray] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    report = engine.discover(df, start_row=start_row, end_row=end_row)
+
+    expected_window = df.iloc[expected_start:expected_end]
+    np.testing.assert_array_equal(
+        matrices[0],
+        expected_window.loc[:, list(CONTINUOUS_DISCOVERY_COLUMNS)].to_numpy(
+            dtype=np.float64
+        ),
+    )
+    assert report.n_rows_window == expected_end - expected_start
+    assert report.window_start_row == expected_start
+    assert report.window_end_row == expected_end
+
+
+@pytest.mark.parametrize(
+    ("start_row", "end_row", "message"),
+    (
+        (-1, None, "start_row must be non-negative"),
+        (10, 10, "row window must be non-empty"),
+        (61, None, "start_row must not exceed row_count"),
+        (None, 61, "end_row must not exceed row_count"),
+        (True, None, "start_row must be an integer"),
+    ),
+)
+def test_discovery_rejects_invalid_windows(
+    start_row: int | None,
+    end_row: int | None,
+    message: str,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    with pytest.raises(ValueError, match=message):
+        engine.discover(df, start_row=start_row, end_row=end_row)
+
+
+def test_window_validation_and_quality_checks_apply_to_selected_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    df.loc[0, "temperature"] = np.nan
+    matrices: list[np.ndarray] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    report = engine.discover(df, start_row=20, end_row=50)
+
+    assert report.status == "SUCCESS"
+    assert report.n_rows_window == 30
+    assert len(matrices) == 1
 
 
 def test_pc_comparison_uses_continuous_variables_only() -> None:
