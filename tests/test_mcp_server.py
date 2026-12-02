@@ -2084,6 +2084,7 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "baseline_value",
                             "single_regime_confirmed",
                             "temporal_continuity_confirmed",
+                            "simulator_interventions",
                         },
                     }
                     assert set(tool_map) == set(expected_properties)
@@ -2598,6 +2599,20 @@ def _call_investigation_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("investigate_failure", arguments))
 
 
+def _load_simulator_dataset(server, *, sample_count: int = 120, seed: int = 17):
+    loaded = _structured_result(
+        _call_tool(
+            server,
+            {
+                "source": "simulator",
+                "sample_count": sample_count,
+                "seed": seed,
+            },
+        )
+    )
+    return loaded["dataset_id"]
+
+
 def test_investigate_failure_runs_and_serializes_the_complete_workflow(
     monkeypatch,
 ) -> None:
@@ -2635,6 +2650,7 @@ def test_investigate_failure_runs_and_serializes_the_complete_workflow(
     assert set(tool.inputSchema["required"]) == {"treatment", "outcome"}
     assert "report_id" not in tool.inputSchema["properties"]
     assert "model_id" not in tool.inputSchema["properties"]
+    assert "simulator_interventions" in tool.inputSchema["properties"]
 
     result = _structured_result(
         _call_investigation_tool(
@@ -2682,10 +2698,15 @@ def test_investigate_failure_runs_and_serializes_the_complete_workflow(
         "IDENTIFIED"
     )
     assert result["effect_estimates"][0]["status"] == "ESTIMATED"
+    assert result["intervention_simulation"]["status"] == "NOT_REQUESTED"
+    assert result["stage_status"]["intervention_simulation"]["status"] == (
+        "NOT_REQUESTED"
+    )
     assert len(forwarded_reports) == 1
     assert forwarded_reports[0].to_dict() == result["discovery"]["report"]
     assert all(
         item["status"] in {"COMPLETED", "INSUFFICIENT_DATA", "UNAVAILABLE"}
+        or item["status"] == "NOT_REQUESTED"
         for item in result["stage_status"].values()
     )
     json.dumps(result, allow_nan=False)
@@ -2925,7 +2946,7 @@ def test_investigate_failure_stops_when_discovery_raises(monkeypatch) -> None:
     from causaltwin.mcp import investigation as investigation_module
 
     server = server_module.create_server()
-    server.session_registry.register_dataset(_quality_dataframe(40))
+    dataset_id = _load_simulator_dataset(server, sample_count=40)
 
     def fail_discovery(
         self,
@@ -2945,12 +2966,21 @@ def test_investigate_failure_stops_when_discovery_raises(monkeypatch) -> None:
     result = _structured_result(
         _call_investigation_tool(
             server,
-            {"treatment": "machine_load", "outcome": "temperature"},
+            {
+                "dataset_id": dataset_id,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
         )
     )
     assert result["stage_status"]["discovery"]["status"] == "FAILED"
     assert "fixture discovery failure" in result["stage_status"]["discovery"]["reason"]
     assert result["stage_status"]["scm_construction"]["status"] == "SKIPPED"
+    assert result["stage_status"]["intervention_simulation"]["status"] == (
+        "COMPLETED"
+    )
+    assert result["interventions"]["candidates"] == []
 
 
 def test_investigate_failure_abstains_after_insufficient_discovery_or_identification(
@@ -3122,3 +3152,275 @@ def test_investigate_failure_does_not_import_simulator_ground_truth(
         )
     )
     assert result["stage_status"]["discovery"]["status"] == "INSUFFICIENT_DATA"
+
+
+def test_investigation_runs_multiple_explicit_simulations_separately(
+    monkeypatch,
+) -> None:
+    import json
+
+    server = server_module.create_server()
+    dataset_id = _load_simulator_dataset(server)
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "target_value": 0.6,
+                "baseline_value": 0.5,
+                "single_regime_confirmed": True,
+                "temporal_continuity_confirmed": True,
+                "simulator_interventions": {
+                    "coolant_setpoint": 38.0,
+                    "machine_load_setpoint": 0.25,
+                },
+            },
+        )
+    )
+
+    simulation = result["intervention_simulation"]
+    assert result["stage_status"]["intervention_simulation"]["status"] == (
+        "COMPLETED"
+    )
+    assert simulation["status"] == "COMPLETED"
+    assert simulation["simulation_only"] is True
+    assert simulation["seed"] == 17
+    assert simulation["n_observations"] == 120
+    assert [
+        item["control_variable"]
+        for item in simulation["requested_interventions"]
+    ] == ["coolant_setpoint", "machine_load_setpoint"]
+    assert len(simulation["experiments"]) == 2
+    assert all(
+        item["evidence_classification"] == "EXPLORATORY_SIMULATOR_EXPERIMENT"
+        and item["status"] == "COMPLETED"
+        for item in simulation["experiments"]
+    )
+    assert all(
+        "baseline_metrics" in item and "metric_deltas" in item
+        for item in simulation["experiments"]
+    )
+    assert result["interventions"]["candidates"][0]["identification"]["status"] == (
+        "IDENTIFIED"
+    )
+    assert result["effect_estimates"][0]["status"] == "UNSUPPORTED"
+    assert result["stage_status"]["effect_estimation"]["status"] == "ABSTAINED"
+    assert all(
+        "metric_deltas" not in estimate for estimate in result["effect_estimates"]
+    )
+    json.dumps(result, allow_nan=False)
+
+
+def test_investigation_reports_invalid_simulations_without_losing_causal_results(
+    monkeypatch,
+) -> None:
+    server = server_module.create_server()
+    dataset_id = _load_simulator_dataset(server)
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {
+                    "temperature": 50.0,
+                    "coolant_setpoint": 100.0,
+                },
+            },
+        )
+    )
+
+    assert result["stage_status"]["discovery"]["status"] == "COMPLETED"
+    assert result["discovery"]["report_id"]
+    assert result["interventions"]["candidates"][0]["identification"]["status"] == (
+        "IDENTIFIED"
+    )
+    assert result["stage_status"]["intervention_simulation"]["status"] == "FAILED"
+    experiments = result["intervention_simulation"]["experiments"]
+    assert all(item["status"] == "FAILED" for item in experiments)
+    assert "not permitted" in experiments[0]["reason"]
+    assert "outside permitted range" in experiments[1]["reason"]
+
+
+def test_investigation_simulation_unavailable_without_scenario_and_session_isolated(
+    monkeypatch,
+) -> None:
+    server_a = server_module.create_server()
+    server_b = server_module.create_server()
+    dataset_a = _load_simulator_dataset(server_a)
+    dataset_b = server_b.session_registry.register_dataset(_quality_dataframe(120))
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    missing_context = _structured_result(
+        _call_investigation_tool(
+            server_b,
+            {
+                "dataset_id": dataset_b,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
+        )
+    )
+    assert missing_context["stage_status"]["intervention_simulation"]["status"] == (
+        "UNAVAILABLE"
+    )
+    assert missing_context["intervention_simulation"]["experiments"][0][
+        "status"
+    ] == "UNAVAILABLE"
+
+    current_non_simulator_id = server_a.session_registry.register_dataset(
+        _quality_dataframe(120)
+    )
+    no_fallback = _structured_result(
+        _call_investigation_tool(
+            server_a,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
+        )
+    )
+    assert no_fallback["dataset"]["dataset_id"] == current_non_simulator_id
+    assert no_fallback["stage_status"]["intervention_simulation"]["status"] == (
+        "UNAVAILABLE"
+    )
+
+    cross_session = _structured_result(
+        _call_investigation_tool(
+            server_b,
+            {
+                "dataset_id": dataset_a,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
+        )
+    )
+    assert cross_session["stage_status"]["telemetry"]["status"] == "FAILED"
+    assert cross_session["stage_status"]["intervention_simulation"]["status"] == (
+        "UNAVAILABLE"
+    )
+
+
+def test_investigation_simulator_failure_does_not_discard_causal_report(
+    monkeypatch,
+) -> None:
+    from causaltwin.engine.simulator import FactorySimulator
+
+    server = server_module.create_server()
+    dataset_id = _load_simulator_dataset(server)
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    def fail_simulation(*args, **kwargs):
+        _ = args, kwargs
+        raise RuntimeError("paired simulator failure fixture")
+
+    monkeypatch.setattr(FactorySimulator, "run_paired", fail_simulation)
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
+        )
+    )
+
+    assert result["stage_status"]["intervention_simulation"]["status"] == "FAILED"
+    assert "paired simulator failure fixture" in result["intervention_simulation"][
+        "experiments"
+    ][0]["reason"]
+    assert result["discovery"]["report_id"]
+    assert result["interventions"]["candidates"][0]["identification"]["status"] == (
+        "IDENTIFIED"
+    )
+
+
+def test_exploratory_simulation_does_not_upgrade_identification_abstention(
+    monkeypatch,
+) -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+    from causaltwin.mcp import investigation as investigation_module
+
+    server = server_module.create_server()
+    dataset_id = _load_simulator_dataset(server)
+    no_path = _investigation_report(
+        server.session_registry.get_dataset(dataset_id),
+        start_row=0,
+        end_row=120,
+        edges=(
+            DiscoveredEdge(
+                "machine_load_setpoint",
+                "machine_load",
+                "TAIL",
+                "TAIL",
+                "machine_load_setpoint --- machine_load",
+            ),
+        ),
+    )
+
+    def return_no_path(source, **kwargs):
+        _ = source, kwargs
+        return no_path
+
+    _patch_investigation_discovery(monkeypatch, return_no_path)
+    monkeypatch.setattr(
+        investigation_module.CausalEffectEstimator,
+        "estimate",
+        _fail_if_investigation_stage_runs(
+            "Estimation must remain gated after identification abstains."
+        ),
+    )
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "target_value": 0.6,
+                "single_regime_confirmed": True,
+                "simulator_interventions": {"coolant_setpoint": 38.0},
+            },
+        )
+    )
+
+    candidates = result["interventions"]["candidates"]
+    assert candidates[0]["identification"]["status"] == "UNSUPPORTED"
+    assert result["stage_status"]["effect_estimation"]["status"] == "SKIPPED"
+    assert result["stage_status"]["intervention_simulation"]["status"] == (
+        "COMPLETED"
+    )
+    experiment = result["intervention_simulation"]["experiments"][0]
+    assert experiment["evidence_classification"] == (
+        "EXPLORATORY_SIMULATOR_EXPERIMENT"
+    )
+    assert experiment["control_variable"] == "coolant_setpoint"
+    assert all(
+        candidate["treatment"] != experiment["control_variable"]
+        for candidate in candidates
+    )

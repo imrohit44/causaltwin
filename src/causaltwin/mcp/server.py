@@ -173,7 +173,8 @@ class CausalTwinServer(FastMCP):
             name="investigate_failure",
             description=(
                 "Run a session-scoped failure investigation through existing "
-                "quality, regime, discovery, identification, and estimation components."
+                "quality, regime, discovery, identification, and estimation components, "
+                "optionally including explicitly requested exploratory simulator experiments."
             ),
             structured_output=True,
         )(self._investigate_failure)
@@ -902,6 +903,17 @@ class CausalTwinServer(FastMCP):
                 )
             ),
         ] = False,
+        simulator_interventions: Annotated[
+            dict[StrictStr, StrictFloat],
+            Field(
+                description=(
+                    "Optional explicit mapping of simulator-actionable control "
+                    "names to proposed values. Omit to skip simulator experiments; "
+                    "no values are selected automatically."
+                )
+            ),
+        ]
+        | None = None,
     ) -> dict[str, Any]:
         from causaltwin.mcp.investigation import investigate_failure
 
@@ -934,6 +946,7 @@ class CausalTwinServer(FastMCP):
                 baseline_value=baseline_value,
                 single_regime_confirmed=single_regime_confirmed,
                 temporal_continuity_confirmed=temporal_continuity_confirmed,
+                simulator_interventions=simulator_interventions,
             )
 
     def _read_graph_resource(

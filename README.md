@@ -25,7 +25,7 @@ Correlation can help identify patterns, but correlated sensor readings alone do 
 4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
 5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
 6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
-7. **Integrated investigation:** `investigate_failure` orchestrates the existing quality, optional regime comparison, windowed discovery, SCM, identification, and eligible estimation stages. It returns a structured report and skips downstream work when prerequisites fail. It does not choose treatment/outcome variables or infer missing regime windows; omitted regime windows are reported as unavailable. Estimation requires a supplied target and explicit single-regime confirmation.
+7. **Integrated investigation:** `investigate_failure` orchestrates the existing quality, optional regime comparison, windowed discovery, SCM, identification, and eligible estimation stages. It returns a structured report and skips downstream work when prerequisites fail. It does not choose treatment/outcome variables or infer missing regime windows; omitted regime windows are reported as unavailable. Estimation requires a supplied target and explicit single-regime confirmation. An optional `simulator_interventions` mapping runs only explicitly requested simulator experiments; those results remain separate from identified candidates and estimated causal effects, and do not depend on identification succeeding.
 8. **Simulator intervention comparison:** `simulate_intervention` compares baseline and one-control-at-a-time simulated outcomes using the registered simulator scenario, matched seed, and common random numbers by simulator stage. It reports measured synthetic outcomes only; these results are not observational causal estimates, real-world predictions, or equipment commands.
 
 The registry is process-local and in-memory. Restarting the server clears registered datasets and artifacts, so IDs from an earlier process cannot be reused.
@@ -44,7 +44,7 @@ The server registers these nine tools:
 | `build_partial_scm` | Build a conservative PartialSCM linked to a dataset and report. |
 | `identify_intervention` | Evaluate identification for a treatment/outcome pair. |
 | `estimate_causal_effect` | Estimate a supported total-effect contrast from a registered identification result. |
-| `investigate_failure` | Orchestrate an evidence-led investigation and return one structured report. |
+| `investigate_failure` | Orchestrate an evidence-led investigation, optionally including explicitly requested simulator comparisons. |
 
 Read-only graph resource template:
 
@@ -194,6 +194,8 @@ The causal trap is that temperature and failure can be associated without temper
 The simulator's `do()` API can replace the equations for `machine_load_setpoint` and `coolant_setpoint` in synthetic runs. Those interventions are simulator-only. The MCP server does not operate equipment or execute real-world interventions; its effect estimator analyzes registered observational data.
 
 `simulate_intervention` requires a simulator-backed dataset registered in the current MCP session. The optional `dataset_id` selects a specific scenario; otherwise the current dataset must have simulator context. The returned `scenario_id` identifies that simulator-backed dataset. It accepts only the simulator's actionable controls, `machine_load_setpoint` and `coolant_setpoint`, and rejects values outside configured operating limits. Baseline and intervention runs use the same simulator configuration, observation count, seed, and stage-specific random streams. The response's `baseline_control_value` is the mean setpoint observed in the unmodified baseline run. All reported metrics are simulator-measured synthetic outcomes, kept separate from observational causal estimates and simulator ground-truth structures.
+
+`investigate_failure` can opt in by supplying `simulator_interventions` as an explicit mapping, for example `{"coolant_setpoint": 38.0, "machine_load_setpoint": 0.25}`. Omission leaves the simulation stage `NOT_REQUESTED`; values are never selected automatically. Experiments use the selected dataset's simulator scenario and remain labelled exploratory even if identification abstains. Missing simulator context and per-control validation or execution failures are reported in the simulation stage without discarding completed causal results.
 
 ## 11. Testing
 

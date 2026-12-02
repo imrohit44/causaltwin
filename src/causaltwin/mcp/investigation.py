@@ -59,6 +59,16 @@ def _json_safe_index_label(value: Any) -> Any:
     return str(value)
 
 
+def _json_safe_intervention_value(value: Any) -> Any:
+    """Keep requested simulator values serializable, including invalid non-finite inputs."""
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        numeric_value = float(value)
+        return numeric_value if math.isfinite(numeric_value) else repr(numeric_value)
+    return str(value)
+
+
 def investigate_failure(
     registry: SessionRegistry,
     *,
@@ -81,6 +91,7 @@ def investigate_failure(
     baseline_value: float | None = None,
     single_regime_confirmed: bool = False,
     temporal_continuity_confirmed: bool = False,
+    simulator_interventions: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Run existing CausalTwin stages and return their evidence without inference."""
     investigation_id = uuid.uuid4().hex
@@ -107,10 +118,28 @@ def investigate_failure(
         },
         "interventions": {"candidates": []},
         "effect_estimates": [],
+        "intervention_simulation": {
+            "status": "NOT_REQUESTED",
+            "requested_interventions": [],
+            "experiments": [],
+            "seed": None,
+            "n_observations": None,
+            "simulation_only": True,
+            "disclaimer": (
+                "Simulator-measured outcomes are exploratory only; they are not "
+                "causal estimates, real-world predictions, or equipment commands."
+            ),
+            "limitations": [],
+            "skipped_reason": "No simulator interventions were requested.",
+        },
         "limitations": [],
     }
     stage_status: dict[str, dict[str, str]] = {}
     limitations: list[str] = []
+    selected_dataset_id = (
+        registry.current_dataset_id if dataset_id is None else dataset_id
+    )
+    simulation_stage_processed = False
 
     def mark(name: str, status: str, reason: str | None = None) -> None:
         stage_status[name] = _stage(status, reason)
@@ -121,7 +150,189 @@ def investigate_failure(
             if stage_name not in stage_status:
                 mark(stage_name, "SKIPPED", reason)
 
+    def run_intervention_simulation() -> None:
+        nonlocal simulation_stage_processed
+        if simulation_stage_processed:
+            return
+        simulation_stage_processed = True
+
+        section = result["intervention_simulation"]
+        if simulator_interventions is None:
+            mark(
+                "intervention_simulation",
+                "NOT_REQUESTED",
+                "No simulator interventions were requested.",
+            )
+            return
+        if not isinstance(simulator_interventions, dict):
+            reason = "simulator_interventions must be a mapping of control names to numeric values."
+            section.update(
+                {
+                    "status": "FAILED",
+                    "skipped_reason": reason,
+                    "limitations": [reason],
+                }
+            )
+            limitations.append(reason)
+            mark("intervention_simulation", "FAILED", reason)
+            return
+
+        requested = [
+            {
+                "control_variable": (
+                    control_variable
+                    if isinstance(control_variable, str)
+                    else str(control_variable)
+                ),
+                "intervention_value": _json_safe_intervention_value(value),
+            }
+            for control_variable, value in simulator_interventions.items()
+        ]
+        section["requested_interventions"] = requested
+        if not requested:
+            reason = "At least one explicit simulator intervention is required."
+            section.update(
+                {
+                    "status": "FAILED",
+                    "skipped_reason": reason,
+                    "limitations": [reason],
+                }
+            )
+            limitations.append(reason)
+            mark("intervention_simulation", "FAILED", reason)
+            return
+
+        section["skipped_reason"] = None
+        section["limitations"] = [
+            "Simulator comparisons are exploratory and do not establish identification or causal effects."
+        ]
+        limitations.extend(section["limitations"])
+        try:
+            scenario = registry.get_simulator_scenario(selected_dataset_id)
+        except (KeyError, ValueError) as exc:
+            reason = f"Simulator scenario is unavailable: {exc}"
+            section["status"] = "UNAVAILABLE"
+            section["skipped_reason"] = reason
+            section["limitations"].append(reason)
+            section["experiments"] = [
+                {
+                    **request,
+                    "status": "UNAVAILABLE",
+                    "evidence_classification": "EXPLORATORY_SIMULATOR_EXPERIMENT",
+                    "reason": reason,
+                }
+                for request in requested
+            ]
+            limitations.append(reason)
+            mark("intervention_simulation", "UNAVAILABLE", reason)
+            return
+
+        from causaltwin.engine.intervention_simulation import (
+            simulate_intervention_comparison,
+        )
+        from causaltwin.engine.simulator import SimulatorConfig
+
+        try:
+            configuration = scenario["configuration"]
+            scenario_seed = scenario["seed"]
+            scenario_n_observations = scenario["n_observations"]
+            if (
+                not isinstance(configuration, dict)
+                or isinstance(scenario_seed, bool)
+                or not isinstance(scenario_seed, int)
+                or isinstance(scenario_n_observations, bool)
+                or not isinstance(scenario_n_observations, int)
+            ):
+                raise ValueError("Registered simulator scenario metadata is invalid.")
+            config = SimulatorConfig.from_dict(configuration)
+        except (KeyError, TypeError, ValueError) as exc:
+            reason = f"Simulator scenario could not be used: {exc}"
+            section["status"] = "FAILED"
+            section["skipped_reason"] = reason
+            section["limitations"].append(reason)
+            section["experiments"] = [
+                {
+                    **request,
+                    "status": "FAILED",
+                    "evidence_classification": "EXPLORATORY_SIMULATOR_EXPERIMENT",
+                    "reason": reason,
+                }
+                for request in requested
+            ]
+            limitations.append(reason)
+            mark("intervention_simulation", "FAILED", reason)
+            return
+
+        section["seed"] = scenario_seed
+        section["n_observations"] = scenario_n_observations
+        experiments: list[dict[str, Any]] = []
+        failed_count = 0
+        for control_variable, intervention_value in simulator_interventions.items():
+            request = {
+                "control_variable": (
+                    control_variable
+                    if isinstance(control_variable, str)
+                    else str(control_variable)
+                ),
+                "intervention_value": _json_safe_intervention_value(
+                    intervention_value
+                ),
+            }
+            try:
+                simulation = simulate_intervention_comparison(
+                    config,
+                    scenario_id=str(scenario["scenario_id"]),
+                    control_variable=control_variable,
+                    intervention_value=intervention_value,
+                    seed=scenario_seed,
+                    n_observations=scenario_n_observations,
+                )
+            except (KeyError, RuntimeError, TypeError, ValueError) as exc:
+                failed_count += 1
+                reason = f"Simulator experiment failed validation or execution: {exc}"
+                experiments.append(
+                    {
+                        **request,
+                        "status": "FAILED",
+                        "evidence_classification": "EXPLORATORY_SIMULATOR_EXPERIMENT",
+                        "reason": reason,
+                    }
+                )
+                section["limitations"].append(reason)
+                limitations.append(reason)
+                continue
+
+            experiment = simulation.to_dict()
+            experiment.update(
+                {
+                    "status": "COMPLETED",
+                    "evidence_classification": "EXPLORATORY_SIMULATOR_EXPERIMENT",
+                }
+            )
+            experiments.append(experiment)
+
+        section["experiments"] = experiments
+        if failed_count == 0:
+            section["status"] = "COMPLETED"
+            mark("intervention_simulation", "COMPLETED")
+        elif failed_count == len(experiments):
+            reason = "All requested simulator experiments failed validation or execution."
+            section["status"] = "FAILED"
+            section["skipped_reason"] = reason
+            mark("intervention_simulation", "FAILED", reason)
+        else:
+            reason = (
+                f"{failed_count} of {len(experiments)} requested simulator experiments "
+                "failed validation or execution."
+            )
+            section["status"] = "PARTIAL"
+            section["skipped_reason"] = reason
+            section["limitations"].append(reason)
+            limitations.append(reason)
+            mark("intervention_simulation", "PARTIAL", reason)
+
     def finish() -> dict[str, Any]:
+        run_intervention_simulation()
         for stage_name in _STAGES:
             if stage_name not in stage_status:
                 mark(stage_name, "SKIPPED", "The preceding stage did not complete.")
@@ -130,9 +341,6 @@ def investigate_failure(
         json.dumps(result, allow_nan=False)
         return result
 
-    selected_dataset_id = (
-        registry.current_dataset_id if dataset_id is None else dataset_id
-    )
     if selected_dataset_id is None:
         reason = "No telemetry dataset is registered in the current MCP session."
         mark("telemetry", "FAILED", reason)
