@@ -10,6 +10,8 @@ from typing import Any, Literal
 
 import numpy as np
 
+from causaltwin._windows import normalize_row_window
+
 MechanismStatus = Literal[
     "ANCESTRAL_ONLY",
     "AMBIGUOUS",
@@ -103,6 +105,58 @@ class DataProvenance:
         }
 
 
+def _resolve_discovery_window(
+    *,
+    row_count: int,
+    n_rows_input: int,
+    n_rows_used: int,
+    n_rows_window: int | None,
+    window_start_row: int | None,
+    window_end_row: int | None,
+) -> tuple[int, int]:
+    """Validate window metadata, allowing all-missing fields only as a full legacy window."""
+    if (
+        isinstance(n_rows_input, bool)
+        or not isinstance(n_rows_input, int)
+        or n_rows_input != row_count
+    ):
+        raise ValueError(
+            "DiscoveryReport.n_rows_input must match the full source dataset row count."
+        )
+
+    metadata = (n_rows_window, window_start_row, window_end_row)
+    if all(value is None for value in metadata):
+        start, end = normalize_row_window(row_count)
+    elif any(value is None for value in metadata):
+        raise ValueError(
+            "Discovery window metadata must include the selected row count and both row bounds."
+        )
+    else:
+        start, end = normalize_row_window(
+            row_count,
+            start_row=window_start_row,
+            end_row=window_end_row,
+        )
+        if (
+            isinstance(n_rows_window, bool)
+            or not isinstance(n_rows_window, int)
+            or n_rows_window != end - start
+        ):
+            raise ValueError(
+                "DiscoveryReport.n_rows_window must equal window_end_row - window_start_row."
+            )
+
+    if (
+        isinstance(n_rows_used, bool)
+        or not isinstance(n_rows_used, int)
+        or not 0 <= n_rows_used <= end - start
+    ):
+        raise ValueError(
+            "Discovery n_rows_used must be between zero and the selected window row count."
+        )
+    return start, end
+
+
 @dataclass(frozen=True)
 class DiscoveryMetadata:
     """Metadata copied from DiscoveryReport without internal library objects."""
@@ -115,6 +169,9 @@ class DiscoveryMetadata:
     n_rows_used: int
     enforce_setpoint_tiers: bool
     regime_label: str | None = None
+    n_rows_window: int | None = None
+    window_start_row: int | None = None
+    window_end_row: int | None = None
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.alpha):
@@ -131,6 +188,9 @@ class DiscoveryMetadata:
             "n_rows_used": self.n_rows_used,
             "enforce_setpoint_tiers": self.enforce_setpoint_tiers,
             "regime_label": self.regime_label,
+            "n_rows_window": self.n_rows_window,
+            "window_start_row": self.window_start_row,
+            "window_end_row": self.window_end_row,
         }
 
 

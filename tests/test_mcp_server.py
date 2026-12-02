@@ -867,6 +867,10 @@ def test_build_partial_scm_registers_lineage_and_serializes_model() -> None:
         result["model_id"], dataset_id=dataset_id, report_id=report_id
     )
 
+    assert scm.data_provenance.n_rows == len(data)
+    assert scm.discovery_metadata.n_rows_window == len(data)
+    assert scm.discovery_metadata.window_start_row == 0
+    assert scm.discovery_metadata.window_end_row == len(data)
     assert result == {
         "dataset_id": dataset_id,
         "report_id": report_id,
@@ -910,6 +914,113 @@ def test_build_partial_scm_registers_lineage_and_serializes_model() -> None:
         "assumed_exogenous_roots",
     }
     assert set(scm_tool.inputSchema["required"]) == {"dataset_id", "report_id"}
+
+
+def test_mcp_build_and_estimate_use_the_discovery_report_window() -> None:
+    from dataclasses import replace
+
+    import pandas as pd
+
+    from causaltwin.discovery.models import DiscoveredEdge
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+
+    server = server_module.create_server()
+    data = _estimation_dataframe(150)
+    original = data.copy(deep=True)
+    window_start, window_end = 20, 130
+    selected = data.iloc[window_start:window_end]
+    report = replace(
+        _make_discovery_report(
+            data,
+            edges=(
+                DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+                DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+            ),
+        ),
+        n_rows_used=len(selected),
+        n_rows_window=len(selected),
+        window_start_row=window_start,
+        window_end_row=window_end,
+    )
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        report, dataset_id=dataset_id
+    )
+
+    build_result = _structured_result(
+        _call_scm_tool(
+            server, {"dataset_id": dataset_id, "report_id": report_id}
+        )
+    )
+    model_id = build_result["model_id"]
+    scm = server.session_registry.get_scm(
+        model_id, dataset_id=dataset_id, report_id=report_id
+    )
+    summary = scm.variable_models["Y"].observational_summary
+    assert summary is not None
+    assert scm.data_provenance.n_rows == len(data)
+    assert (
+        scm.data_provenance.dataset_fingerprint
+        == compute_dataset_fingerprint(data)
+    )
+    assert scm.discovery_metadata.window_start_row == window_start
+    assert scm.discovery_metadata.window_end_row == window_end
+    assert scm.discovery_metadata.n_rows_window == len(selected)
+    assert summary.n_total == len(selected)
+    assert summary.mean == pytest.approx(float(selected["Y"].mean()))
+
+    identification_result = _structured_result(
+        _call_identification_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "report_id": report_id,
+                "model_id": model_id,
+                "treatment": "X",
+                "outcome": "Y",
+            },
+        )
+    )
+    estimate_result = _structured_result(
+        _call_estimate_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "report_id": report_id,
+                "model_id": model_id,
+                "identification_id": identification_result["identification_id"],
+                "target_value": float(selected["X"].mean()),
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert estimate_result["estimate"]["status"] == "ESTIMATED"
+    assert estimate_result["estimate"]["n_rows_used"] == len(selected)
+    assert estimate_result["estimate"]["baseline_value"] == pytest.approx(
+        float(selected["X"].mean())
+    )
+    pd.testing.assert_frame_equal(
+        server.session_registry.get_dataset(dataset_id), original
+    )
+
+
+def test_build_partial_scm_rejects_incomplete_window_metadata() -> None:
+    from dataclasses import replace
+
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    data = _quality_dataframe(40)
+    report = replace(_make_discovery_report(data), n_rows_window=20)
+    dataset_id = server.session_registry.register_dataset(data)
+    report_id = server.session_registry.register_report(
+        report, dataset_id=dataset_id
+    )
+
+    with pytest.raises(ToolError, match="Discovery window metadata must include"):
+        _call_scm_tool(
+            server, {"dataset_id": dataset_id, "report_id": report_id}
+        )
 
 
 def test_build_partial_scm_rejects_unknown_and_mismatched_lineage() -> None:

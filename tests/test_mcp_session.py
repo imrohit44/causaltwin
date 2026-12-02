@@ -120,6 +120,39 @@ def test_registered_report_preserves_window_metadata_and_dataset_fingerprint() -
     assert reg._datasets[dataset_id].fingerprint == dataset_fingerprint
 
 
+def test_register_scm_rejects_report_with_a_different_window() -> None:
+    reg = SessionRegistry()
+    df = _make_sample_df()
+    base_report = _make_report(df)
+    first_report = replace(
+        base_report,
+        n_rows_used=30,
+        n_rows_window=30,
+        window_start_row=0,
+        window_end_row=30,
+    )
+    second_report = replace(
+        base_report,
+        n_rows_used=30,
+        n_rows_window=30,
+        window_start_row=30,
+        window_end_row=60,
+    )
+    scm = SCMBuilder().fit(df, first_report)
+    dataset_id = reg.register_dataset(df)
+    first_report_id = reg.register_report(first_report, dataset_id=dataset_id)
+    second_report_id = reg.register_report(second_report, dataset_id=dataset_id)
+
+    with pytest.raises(ValueError, match="window"):
+        reg.register_scm(
+            scm, dataset_id=dataset_id, report_id=second_report_id
+        )
+
+    assert reg.register_scm(
+        scm, dataset_id=dataset_id, report_id=first_report_id
+    ) == scm.model_id
+
+
 def test_dataset_snapshot_isolated_from_original_and_retrieved_copies() -> None:
     """External DataFrame mutation cannot alter stored contents or lineage."""
     reg = SessionRegistry()

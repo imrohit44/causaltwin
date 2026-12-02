@@ -30,14 +30,16 @@ def _make_report(
     edges: tuple[DiscoveredEdge, ...],
     algorithm: str = "fci",
     ci_test: str = "kci",
+    n_rows_input: int = 400,
+    n_rows_used: int | None = None,
 ) -> DiscoveryReport:
     return DiscoveryReport(
         status="SUCCESS",
         algorithm=algorithm,
         ci_test=ci_test,
         alpha=0.05,
-        n_rows_input=400,
-        n_rows_used=400,
+        n_rows_input=n_rows_input,
+        n_rows_used=n_rows_input if n_rows_used is None else n_rows_used,
         variables=variables,
         edges=edges,
         sampling_strategy="uniform_random",
@@ -131,7 +133,7 @@ def test_scm_ambiguity_preservation_and_unexercised_categories() -> None:
         DiscoveredEdge("machine_load", "temperature", "CIRCLE", "CIRCLE", "machine_load o-o temperature"),
         DiscoveredEdge("coolant_setpoint", "coolant_flow", "CIRCLE", "ARROW", "coolant_setpoint o-> coolant_flow"),
     )
-    report = _make_report(DISCOVERY_COLUMNS, edges)
+    report = _make_report(DISCOVERY_COLUMNS, edges, n_rows_input=len(df))
     scm = SCMBuilder().fit(df, report)
     res = verify_scm_ambiguity_preservation(report, scm)
 
@@ -195,7 +197,7 @@ def test_scm_preservation_exercises_bidirected_and_undirected() -> None:
         DiscoveredEdge("machine_load", "temperature", "ARROW", "ARROW", "machine_load <-> temperature"),
         DiscoveredEdge("coolant_setpoint", "coolant_flow", "TAIL", "TAIL", "coolant_setpoint --- coolant_flow"),
     )
-    report = _make_report(DISCOVERY_COLUMNS, edges)
+    report = _make_report(DISCOVERY_COLUMNS, edges, n_rows_input=len(df))
     scm = SCMBuilder().fit(df, report)
     res = verify_scm_ambiguity_preservation(report, scm)
 

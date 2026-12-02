@@ -12,7 +12,7 @@ from causaltwin.discovery.models import DiscoveryReport
 from causaltwin.scm.builder import compute_dataset_fingerprint
 from causaltwin.scm.estimator import FORBIDDEN_HIDDEN_COLUMNS
 from causaltwin.scm.identifier import InterventionIdentificationResult
-from causaltwin.scm.models import PartialSCM
+from causaltwin.scm.models import PartialSCM, _resolve_discovery_window
 
 
 def _validate_handle_id(handle_id: object, label: str) -> str:
@@ -194,6 +194,22 @@ class SessionRegistry:
             )
         rep = rep_entry.report
         meta = scm.discovery_metadata
+        report_window = _resolve_discovery_window(
+            row_count=len(ds_entry.data),
+            n_rows_input=rep.n_rows_input,
+            n_rows_used=rep.n_rows_used,
+            n_rows_window=rep.n_rows_window,
+            window_start_row=rep.window_start_row,
+            window_end_row=rep.window_end_row,
+        )
+        scm_window = _resolve_discovery_window(
+            row_count=len(ds_entry.data),
+            n_rows_input=meta.n_rows_input,
+            n_rows_used=meta.n_rows_used,
+            n_rows_window=meta.n_rows_window,
+            window_start_row=meta.window_start_row,
+            window_end_row=meta.window_end_row,
+        )
         if (
             scm.variables != rep.variables
             or meta.status != rep.status
@@ -204,9 +220,10 @@ class SessionRegistry:
             or meta.n_rows_used != rep.n_rows_used
             or meta.enforce_setpoint_tiers != rep.enforce_setpoint_tiers
             or meta.regime_label != rep.regime_label
+            or scm_window != report_window
         ):
             raise ValueError(
-                f"PartialSCM discovery metadata/variables do not match report_id {rep_handle!r}."
+                f"PartialSCM discovery metadata/variables/window do not match report_id {rep_handle!r}."
             )
 
         intrinsic_model_id = _validate_handle_id(scm.model_id, "model_id")

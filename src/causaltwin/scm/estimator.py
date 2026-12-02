@@ -13,7 +13,12 @@ import pandas as pd
 
 from causaltwin.scm.builder import compute_dataset_fingerprint
 from causaltwin.scm.identifier import InterventionIdentificationResult
-from causaltwin.scm.models import PartialSCM, _freeze_value, _unfreeze_to_json
+from causaltwin.scm.models import (
+    PartialSCM,
+    _freeze_value,
+    _resolve_discovery_window,
+    _unfreeze_to_json,
+)
 
 EstimationStatus = Literal["ESTIMATED", "INSUFFICIENT_DATA", "UNSUPPORTED"]
 OutcomeType = Literal["continuous", "binary", "unknown"]
@@ -364,6 +369,20 @@ class CausalEffectEstimator:
             raise ValueError(
                 "Input data fingerprint does not match PartialSCM.data_provenance.dataset_fingerprint."
             )
+        if scm.data_provenance.n_rows != len(data):
+            raise ValueError(
+                "Input data row count does not match PartialSCM.data_provenance.n_rows."
+            )
+
+        window_start, window_end = _resolve_discovery_window(
+            row_count=len(data),
+            n_rows_input=scm.discovery_metadata.n_rows_input,
+            n_rows_used=scm.discovery_metadata.n_rows_used,
+            n_rows_window=scm.discovery_metadata.n_rows_window,
+            window_start_row=scm.discovery_metadata.window_start_row,
+            window_end_row=scm.discovery_metadata.window_end_row,
+        )
+        data = data.iloc[window_start:window_end]
 
         treatment = identification.treatment
         outcome = identification.outcome

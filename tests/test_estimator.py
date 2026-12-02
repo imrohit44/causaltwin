@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -18,6 +19,7 @@ from causaltwin.scm import (
     InterventionIdentifier,
     PartialSCM,
     SCMBuilder,
+    compute_dataset_fingerprint,
 )
 
 
@@ -26,6 +28,7 @@ def _build_pipeline_inputs(
     edges: tuple[DiscoveredEdge, ...],
     *,
     status: str = "SUCCESS",
+    window: tuple[int, int] | None = None,
 ) -> tuple[DiscoveryReport, PartialSCM]:
     report = DiscoveryReport(
         status=status,  # type: ignore[arg-type]
@@ -43,6 +46,15 @@ def _build_pipeline_inputs(
         assumptions=("test",),
         limitations=("test",),
     )
+    if window is not None:
+        start, end = window
+        report = replace(
+            report,
+            n_rows_used=end - start,
+            n_rows_window=end - start,
+            window_start_row=start,
+            window_end_row=end,
+        )
     scm = SCMBuilder().fit(df, report)
     return report, scm
 
@@ -214,6 +226,48 @@ def test_identity_fingerprint_hidden_columns_and_invalid_data() -> None:
         estimator.estimate(df_bin, id_b, scm_b, target_value=0.5, single_regime_confirmed=True)
 
 
+def test_estimator_uses_the_scm_selected_window_and_rejects_invalid_metadata() -> None:
+    df, edges = _make_confounded_continuous_df(n_rows=300, seed=111)
+    window_start, window_end = 50, 250
+    selected = df.iloc[window_start:window_end]
+    report, scm = _build_pipeline_inputs(
+        df, edges, window=(window_start, window_end)
+    )
+    identification = InterventionIdentifier().identify(scm, report, "X", "Y")
+    estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0))
+
+    estimate = estimator.estimate(
+        df,
+        identification,
+        scm,
+        target_value=float(selected["X"].mean()),
+        single_regime_confirmed=True,
+    )
+
+    assert estimate.status == "ESTIMATED"
+    assert estimate.n_rows_used == len(selected)
+    assert estimate.baseline_value == pytest.approx(float(selected["X"].mean()))
+    assert estimate.baseline_value != pytest.approx(float(df["X"].mean()))
+    assert scm.data_provenance.n_rows == len(df)
+    assert scm.data_provenance.dataset_fingerprint == compute_dataset_fingerprint(df)
+
+    inconsistent_metadata = replace(
+        scm.discovery_metadata,
+        n_rows_window=len(selected) - 1,
+    )
+    inconsistent_scm = replace(
+        scm, discovery_metadata=inconsistent_metadata
+    )
+    with pytest.raises(ValueError, match="n_rows_window"):
+        estimator.estimate(
+            df,
+            identification,
+            inconsistent_scm,
+            target_value=float(selected["X"].mean()),
+            single_regime_confirmed=True,
+        )
+
+
 def test_continuous_ols_and_binary_logistic_g_computation_recovery() -> None:
     """Recover true causal contrasts for both continuous OLS and binary logistic outcomes."""
     df, edges = _make_confounded_continuous_df(n_rows=400, seed=7)
@@ -232,6 +286,7 @@ def test_continuous_ols_and_binary_logistic_g_computation_recovery() -> None:
         temporal_continuity_confirmed=True,
     )
     assert res.status == "ESTIMATED"
+    assert res.n_rows_used == len(df)
     assert res.estimator_name == "ols_g_computation"
     assert res.outcome_type == "continuous"
     assert res.bootstrap_method == "moving_block_bootstrap"

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -42,14 +43,15 @@ def _make_discovery_report(
     edges: tuple[DiscoveredEdge, ...],
     status: str = "SUCCESS",
     reason: str | None = None,
+    n_rows: int = 50,
 ) -> DiscoveryReport:
     return DiscoveryReport(
         status=status,  # type: ignore[arg-type]
         algorithm="fci",
         ci_test="kci",
         alpha=0.05,
-        n_rows_input=50,
-        n_rows_used=50,
+        n_rows_input=n_rows,
+        n_rows_used=n_rows,
         variables=variables,
         edges=edges,
         sampling_strategy="uniform_random",
@@ -141,7 +143,7 @@ def test_missing_and_non_finite_observational_values() -> None:
     df.loc[1, "x_root"] = np.inf
     df["x_mid"] = np.nan  # all missing
 
-    report = _make_discovery_report(tuple(df.columns), ())
+    report = _make_discovery_report(tuple(df.columns), (), n_rows=len(df))
     scm = SCMBuilder().fit(df, report)
 
     s_root = scm.variable_models["x_root"].observational_summary
@@ -203,7 +205,7 @@ def test_deterministic_fingerprints_and_model_ids() -> None:
     assert fp_a1 == fp_a2
     assert fp_a1 != fp_b
 
-    report = _make_discovery_report(tuple(df_a.columns), ())
+    report = _make_discovery_report(tuple(df_a.columns), (), n_rows=len(df_a))
     scm_a1 = SCMBuilder().fit(df_a, report, dataset_version="v1")
     scm_a2 = SCMBuilder().fit(df_a, report, dataset_version="v1")
     scm_a_v2 = SCMBuilder().fit(df_a, report, dataset_version="v2")
@@ -212,6 +214,110 @@ def test_deterministic_fingerprints_and_model_ids() -> None:
     assert scm_a1.model_id == scm_a2.model_id
     assert scm_a1.model_id != scm_a_v2.model_id
     assert scm_a1.model_id != scm_b.model_id
+
+
+def test_scm_uses_selected_window_but_preserves_full_source_provenance() -> None:
+    df = _make_telemetry(n_rows=50, seed=22)
+    original = df.copy(deep=True)
+    window_start, window_end = 10, 30
+    selected = df.iloc[window_start:window_end]
+    report = replace(
+        _make_discovery_report(tuple(df.columns), (), n_rows=len(df)),
+        n_rows_used=len(selected),
+        n_rows_window=len(selected),
+        window_start_row=window_start,
+        window_end_row=window_end,
+    )
+
+    scm = SCMBuilder().fit(df, report)
+
+    assert scm.data_provenance.n_rows == len(df)
+    assert scm.data_provenance.dataset_fingerprint == compute_dataset_fingerprint(df)
+    assert scm.discovery_metadata.n_rows_input == len(df)
+    assert scm.discovery_metadata.n_rows_window == len(selected)
+    assert scm.discovery_metadata.window_start_row == window_start
+    assert scm.discovery_metadata.window_end_row == window_end
+    summary = scm.variable_models["x_root"].observational_summary
+    assert summary is not None
+    assert summary.n_total == len(selected)
+    assert summary.mean == pytest.approx(float(selected["x_root"].mean()))
+    pd.testing.assert_frame_equal(df, original)
+
+
+def test_scm_model_ids_distinguish_windows_of_the_same_source() -> None:
+    df = _make_telemetry(n_rows=50, seed=23)
+    base_report = _make_discovery_report(tuple(df.columns), (), n_rows=len(df))
+    first_report = replace(
+        base_report,
+        n_rows_used=20,
+        n_rows_window=20,
+        window_start_row=0,
+        window_end_row=20,
+    )
+    second_report = replace(
+        base_report,
+        n_rows_used=20,
+        n_rows_window=20,
+        window_start_row=20,
+        window_end_row=40,
+    )
+
+    first_scm = SCMBuilder().fit(df, first_report)
+    second_scm = SCMBuilder().fit(df, second_report)
+
+    assert (
+        first_scm.data_provenance.dataset_fingerprint
+        == second_scm.data_provenance.dataset_fingerprint
+        == compute_dataset_fingerprint(df)
+    )
+    assert first_scm.model_id != second_scm.model_id
+
+
+def test_scm_builder_accepts_only_unambiguous_legacy_full_reports() -> None:
+    df = _make_telemetry(n_rows=50, seed=24)
+    legacy_report = _make_discovery_report(tuple(df.columns), (), n_rows=len(df))
+
+    legacy_scm = SCMBuilder().fit(df, legacy_report)
+    assert legacy_scm.discovery_metadata.n_rows_window == len(df)
+    assert legacy_scm.discovery_metadata.window_start_row == 0
+    assert legacy_scm.discovery_metadata.window_end_row == len(df)
+
+    with pytest.raises(ValueError, match="n_rows_input"):
+        SCMBuilder().fit(
+            df,
+            replace(legacy_report, n_rows_input=len(df) - 1),
+        )
+    with pytest.raises(ValueError, match="n_rows_input"):
+        SCMBuilder().fit(df.iloc[10:30], legacy_report)
+    with pytest.raises(ValueError, match="metadata must include"):
+        SCMBuilder().fit(
+            df,
+            replace(legacy_report, n_rows_window=20),
+        )
+    with pytest.raises(ValueError, match="n_rows_window"):
+        SCMBuilder().fit(
+            df,
+            replace(
+                legacy_report,
+                n_rows_used=20,
+                n_rows_window=19,
+                window_start_row=10,
+                window_end_row=30,
+            ),
+        )
+    timestamp_df = df.copy(deep=True)
+    timestamp_df.index = pd.date_range("2026-01-01", periods=len(df), freq="min")
+    timestamp_report = replace(
+        legacy_report,
+        n_rows_used=20,
+        n_rows_window=20,
+        window_start_row=10,
+        window_end_row=30,
+        window_timestamp_start="2026-01-01T00:00:00",
+        window_timestamp_end="2026-01-01T00:19:00",
+    )
+    with pytest.raises(ValueError, match="timestamp metadata"):
+        SCMBuilder().fit(timestamp_df, timestamp_report)
 
 
 def test_scm_module_has_no_engine_mcp_or_llm_imports() -> None:
@@ -286,7 +392,10 @@ def test_observational_summary_small_constant_and_low_overlap_edge_cases() -> No
     """1-row data, constant columns, and <3 overlapping finite pairs remain JSON-safe."""
     # 1-row DataFrame
     df_one = _make_telemetry(n_rows=1, seed=42)
-    scm_one = SCMBuilder().fit(df_one, _make_discovery_report(tuple(df_one.columns), ()))
+    scm_one = SCMBuilder().fit(
+        df_one,
+        _make_discovery_report(tuple(df_one.columns), (), n_rows=len(df_one)),
+    )
     s_one = scm_one.variable_models["x_root"].observational_summary
     assert s_one is not None
     assert s_one.n_finite == 1
@@ -298,7 +407,10 @@ def test_observational_summary_small_constant_and_low_overlap_edge_cases() -> No
     df_low = _make_telemetry(n_rows=10, seed=43)
     df_low["x_root"] = 7.0  # constant
     df_low.loc[2:, "x_conf_a"] = np.nan  # only rows 0, 1 finite -> <3 overlap with x_conf_b
-    scm_low = SCMBuilder().fit(df_low, _make_discovery_report(tuple(df_low.columns), ()))
+    scm_low = SCMBuilder().fit(
+        df_low,
+        _make_discovery_report(tuple(df_low.columns), (), n_rows=len(df_low)),
+    )
     assert scm_low.variable_models["x_root"].observational_summary.std == 0.0  # type: ignore[union-attr]
     assert dict(scm_low.variable_models["x_root"].observational_summary.top_correlations) == {}  # type: ignore[union-attr]
     assert dict(scm_low.variable_models["x_conf_a"].observational_summary.top_correlations) == {}  # type: ignore[union-attr]

@@ -18,6 +18,7 @@ from causaltwin.scm.models import (
     PartialSCM,
     SCMStatus,
     VariableModel,
+    _resolve_discovery_window,
 )
 
 SCHEMA_VERSION = "1.0.0"
@@ -168,6 +169,45 @@ class SCMBuilder:
         if not isinstance(discovery_report, DiscoveryReport):
             raise TypeError("discovery_report must be a DiscoveryReport.")
 
+        window_start, window_end = _resolve_discovery_window(
+            row_count=len(data),
+            n_rows_input=discovery_report.n_rows_input,
+            n_rows_used=discovery_report.n_rows_used,
+            n_rows_window=discovery_report.n_rows_window,
+            window_start_row=discovery_report.window_start_row,
+            window_end_row=discovery_report.window_end_row,
+        )
+        n_rows_window = window_end - window_start
+
+        window_data = data.iloc[window_start:window_end]
+        timestamp_start = discovery_report.window_timestamp_start
+        timestamp_end = discovery_report.window_timestamp_end
+        if (
+            discovery_report.n_rows_window is None
+            and discovery_report.window_start_row is None
+            and discovery_report.window_end_row is None
+            and (timestamp_start is not None or timestamp_end is not None)
+        ):
+            raise ValueError(
+                "Discovery timestamp metadata requires explicit row-window metadata."
+            )
+        if (timestamp_start is None) != (timestamp_end is None):
+            raise ValueError(
+                "Discovery timestamp metadata must include both selected-window bounds."
+            )
+        if timestamp_start is not None:
+            window_index = window_data.index
+            if (
+                not isinstance(window_index, pd.DatetimeIndex)
+                or not window_index.is_monotonic_increasing
+                or window_index.hasnans
+                or timestamp_start != window_index[0].isoformat()
+                or timestamp_end != window_index[-1].isoformat()
+            ):
+                raise ValueError(
+                    "Discovery timestamp metadata does not match the selected source-data window."
+                )
+
         roots = tuple(dict.fromkeys(str(r) for r in assumed_exogenous_roots))
         unknown_roots = [r for r in roots if r not in discovery_report.variables]
         if unknown_roots:
@@ -193,6 +233,9 @@ class SCMBuilder:
             n_rows_used=discovery_report.n_rows_used,
             enforce_setpoint_tiers=discovery_report.enforce_setpoint_tiers,
             regime_label=discovery_report.regime_label,
+            n_rows_window=n_rows_window,
+            window_start_row=window_start,
+            window_end_row=window_end,
         )
         model_id = _compute_model_id(
             SCHEMA_VERSION, provenance, discovery_meta, roots
@@ -214,7 +257,7 @@ class SCMBuilder:
                     mechanism_parents=(),
                     provenance="insufficient_data",
                     observational_summary=_build_observational_summary(
-                        data, var, variables
+                        window_data, var, variables
                     ),
                 )
                 for var in variables
@@ -315,7 +358,7 @@ class SCMBuilder:
                 mechanism_parents=(),
                 provenance=var_prov,
                 observational_summary=_build_observational_summary(
-                    data, var, variables
+                    window_data, var, variables
                 ),
             )
 
