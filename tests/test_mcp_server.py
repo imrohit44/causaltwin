@@ -639,6 +639,10 @@ def test_discover_causal_graph_registers_default_report_without_mutating_data() 
     assert result["report"]["ci_test"] == "kci"
     assert result["report"]["alpha"] == 0.05
     assert result["report"]["enforce_setpoint_tiers"] is False
+    assert result["report"]["n_rows_input"] == len(data)
+    assert result["report"]["n_rows_window"] == len(data)
+    assert result["report"]["window_start_row"] == 0
+    assert result["report"]["window_end_row"] == len(data)
     assert "54321.987" not in repr(result)
     pd.testing.assert_frame_equal(
         server.session_registry.get_dataset(dataset_id), original
@@ -658,8 +662,136 @@ def test_discover_causal_graph_registers_default_report_without_mutating_data() 
         "enforce_setpoint_tiers",
         "min_failure_events",
         "subsampling_strategy",
+        "start_row",
+        "end_row",
     }
     assert discovery_tool.inputSchema["required"] == ["dataset_id"]
+    start_schema = discovery_tool.inputSchema["properties"]["start_row"]
+    end_schema = discovery_tool.inputSchema["properties"]["end_row"]
+    assert start_schema["anyOf"][0]["minimum"] == 0
+    assert end_schema["anyOf"][0]["minimum"] == 0
+    assert "Inclusive" in start_schema["anyOf"][0]["description"]
+    assert "Exclusive" in end_schema["anyOf"][0]["description"]
+
+
+@pytest.mark.parametrize(
+    ("bounds", "expected_start", "expected_end"),
+    (
+        ({"start_row": 5, "end_row": 30}, 5, 30),
+        ({"start_row": 10}, 10, 40),
+        ({"end_row": 35}, 0, 35),
+    ),
+)
+def test_discover_causal_graph_passes_window_bounds_and_registers_lineage(
+    monkeypatch: pytest.MonkeyPatch,
+    bounds: dict[str, int],
+    expected_start: int,
+    expected_end: int,
+) -> None:
+    import numpy as np
+
+    from causaltwin.discovery import engine as engine_module
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+
+    server = server_module.create_server()
+    data = _quality_dataframe(40)
+    dataset_id = server.session_registry.register_dataset(data)
+    observed_bounds: list[tuple[int | None, int | None]] = []
+    matrices: list[np.ndarray] = []
+    original_discover = engine_module.CausalDiscoveryEngine.discover
+
+    class _Graph:
+        @staticmethod
+        def get_graph_edges() -> list[object]:
+            return []
+
+    class _PCResult:
+        G = _Graph()
+
+    def _fake_pc(matrix: np.ndarray, **kwargs: object) -> _PCResult:
+        matrices.append(matrix.copy())
+        return _PCResult()
+
+    def _recording_discover(
+        engine,
+        frame,
+        regime_label=None,
+        *,
+        start_row=None,
+        end_row=None,
+    ):
+        observed_bounds.append((start_row, end_row))
+        return original_discover(
+            engine,
+            frame,
+            regime_label,
+            start_row=start_row,
+            end_row=end_row,
+        )
+
+    monkeypatch.setattr(engine_module, "pc", _fake_pc)
+    monkeypatch.setattr(
+        engine_module.CausalDiscoveryEngine, "discover", _recording_discover
+    )
+
+    result = _structured_result(
+        _call_discovery_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "algorithm": "pc",
+                "ci_test": "fisherz",
+                "max_samples": 40,
+                **bounds,
+            },
+        )
+    )
+    report = server.session_registry.get_report(
+        result["report_id"], dataset_id=dataset_id
+    )
+
+    assert observed_bounds == [
+        (bounds.get("start_row"), bounds.get("end_row"))
+    ]
+    assert matrices[0].shape[0] == expected_end - expected_start
+    assert result["dataset_id"] == dataset_id
+    assert report.n_rows_input == len(data)
+    assert report.n_rows_window == expected_end - expected_start
+    assert report.window_start_row == expected_start
+    assert report.window_end_row == expected_end
+    assert result["report"] == report.to_dict()
+    assert (
+        server.session_registry._datasets[dataset_id].fingerprint
+        == compute_dataset_fingerprint(data)
+    )
+
+
+@pytest.mark.parametrize(
+    ("bounds", "message"),
+    (
+        ({"start_row": -1}, "greater than or equal to 0"),
+        ({"start_row": 12, "end_row": 12}, "non-empty"),
+        ({"end_row": 41}, "end_row must not exceed row_count"),
+    ),
+)
+def test_discover_causal_graph_returns_structured_errors_for_invalid_windows(
+    bounds: dict[str, int], message: str
+) -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    dataset_id = server.session_registry.register_dataset(_quality_dataframe(40))
+
+    with pytest.raises(ToolError, match=message):
+        _call_discovery_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "algorithm": "pc",
+                "ci_test": "fisherz",
+                **bounds,
+            },
+        )
 
 
 def test_discover_causal_graph_validates_dataset_and_configuration() -> None:
@@ -1604,6 +1736,8 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "enforce_setpoint_tiers",
                             "min_failure_events",
                             "subsampling_strategy",
+                            "start_row",
+                            "end_row",
                         },
                         "build_partial_scm": {
                             "dataset_id",

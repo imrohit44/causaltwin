@@ -94,6 +94,32 @@ def test_register_retrieve_round_trips_and_dataframe_exact_preservation() -> Non
     }
 
 
+def test_registered_report_preserves_window_metadata_and_dataset_fingerprint() -> None:
+    reg = SessionRegistry()
+    df = _make_sample_df()
+    report = replace(
+        _make_report(df),
+        n_rows_used=20,
+        n_rows_window=20,
+        window_start_row=10,
+        window_end_row=30,
+        window_timestamp_start="2026-01-01T00:10:00",
+        window_timestamp_end="2026-01-01T00:29:00",
+    )
+    dataset_fingerprint = compute_dataset_fingerprint(df)
+
+    dataset_id = reg.register_dataset(df)
+    report_id = reg.register_report(report, dataset_id=dataset_id)
+    registered_report = reg.get_report(report_id, dataset_id=dataset_id)
+
+    assert registered_report == report
+    assert registered_report.n_rows_input == len(df)
+    assert registered_report.n_rows_window == 20
+    assert registered_report.window_start_row == 10
+    assert registered_report.window_end_row == 30
+    assert reg._datasets[dataset_id].fingerprint == dataset_fingerprint
+
+
 def test_dataset_snapshot_isolated_from_original_and_retrieved_copies() -> None:
     """External DataFrame mutation cannot alter stored contents or lineage."""
     reg = SessionRegistry()

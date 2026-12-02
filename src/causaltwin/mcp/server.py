@@ -10,11 +10,11 @@ import logging
 from pathlib import Path
 import sys
 import threading
-from typing import TYPE_CHECKING, Any, Generator, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Generator, Literal
 
 from mcp.server.fastmcp import FastMCP
 from mcp.server.fastmcp.exceptions import ResourceError, ToolError
-from pydantic import StrictBool, StrictFloat, StrictInt, StrictStr
+from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 if TYPE_CHECKING:
     import pandas as pd
@@ -428,6 +428,25 @@ class CausalTwinServer(FastMCP):
         enforce_setpoint_tiers: StrictBool | None = None,
         min_failure_events: StrictInt | None = None,
         subsampling_strategy: Literal["uniform_random"] | None = None,
+        start_row: Annotated[
+            StrictInt,
+            Field(
+                ge=0,
+                description="Inclusive non-negative positional row offset; defaults to 0.",
+            ),
+        ]
+        | None = None,
+        end_row: Annotated[
+            StrictInt,
+            Field(
+                ge=0,
+                description=(
+                    "Exclusive non-negative positional row offset; defaults to the "
+                    "dataset row count."
+                ),
+            ),
+        ]
+        | None = None,
     ) -> dict[str, Any]:
         from causaltwin.discovery.config import DiscoveryConfig
 
@@ -459,7 +478,9 @@ class CausalTwinServer(FastMCP):
             from causaltwin.discovery.engine import CausalDiscoveryEngine
 
             try:
-                report = CausalDiscoveryEngine(config).discover(data)
+                report = CausalDiscoveryEngine(config).discover(
+                    data, start_row=start_row, end_row=end_row
+                )
             except ValueError as exc:
                 raise ToolError(f"Discovery validation failed: {exc}") from exc
 
