@@ -21,6 +21,10 @@ def _call_tool(server, arguments: dict[str, object]):
     return asyncio.run(server.call_tool("load_telemetry", arguments))
 
 
+def _call_simulation_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("simulate_intervention", arguments))
+
+
 def _structured_result(result) -> dict[str, object]:
     assert isinstance(result, tuple)
     assert len(result) == 2
@@ -271,6 +275,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
     tools = asyncio.run(server.list_tools())
     assert [tool.name for tool in tools] == [
         "load_telemetry",
+        "simulate_intervention",
         "assess_data_quality",
         "assess_regime_shift",
         "discover_causal_graph",
@@ -376,6 +381,10 @@ def test_load_telemetry_simulator_returns_observables_and_unique_handles() -> No
         "regime",
         "timestep",
     }.intersection(data.columns)
+    scenario = server.session_registry.get_simulator_scenario(first["dataset_id"])
+    assert scenario["scenario_id"] == first["dataset_id"]
+    assert scenario["seed"] == 23
+    assert scenario["n_observations"] == 12
 
 
 def test_simulator_config_is_available_as_package_resource() -> None:
@@ -411,6 +420,124 @@ def test_load_telemetry_rejects_invalid_simulator_parameters() -> None:
         _call_tool(server, {"source": "simulator", "seed": -1})
     with pytest.raises(ToolError):
         _call_tool(server, {"source": "simulator", "sample_count": True})
+
+
+def test_simulate_intervention_uses_registered_session_scenario() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    server = server_module.create_server()
+    with pytest.raises(ToolError, match="No dataset is selected"):
+        _call_simulation_tool(
+            server,
+            {
+                "control_variable": "coolant_setpoint",
+                "intervention_value": 38.0,
+            },
+        )
+
+    metadata = _structured_result(
+        _call_tool(server, {"source": "simulator", "sample_count": 1000, "seed": 17})
+    )
+    result = _structured_result(
+        _call_simulation_tool(
+            server,
+            {
+                "control_variable": "coolant_setpoint",
+                "intervention_value": 38.0,
+            },
+        )
+    )
+    assert result["scenario_id"] == metadata["dataset_id"]
+    assert result["n_observations"] == 1000
+    assert result["seed"] == 17
+    assert result["simulation_only"] is True
+    assert result["baseline_metrics"]["n_observations"] == 1000
+    assert "ground_truth" not in result
+
+    server.session_registry.register_dataset(_quality_dataframe())
+    with pytest.raises(ToolError, match="no simulator scenario context"):
+        _call_simulation_tool(
+            server,
+            {
+                "control_variable": "coolant_setpoint",
+                "intervention_value": 38.0,
+            },
+        )
+    explicit = _structured_result(
+        _call_simulation_tool(
+            server,
+            {
+                "dataset_id": metadata["dataset_id"],
+                "control_variable": "machine_load_setpoint",
+                "intervention_value": 0.25,
+                "sample_count": 1000,
+                "seed": 17,
+            },
+        )
+    )
+    assert explicit["scenario_id"] == metadata["dataset_id"]
+
+
+def test_simulate_intervention_rejects_invalid_and_cross_session_contexts() -> None:
+    from mcp.server.fastmcp.exceptions import ToolError
+
+    first = server_module.create_server()
+    second = server_module.create_server()
+    metadata = _structured_result(
+        _call_tool(first, {"source": "simulator", "sample_count": 100, "seed": 3})
+    )
+    arguments = {
+        "dataset_id": metadata["dataset_id"],
+        "control_variable": "coolant_setpoint",
+        "intervention_value": 38.0,
+    }
+    with pytest.raises(ToolError, match="Unknown dataset_id"):
+        _call_simulation_tool(second, arguments)
+
+    for control_variable, value, message in (
+        ("temperature", 50.0, "not permitted"),
+        ("machine_load_setpoint", 2.0, "outside permitted range"),
+    ):
+        with pytest.raises(ToolError, match=message):
+            _call_simulation_tool(
+                first,
+                {
+                    "control_variable": control_variable,
+                    "intervention_value": value,
+                },
+            )
+
+    with pytest.raises(ToolError, match="non-negative integer"):
+        _call_simulation_tool(
+            first,
+            {
+                "control_variable": "coolant_setpoint",
+                "intervention_value": 38.0,
+                "seed": -1,
+            },
+        )
+    with pytest.raises(ToolError, match="valid number"):
+        _call_simulation_tool(
+            first,
+            {
+                "control_variable": "coolant_setpoint",
+                "intervention_value": True,
+            },
+        )
+
+    tools = asyncio.run(first.list_tools())
+    tool = next(tool for tool in tools if tool.name == "simulate_intervention")
+    assert set(tool.inputSchema["properties"]) == {
+        "control_variable",
+        "intervention_value",
+        "dataset_id",
+        "sample_count",
+        "seed",
+    }
+    assert set(tool.inputSchema["required"]) == {
+        "control_variable",
+        "intervention_value",
+    }
 
 
 def test_assess_data_quality_returns_report_for_pass_warning_and_fail() -> None:
@@ -1873,6 +2000,13 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "sample_count",
                             "seed",
                         },
+                        "simulate_intervention": {
+                            "control_variable",
+                            "intervention_value",
+                            "dataset_id",
+                            "sample_count",
+                            "seed",
+                        },
                         "assess_data_quality": {
                             "dataset_id",
                             "min_observations",
@@ -1958,6 +2092,10 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
 
                     expected_required = {
                         "load_telemetry": {"source"},
+                        "simulate_intervention": {
+                            "control_variable",
+                            "intervention_value",
+                        },
                         "assess_data_quality": {"dataset_id"},
                         "assess_regime_shift": {
                             "dataset_id",
@@ -2053,6 +2191,21 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                     assert quality["n_rows"] == loaded["row_count"]
                     assert quality["status"] in {"PASS", "WARNING", "FAIL"}
                     assert "data" not in quality
+
+                    simulation = structured(
+                        await client.call_tool(
+                            "simulate_intervention",
+                            {
+                                "dataset_id": dataset_id,
+                                "control_variable": "coolant_setpoint",
+                                "intervention_value": 38.0,
+                            },
+                        )
+                    )
+                    assert simulation["scenario_id"] == dataset_id
+                    assert simulation["n_observations"] == loaded["row_count"]
+                    assert simulation["simulation_only"] is True
+                    assert "ground_truth" not in simulation
 
                     regime = structured(
                         await client.call_tool(

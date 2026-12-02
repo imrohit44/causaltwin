@@ -36,6 +36,14 @@ class _DatasetEntry:
 
 
 @dataclass(frozen=True)
+class _SimulatorScenarioEntry:
+    dataset_id: str
+    configuration: dict[str, object]
+    seed: int
+    n_observations: int
+
+
+@dataclass(frozen=True)
 class _ReportEntry:
     report_id: str
     dataset_id: str
@@ -64,6 +72,7 @@ class SessionRegistry:
 
     def __init__(self) -> None:
         self._datasets: dict[str, _DatasetEntry] = {}
+        self._simulator_scenarios: dict[str, _SimulatorScenarioEntry] = {}
         self._reports: dict[str, _ReportEntry] = {}
         self._scms: dict[str, _SCMEntry] = {}
         self._identifications: dict[str, _IdentificationEntry] = {}
@@ -115,6 +124,64 @@ class SessionRegistry:
         if entry is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
         return entry.data.copy(deep=True)
+
+    def register_simulator_scenario(
+        self,
+        dataset_id: str,
+        *,
+        configuration: dict[str, object],
+        seed: int,
+        n_observations: int,
+    ) -> None:
+        """Associate authorized simulator configuration with its registered dataset."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        if handle not in self._datasets:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        if not isinstance(configuration, dict):
+            raise TypeError("configuration must be a dictionary.")
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ValueError("seed must be a non-negative integer.")
+        if (
+            isinstance(n_observations, bool)
+            or not isinstance(n_observations, int)
+            or n_observations <= 0
+        ):
+            raise ValueError("n_observations must be a positive integer.")
+        if n_observations != len(self._datasets[handle].data):
+            raise ValueError(
+                "n_observations must match the registered simulator dataset row count."
+            )
+        self._simulator_scenarios[handle] = _SimulatorScenarioEntry(
+            dataset_id=handle,
+            configuration=copy.deepcopy(configuration),
+            seed=seed,
+            n_observations=n_observations,
+        )
+
+    def get_simulator_scenario(
+        self, dataset_id: str | None = None
+    ) -> dict[str, object]:
+        """Resolve the selected simulator scenario without falling back across datasets."""
+        if dataset_id is None:
+            handle = self._current_dataset_id
+            if handle is None:
+                raise KeyError("No dataset is selected in this session.")
+        else:
+            handle = _validate_handle_id(dataset_id, "dataset_id")
+            if handle not in self._datasets:
+                raise KeyError(f"Unknown dataset_id {handle!r}.")
+
+        scenario = self._simulator_scenarios.get(handle)
+        if scenario is None:
+            raise ValueError(
+                f"dataset_id {handle!r} has no simulator scenario context."
+            )
+        return {
+            "scenario_id": scenario.dataset_id,
+            "configuration": copy.deepcopy(scenario.configuration),
+            "seed": scenario.seed,
+            "n_observations": scenario.n_observations,
+        }
 
     def register_report(
         self,

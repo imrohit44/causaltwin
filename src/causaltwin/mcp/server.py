@@ -20,6 +20,7 @@ from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr
 if TYPE_CHECKING:
     import pandas as pd
 
+    from causaltwin.engine.simulator import SimulatorConfig
     from causaltwin.mcp.session import SessionRegistry
 
 _PERMITTED_OBSERVABLE_COLUMNS = frozenset(
@@ -131,6 +132,14 @@ class CausalTwinServer(FastMCP):
             structured_output=True,
         )(self._load_telemetry)
         self.tool(
+            name="simulate_intervention",
+            description=(
+                "Compare paired baseline and intervention outcomes in the synthetic "
+                "simulator. This tool never operates real equipment."
+            ),
+            structured_output=True,
+        )(self._simulate_intervention)
+        self.tool(
             name="assess_data_quality",
             description="Assess the quality of a registered telemetry dataset without modifying it.",
             structured_output=True,
@@ -204,6 +213,8 @@ class CausalTwinServer(FastMCP):
         sample_count: StrictInt | None = None,
         seed: StrictInt | None = None,
     ) -> dict[str, Any]:
+        simulator_config = None
+        simulator_seed = None
         if source == "csv":
             if path is None or not path:
                 raise ToolError("path is required when source is 'csv'.")
@@ -219,11 +230,22 @@ class CausalTwinServer(FastMCP):
                 raise ToolError("sample_count must be a positive integer.")
             if seed is not None and seed < 0:
                 raise ToolError("seed must be a non-negative integer.")
-            data = self._simulate_telemetry(sample_count, seed)
+            simulator_config = self._load_simulator_config()
+            simulator_seed = simulator_config.random_seed if seed is None else seed
+            data = self._simulate_telemetry(
+                sample_count, simulator_seed, config=simulator_config
+            )
         else:
             raise ToolError("source must be either 'csv' or 'simulator'.")
 
         dataset_id = self.session_registry.register_dataset(data)
+        if simulator_config is not None and simulator_seed is not None:
+            self.session_registry.register_simulator_scenario(
+                dataset_id,
+                configuration=simulator_config.to_dict(),
+                seed=simulator_seed,
+                n_observations=int(len(data)),
+            )
         from causaltwin.scm.builder import compute_dataset_fingerprint
 
         return {
@@ -283,21 +305,29 @@ class CausalTwinServer(FastMCP):
         return data
 
     @staticmethod
-    def _simulate_telemetry(
-        sample_count: int | None,
-        seed: int | None,
-    ) -> pd.DataFrame:
-        from causaltwin.engine.simulator import (
-            OBSERVABLE_COLUMNS,
-            FactorySimulator,
-            load_simulator_config,
-        )
+    def _load_simulator_config() -> SimulatorConfig:
+        from causaltwin.engine.simulator import load_simulator_config
 
         config_resource = resources.files("causaltwin").joinpath(
             "configs", "simulator.yaml"
         )
         with resources.as_file(config_resource) as config_path:
-            config = load_simulator_config(config_path)
+            return load_simulator_config(config_path)
+
+    @staticmethod
+    def _simulate_telemetry(
+        sample_count: int | None,
+        seed: int | None,
+        *,
+        config: SimulatorConfig | None = None,
+    ) -> pd.DataFrame:
+        from causaltwin.engine.simulator import (
+            OBSERVABLE_COLUMNS,
+            FactorySimulator,
+        )
+
+        if config is None:
+            config = CausalTwinServer._load_simulator_config()
         simulator = FactorySimulator(config, seed=seed)
         data = simulator.run(n_samples=sample_count)
         if tuple(data.columns) != OBSERVABLE_COLUMNS:
@@ -306,6 +336,65 @@ class CausalTwinServer(FastMCP):
                 "OBSERVABLE_COLUMNS."
             )
         return data
+
+    def _simulate_intervention(
+        self,
+        control_variable: StrictStr,
+        intervention_value: StrictFloat,
+        dataset_id: StrictStr | None = None,
+        sample_count: StrictInt | None = None,
+        seed: StrictInt | None = None,
+    ) -> dict[str, Any]:
+        if not control_variable:
+            raise ToolError("control_variable must be a non-empty string.")
+        if not math.isfinite(intervention_value):
+            raise ToolError("intervention_value must be finite.")
+        if sample_count is not None and sample_count <= 0:
+            raise ToolError("sample_count must be a positive integer.")
+        if seed is not None and seed < 0:
+            raise ToolError("seed must be a non-negative integer.")
+
+        try:
+            scenario = self.session_registry.get_simulator_scenario(dataset_id)
+        except KeyError as exc:
+            raise ToolError(str(exc)) from exc
+        except ValueError as exc:
+            raise ToolError(str(exc)) from exc
+
+        from causaltwin.engine.intervention_simulation import (
+            simulate_intervention_comparison,
+        )
+        from causaltwin.engine.simulator import SimulatorConfig
+
+        try:
+            configuration = scenario["configuration"]
+            if not isinstance(configuration, dict):
+                raise TypeError("registered simulator configuration is invalid.")
+            scenario_seed = scenario["seed"]
+            scenario_n_observations = scenario["n_observations"]
+            if (
+                isinstance(scenario_seed, bool)
+                or not isinstance(scenario_seed, int)
+                or isinstance(scenario_n_observations, bool)
+                or not isinstance(scenario_n_observations, int)
+            ):
+                raise TypeError("registered simulator seed or row count is invalid.")
+            config = SimulatorConfig.from_dict(configuration)
+            result = simulate_intervention_comparison(
+                config,
+                scenario_id=str(scenario["scenario_id"]),
+                control_variable=control_variable,
+                intervention_value=intervention_value,
+                seed=scenario_seed if seed is None else seed,
+                n_observations=(
+                    scenario_n_observations
+                    if sample_count is None
+                    else sample_count
+                ),
+            )
+        except (TypeError, ValueError) as exc:
+            raise ToolError(f"Unable to simulate intervention: {exc}") from exc
+        return result.to_dict()
 
     def _assess_data_quality(
         self,

@@ -19,23 +19,25 @@ Correlation can help identify patterns, but correlated sensor readings alone do 
 
 ## 3. Architecture
 
-1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`. `investigate_failure` uses the most recently registered dataset by default; callers can supply a `dataset_id` to select another registered dataset.
+1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`. Simulator loads also retain their configuration and seed for session-scoped simulator comparisons. `investigate_failure` uses the most recently registered dataset by default; callers can supply a `dataset_id` to select another registered dataset.
 2. **Quality and regime monitoring:** `assess_data_quality` reports schema/value issues. `assess_regime_shift` compares two explicit, non-overlapping half-open row windows `[start, end)`. It does not modify or split the data.
 3. **Causal discovery:** `discover_causal_graph` uses the full registered dataset by default and accepts optional half-open row bounds `[start_row, end_row)`. It does not automatically detect or split regimes. Known-boundary evidence is assessed only when boundary positions are explicitly supplied by the caller; omission is reported as unavailable. Neither a missing boundary nor a stable regime-monitor result proves that a window is homogeneous.
 4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
 5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
 6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
 7. **Integrated investigation:** `investigate_failure` orchestrates the existing quality, optional regime comparison, windowed discovery, SCM, identification, and eligible estimation stages. It returns a structured report and skips downstream work when prerequisites fail. It does not choose treatment/outcome variables or infer missing regime windows; omitted regime windows are reported as unavailable. Estimation requires a supplied target and explicit single-regime confirmation.
+8. **Simulator intervention comparison:** `simulate_intervention` compares baseline and one-control-at-a-time simulated outcomes using the registered simulator scenario, matched seed, and common random numbers by simulator stage. It reports measured synthetic outcomes only; these results are not observational causal estimates, real-world predictions, or equipment commands.
 
 The registry is process-local and in-memory. Restarting the server clears registered datasets and artifacts, so IDs from an earlier process cannot be reused.
 
 ## 4. MCP capabilities
 
-The server registers these eight tools:
+The server registers these nine tools:
 
 | Tool | Purpose |
 |---|---|
 | `load_telemetry` | Register observable telemetry from a local CSV or the built-in simulator. |
+| `simulate_intervention` | Compare seeded baseline and intervention outcomes in a registered simulator scenario only. |
 | `assess_data_quality` | Assess a registered dataset without changing it. |
 | `assess_regime_shift` | Compare two caller-specified telemetry windows. |
 | `discover_causal_graph` | Discover a graph from the full dataset or a selected row window, optionally assessing caller-supplied known boundary positions. |
@@ -190,6 +192,8 @@ The eight observable variables are `machine_load_setpoint`, `machine_load`, `coo
 The causal trap is that temperature and failure can be associated without temperature being a direct cause of failure. In the simulator, machine load contributes to temperature and to vibration/pressure, while hidden mechanical stress driven by load, vibration, and pressure drives failure. A sensor correlation alone therefore does not identify a physical failure mechanism.
 
 The simulator's `do()` API can replace the equations for `machine_load_setpoint` and `coolant_setpoint` in synthetic runs. Those interventions are simulator-only. The MCP server does not operate equipment or execute real-world interventions; its effect estimator analyzes registered observational data.
+
+`simulate_intervention` requires a simulator-backed dataset registered in the current MCP session. The optional `dataset_id` selects a specific scenario; otherwise the current dataset must have simulator context. The returned `scenario_id` identifies that simulator-backed dataset. It accepts only the simulator's actionable controls, `machine_load_setpoint` and `coolant_setpoint`, and rejects values outside configured operating limits. Baseline and intervention runs use the same simulator configuration, observation count, seed, and stage-specific random streams. The response's `baseline_control_value` is the mean setpoint observed in the unmodified baseline run. All reported metrics are simulator-measured synthetic outcomes, kept separate from observational causal estimates and simulator ground-truth structures.
 
 ## 11. Testing
 

@@ -180,11 +180,7 @@ class FactorySimulator:
         if not interventions:
             return {}
 
-        limits = self.config.operating_limits
-        permitted_ranges: dict[str, tuple[float, float]] = {
-            "machine_load_setpoint": (limits.load_min, limits.load_max),
-            "coolant_setpoint": (limits.coolant_flow_min, limits.coolant_flow_max),
-        }
+        permitted_ranges = self.actionable_control_ranges
 
         validated: dict[str, float] = {}
         for var_name, raw_val in interventions.items():
@@ -202,6 +198,18 @@ class FactorySimulator:
                 )
             validated[var_name] = val
         return validated
+
+    @property
+    def actionable_control_ranges(self) -> dict[str, tuple[float, float]]:
+        """Return configured bounds for the simulator's actionable controls."""
+        limits = self.config.operating_limits
+        return {
+            "machine_load_setpoint": (limits.load_min, limits.load_max),
+            "coolant_setpoint": (
+                limits.coolant_flow_min,
+                limits.coolant_flow_max,
+            ),
+        }
 
     def get_metadata(self) -> dict[str, Any]:
         """Return a summary of the configured simulation parameters."""
@@ -432,6 +440,48 @@ class FactorySimulator:
 
         validated_interventions = self._validate_interventions(interventions)
         rng = self._rng if seed is None else np.random.default_rng(int(seed))
+        return self._run_with_rngs(
+            count,
+            validated_interventions,
+            (rng, rng, rng, rng, rng, rng, rng, rng, rng),
+        )
+
+    def run_paired(
+        self,
+        n_samples: int | None = None,
+        interventions: Mapping[str, float] | None = None,
+        seed: int | None = None,
+    ) -> pd.DataFrame:
+        """Run with stage-specific seeded streams for common-random-number comparison."""
+        count = self.config.n_observations if n_samples is None else int(n_samples)
+        if count <= 0:
+            raise ValueError("n_samples must be a positive integer.")
+
+        validated_interventions = self._validate_interventions(interventions)
+        paired_seed = self.seed if seed is None else int(seed)
+        streams = tuple(
+            np.random.default_rng(child_seed)
+            for child_seed in np.random.SeedSequence(paired_seed).spawn(9)
+        )
+        return self._run_with_rngs(count, validated_interventions, streams)
+
+    def _run_with_rngs(
+        self,
+        count: int,
+        validated_interventions: dict[str, float],
+        rngs: tuple[np.random.Generator, ...],
+    ) -> pd.DataFrame:
+        (
+            load_setpoint_rng,
+            coolant_schedule_rng,
+            machine_load_rng,
+            coolant_flow_rng,
+            temperature_rng,
+            vibration_rng,
+            pressure_rng,
+            internal_stress_rng,
+            failure_rng,
+        ) = rngs
 
         limits = self.config.operating_limits
         noise = self.config.sensor_noise
@@ -453,27 +503,29 @@ class FactorySimulator:
             )
         else:
             machine_load_setpoint = np.clip(
-                rng.normal(eq.load_setpoint_mean, eq.load_setpoint_std, size=count),
+                load_setpoint_rng.normal(
+                    eq.load_setpoint_mean, eq.load_setpoint_std, size=count
+                ),
                 limits.load_min,
                 limits.load_max,
             )
 
         coolant_setpoint, self._event_log = self._generate_coolant_schedule_and_events(
             count=count,
-            rng=rng,
+            rng=coolant_schedule_rng,
             fixed_coolant_setpoint=validated_interventions.get("coolant_setpoint"),
         )
 
         # 2. Actuator responses: setpoint -> actual operating variable
         machine_load = np.clip(
             eq.load_tracking_gain * machine_load_setpoint
-            + rng.normal(0.0, noise.machine_load_std, size=count),
+            + machine_load_rng.normal(0.0, noise.machine_load_std, size=count),
             limits.load_min,
             limits.load_max,
         )
         coolant_flow = np.clip(
             eq.coolant_tracking_gain * coolant_setpoint
-            + rng.normal(0.0, noise.coolant_flow_std, size=count),
+            + coolant_flow_rng.normal(0.0, noise.coolant_flow_std, size=count),
             limits.coolant_flow_min,
             limits.coolant_flow_max,
         )
@@ -483,21 +535,21 @@ class FactorySimulator:
             eq.temperature_ambient
             + eq.temperature_load_coeff * machine_load
             - coolant_coeff * coolant_flow
-            + rng.normal(0.0, noise.temperature_std, size=count),
+            + temperature_rng.normal(0.0, noise.temperature_std, size=count),
             limits.temperature_min,
             limits.temperature_max,
         )
         vibration = np.clip(
             eq.vibration_base
             + eq.vibration_load_coeff * machine_load
-            + rng.normal(0.0, noise.vibration_std, size=count),
+            + vibration_rng.normal(0.0, noise.vibration_std, size=count),
             limits.vibration_min,
             limits.vibration_max,
         )
         pressure = np.clip(
             eq.pressure_base
             + eq.pressure_load_coeff * machine_load
-            + rng.normal(0.0, noise.pressure_std, size=count),
+            + pressure_rng.normal(0.0, noise.pressure_std, size=count),
             limits.pressure_min,
             limits.pressure_max,
         )
@@ -508,7 +560,9 @@ class FactorySimulator:
             eq.stress_load_coeff * machine_load
             + eq.stress_vibration_coeff * vibration
             + eq.stress_pressure_coeff * (pressure / 100.0)
-            + rng.normal(0.0, noise.internal_stress_std, size=count),
+            + internal_stress_rng.normal(
+                0.0, noise.internal_stress_std, size=count
+            ),
         )
 
         # 5. Failure probability via logistic function of internal_stress
@@ -516,7 +570,7 @@ class FactorySimulator:
             internal_stress - fail_cfg.stress_reference
         )
         failure_prob = _logistic(logits)
-        failure = rng.binomial(1, failure_prob, size=count).astype(np.int64)
+        failure = failure_rng.binomial(1, failure_prob, size=count).astype(np.int64)
 
         self._last_interventions = validated_interventions
 
