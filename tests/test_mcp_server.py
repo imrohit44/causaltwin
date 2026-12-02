@@ -860,6 +860,7 @@ def test_identify_intervention_registers_gac_result() -> None:
     }
     assert result["identification"]["status"] == "IDENTIFIED"
     assert result["identification"]["adjustment_set"] == ["V"]
+    assert result["identification"]["possibly_directed_path_exists"] is True
     assert "98765.4321" not in repr(result)
 
     tools = asyncio.run(server.list_tools())
@@ -893,10 +894,12 @@ def test_identify_intervention_preserves_unsupported_and_abstention_statuses() -
                 DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
                 DiscoveredEdge("X", "Y", "CIRCLE", "ARROW", "X o-> Y"),
             ),
+            None,
         ),
-        ("INSUFFICIENT_INFORMATION", "INSUFFICIENT_DATA", ()),
+        ("INSUFFICIENT_INFORMATION", "INSUFFICIENT_DATA", (), None),
+        ("IDENTIFIED", "SUCCESS", (), False),
     )
-    for expected_status, report_status, edges in cases:
+    for expected_status, report_status, edges, expected_path_exists in cases:
         server = server_module.create_server()
         data = _identification_dataframe()
         report = _make_discovery_report(
@@ -919,6 +922,10 @@ def test_identify_intervention_preserves_unsupported_and_abstention_statuses() -
         )
 
         assert result["identification"]["status"] == expected_status
+        assert (
+            result["identification"]["possibly_directed_path_exists"]
+            is expected_path_exists
+        )
         assert result["identification"] == server.session_registry.get_identification(
             result["identification_id"],
             model_id=model_id,
@@ -1151,6 +1158,33 @@ def test_estimate_causal_effect_preserves_abstentions_and_default_regime_gate() 
     assert any(
         "Single-regime stationarity must be explicitly confirmed" in reason
         for reason in unconfirmed["estimate"]["reasoning"]
+    )
+
+    disconnected_server = server_module.create_server()
+    disconnected_ids = _register_estimation_artifacts(
+        disconnected_server, data, edges=()
+    )
+    disconnected = _structured_result(
+        _call_estimate_tool(
+            disconnected_server,
+            {
+                "dataset_id": disconnected_ids[0],
+                "report_id": disconnected_ids[1],
+                "model_id": disconnected_ids[2],
+                "identification_id": disconnected_ids[3],
+                "target_value": 3.0,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert disconnected["estimate"]["status"] == "UNSUPPORTED"
+    assert disconnected["estimate"]["estimator_name"] == "none"
+    assert disconnected["estimate"]["estimated_effect"] is None
+    assert disconnected["estimate"]["ci_lower"] is None
+    assert disconnected["estimate"]["ci_upper"] is None
+    assert any(
+        "missing adjacency is not proof of a true zero effect" in reason
+        for reason in disconnected["estimate"]["reasoning"]
     )
 
     unsupported_server = server_module.create_server()

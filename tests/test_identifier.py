@@ -74,6 +74,7 @@ def test_visible_vs_invisible_edges_and_collider_path_witness() -> None:
     res_vis = identifier.identify(scm_vis, rep_vis, "X", "Y")
     assert res_vis.status == "IDENTIFIED"
     assert res_vis.rigour == "FORMAL"
+    assert res_vis.possibly_directed_path_exists is True
     assert res_vis.adjustment_set == ("V",)
     res_vis_empty = identifier.identify(
         scm_vis, rep_vis, "X", "Y", candidate_adjustment_set=()
@@ -356,7 +357,10 @@ def test_vacuously_amenable_disconnected_and_blocked_non_causal_only() -> None:
     res_disc = identifier.identify(scm_disc, rep_disc, "X", "Y")
     assert res_disc.status == "IDENTIFIED"
     assert res_disc.rigour == "FORMAL"
+    assert res_disc.possibly_directed_path_exists is False
     assert res_disc.adjustment_set == ()
+    assert res_disc.to_dict()["possibly_directed_path_exists"] is False
+    assert any("missing adjacency is not proof" in r for r in res_disc.reasoning)
     payload = res_disc.to_dict()
     assert "effect_size" not in payload
 

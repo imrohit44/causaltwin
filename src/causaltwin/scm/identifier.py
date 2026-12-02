@@ -21,7 +21,7 @@ EffectType = Literal["total", "direct"]
 
 @dataclass(frozen=True)
 class InterventionIdentificationResult:
-    """Structured result of formal PAG-GAC intervention identification."""
+    """Structured PAG-GAC result with a diagnostic for possible treatment-outcome paths."""
 
     treatment: str
     outcome: str
@@ -35,6 +35,7 @@ class InterventionIdentificationResult:
     schema_version: str
     latent_confounding_represented: bool
     rigour: RigourLevel
+    possibly_directed_path_exists: bool | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh, strictly JSON-safe dictionary representation."""
@@ -53,6 +54,7 @@ class InterventionIdentificationResult:
             "schema_version": self.schema_version,
             "latent_confounding_represented": self.latent_confounding_represented,
             "rigour": self.rigour,
+            "possibly_directed_path_exists": self.possibly_directed_path_exists,
         }
 
 
@@ -454,6 +456,9 @@ class InterventionIdentifier:
             )
 
         pag = _PAGView.from_report(discovery_report)
+        possibly_directed_path_exists = bool(
+            pag.proper_possibly_directed_paths(treatment, outcome)
+        )
         if pag.has_undirected_edges:
             return InterventionIdentificationResult(
                 treatment=treatment,
@@ -505,11 +510,19 @@ class InterventionIdentifier:
                     assumptions=base_assumptions,
                     reasoning=(
                         f"Caller-supplied adjustment set {list(cand)} satisfies PAG amenability, forbidden-set exclusion, and definite-status non-causal path blocking.",
+                    )
+                    + (
+                        (
+                            "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect.",
+                        )
+                        if not possibly_directed_path_exists
+                        else ()
                     ),
                     model_id=scm.model_id,
                     schema_version=scm.schema_version,
                     latent_confounding_represented=latent_rep,
                     rigour="FORMAL",
+                    possibly_directed_path_exists=possibly_directed_path_exists,
                 )
                 json.dumps(res.to_dict(), allow_nan=False)
                 return res
@@ -548,11 +561,19 @@ class InterventionIdentifier:
                 assumptions=base_assumptions,
                 reasoning=(
                     f"Constructive PAG adjustment set {list(z_cand)} verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+                )
+                + (
+                    (
+                        "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect.",
+                    )
+                    if not possibly_directed_path_exists
+                    else ()
                 ),
                 model_id=scm.model_id,
                 schema_version=scm.schema_version,
                 latent_confounding_represented=latent_rep,
                 rigour="FORMAL",
+                possibly_directed_path_exists=possibly_directed_path_exists,
             )
             json.dumps(res.to_dict(), allow_nan=False)
             return res

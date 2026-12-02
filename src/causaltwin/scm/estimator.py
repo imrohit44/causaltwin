@@ -396,6 +396,31 @@ class CausalEffectEstimator:
             )
 
         if (
+            identification.status == "IDENTIFIED"
+            and identification.rigour == "FORMAL"
+            and identification.possibly_directed_path_exists is False
+        ):
+            return self._abstain(
+                treatment=treatment,
+                outcome=outcome,
+                target_value=t_val,
+                baseline_value=b_val_arg,
+                adjustment_set=adj_set,
+                outcome_type="unknown",
+                status="UNSUPPORTED",
+                n_rows_used=int(len(data)),
+                model_id=scm.model_id,
+                assumptions=tuple(identification.assumptions),
+                limitations=(
+                    "No outcome regression or confidence interval was computed because the learned PAG has no possibly directed treatment-to-outcome path.",
+                ),
+                reasoning=(
+                    "The discovered PAG contains no possibly directed path from treatment to outcome.",
+                    "A learned graph's missing adjacency is not proof of a true zero effect.",
+                ),
+            )
+
+        if (
             identification.status != "IDENTIFIED"
             or identification.rigour != "FORMAL"
             or identification.effect_type != "total"

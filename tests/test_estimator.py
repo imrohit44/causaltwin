@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+import causaltwin.scm.estimator as estimator_module
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.scm import (
     CausalEffectEstimator,
@@ -115,6 +116,53 @@ def test_identification_gate_and_abstention_statuses() -> None:
     json.dumps(res_insuf.to_dict(), allow_nan=False)
 
 
+def test_disconnected_learned_pag_abstains_before_regression(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A disconnected learned PAG remains formally identified but cannot enter regression."""
+    df, _ = _make_confounded_continuous_df()
+    report, scm = _build_pipeline_inputs(
+        df,
+        (
+            DiscoveredEdge("V", "X", "CIRCLE", "CIRCLE", "V o-o X"),
+            DiscoveredEdge("C", "X", "CIRCLE", "CIRCLE", "C o-o X"),
+        ),
+    )
+    identification = InterventionIdentifier().identify(scm, report, "X", "Y")
+
+    assert identification.status == "IDENTIFIED"
+    assert identification.rigour == "FORMAL"
+    assert identification.possibly_directed_path_exists is False
+    assert identification.adjustment_set == ("C", "V")
+
+    def fail_if_regression_runs(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Regression must not run for a disconnected learned PAG.")
+
+    monkeypatch.setattr(
+        estimator_module, "_fit_ols_g_computation", fail_if_regression_runs
+    )
+    monkeypatch.setattr(
+        estimator_module.np.linalg, "lstsq", fail_if_regression_runs
+    )
+    estimate = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=0)).estimate(
+        df,
+        identification,
+        scm,
+        target_value=0.5,
+        single_regime_confirmed=True,
+    )
+
+    assert estimate.status == "UNSUPPORTED"
+    assert estimate.estimator_name == "none"
+    assert estimate.estimated_target_mean is None
+    assert estimate.estimated_baseline_mean is None
+    assert estimate.estimated_effect is None
+    assert estimate.ci_lower is None
+    assert estimate.ci_upper is None
+    assert any("no possibly directed path" in r for r in estimate.reasoning)
+    assert any("not proof of a true zero effect" in r for r in estimate.reasoning)
+
+
 def test_identity_fingerprint_hidden_columns_and_invalid_data() -> None:
     """Reject mismatched model_id/fingerprint, hidden columns, invalid binary, and NaNs."""
     df, edges = _make_confounded_continuous_df()
@@ -171,6 +219,7 @@ def test_continuous_ols_and_binary_logistic_g_computation_recovery() -> None:
     df, edges = _make_confounded_continuous_df(n_rows=400, seed=7)
     report, scm = _build_pipeline_inputs(df, edges)
     id_ok = InterventionIdentifier().identify(scm, report, "X", "Y")
+    assert id_ok.possibly_directed_path_exists is True
 
     estimator = CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=60, block_size=20))
     res = estimator.estimate(
