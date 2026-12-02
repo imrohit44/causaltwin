@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -363,12 +364,17 @@ def test_stochasticity_failure_model_and_integrity() -> None:
     assert latent_2["internal_stress"].corr(latent_2["failure_probability"]) > 0.75
 
 
-def test_verify_m1_script_passes() -> None:
+def test_verify_simulator_script_passes() -> None:
     """Verify the simulator verification script runs end-to-end and returns 0."""
+    env = os.environ.copy()
+    src_path = str(PROJECT_ROOT / "src")
+    env["PYTHONPATH"] = os.pathsep.join(
+        path for path in (src_path, env.get("PYTHONPATH", "")) if path
+    )
     proc = subprocess.run(
         [
             sys.executable,
-            str(PROJECT_ROOT / "scripts" / "verify_m1.py"),
+            str(PROJECT_ROOT / "scripts" / "verify_simulator.py"),
             "--repeats",
             "10",
             "--samples",
@@ -377,5 +383,6 @@ def test_verify_m1_script_passes() -> None:
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
