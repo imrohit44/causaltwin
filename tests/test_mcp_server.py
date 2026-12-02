@@ -643,6 +643,8 @@ def test_discover_causal_graph_registers_default_report_without_mutating_data() 
     assert result["report"]["n_rows_window"] == len(data)
     assert result["report"]["window_start_row"] == 0
     assert result["report"]["window_end_row"] == len(data)
+    assert result["report"]["boundary_evidence"]["assessment_available"] is False
+    assert result["report"]["boundary_evidence"]["crosses_known_boundary"] is None
     assert "54321.987" not in repr(result)
     pd.testing.assert_frame_equal(
         server.session_registry.get_dataset(dataset_id), original
@@ -664,6 +666,7 @@ def test_discover_causal_graph_registers_default_report_without_mutating_data() 
         "subsampling_strategy",
         "start_row",
         "end_row",
+        "known_boundary_positions",
     }
     assert discovery_tool.inputSchema["required"] == ["dataset_id"]
     start_schema = discovery_tool.inputSchema["properties"]["start_row"]
@@ -672,6 +675,12 @@ def test_discover_causal_graph_registers_default_report_without_mutating_data() 
     assert end_schema["anyOf"][0]["minimum"] == 0
     assert "Inclusive" in start_schema["anyOf"][0]["description"]
     assert "Exclusive" in end_schema["anyOf"][0]["description"]
+    boundary_schema = discovery_tool.inputSchema["properties"][
+        "known_boundary_positions"
+    ]
+    assert "known transition positions supplied by the caller" in json.dumps(
+        boundary_schema
+    )
 
 
 @pytest.mark.parametrize(
@@ -719,6 +728,7 @@ def test_discover_causal_graph_passes_window_bounds_and_registers_lineage(
         *,
         start_row=None,
         end_row=None,
+        known_boundary_positions=None,
     ):
         observed_bounds.append((start_row, end_row))
         return original_discover(
@@ -727,6 +737,7 @@ def test_discover_causal_graph_passes_window_bounds_and_registers_lineage(
             regime_label,
             start_row=start_row,
             end_row=end_row,
+            known_boundary_positions=known_boundary_positions,
         )
 
     monkeypatch.setattr(engine_module, "pc", _fake_pc)
@@ -766,12 +777,63 @@ def test_discover_causal_graph_passes_window_bounds_and_registers_lineage(
     )
 
 
+def test_discover_causal_graph_propagates_explicit_boundary_positions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import numpy as np
+
+    from causaltwin.discovery import engine as engine_module
+
+    class _Graph:
+        @staticmethod
+        def get_graph_edges() -> list[object]:
+            return []
+
+    class _PCResult:
+        G = _Graph()
+
+    def _fake_pc(matrix: np.ndarray, **kwargs: object) -> _PCResult:
+        return _PCResult()
+
+    monkeypatch.setattr(engine_module, "pc", _fake_pc)
+    server = server_module.create_server()
+    dataset_id = server.session_registry.register_dataset(_quality_dataframe(40))
+
+    result = _structured_result(
+        _call_discovery_tool(
+            server,
+            {
+                "dataset_id": dataset_id,
+                "algorithm": "pc",
+                "ci_test": "fisherz",
+                "max_samples": 40,
+                "start_row": 5,
+                "end_row": 35,
+                "known_boundary_positions": [20],
+            },
+        )
+    )
+    report = server.session_registry.get_report(
+        result["report_id"], dataset_id=dataset_id
+    )
+
+    assert result["report"]["boundary_evidence"] == {
+        "assessment_available": True,
+        "crosses_known_boundary": True,
+        "boundary_positions": [20],
+        "explanation": report.boundary_evidence.explanation,
+    }
+    assert report.boundary_evidence.boundary_positions == (20,)
+    assert report.boundary_evidence.crosses_known_boundary is True
+
+
 @pytest.mark.parametrize(
     ("bounds", "message"),
     (
         ({"start_row": -1}, "greater than or equal to 0"),
         ({"start_row": 12, "end_row": 12}, "non-empty"),
         ({"end_row": 41}, "end_row must not exceed row_count"),
+        ({"known_boundary_positions": [41]}, "Discovery validation failed"),
     ),
 )
 def test_discover_causal_graph_returns_structured_errors_for_invalid_windows(
@@ -1849,6 +1911,7 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "subsampling_strategy",
                             "start_row",
                             "end_row",
+                            "known_boundary_positions",
                         },
                         "build_partial_scm": {
                             "dataset_id",

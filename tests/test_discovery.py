@@ -283,6 +283,65 @@ def test_discovery_uses_full_data_by_default_and_reports_window_metadata(
     pd.testing.assert_frame_equal(df, original)
 
 
+def test_discovery_serializes_supplied_and_unavailable_boundary_evidence(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df = _make_synthetic_telemetry(n_rows=60)
+    matrices: list[np.ndarray] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    unavailable_report = engine.discover(df, start_row=5, end_row=35)
+    supplied_report = engine.discover(
+        df,
+        start_row=5,
+        end_row=35,
+        known_boundary_positions=(5, 15, 35),
+    )
+
+    assert unavailable_report.boundary_evidence.assessment_available is False
+    assert unavailable_report.boundary_evidence.crosses_known_boundary is None
+    assert unavailable_report.to_dict()["boundary_evidence"] == {
+        "assessment_available": False,
+        "crosses_known_boundary": None,
+        "boundary_positions": [],
+        "explanation": unavailable_report.boundary_evidence.explanation,
+    }
+    assert supplied_report.boundary_evidence.assessment_available is True
+    assert supplied_report.boundary_evidence.crosses_known_boundary is True
+    assert supplied_report.boundary_evidence.boundary_positions == (15,)
+    assert "causal mechanism change" in supplied_report.to_dict()[
+        "boundary_evidence"
+    ]["explanation"]
+    json.dumps(supplied_report.to_dict(), allow_nan=False)
+
+
+def test_discovery_does_not_read_simulator_ground_truth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from causaltwin.engine.simulator import FactorySimulator
+
+    def _unexpected_ground_truth_access(self) -> object:
+        raise AssertionError("discovery must not access simulator ground truth")
+
+    monkeypatch.setattr(FactorySimulator, "get_ground_truth", _unexpected_ground_truth_access)
+    matrices: list[np.ndarray] = []
+    _install_pc_spy(monkeypatch, matrices)
+    engine = CausalDiscoveryEngine(
+        DiscoveryConfig(algorithm="pc", ci_test="fisherz", max_samples=100)
+    )
+
+    report = engine.discover(
+        _make_synthetic_telemetry(n_rows=60),
+        known_boundary_positions=(30,),
+    )
+
+    assert report.boundary_evidence.crosses_known_boundary is True
+    assert report.boundary_evidence.boundary_positions == (30,)
+
+
 def test_discovery_uses_explicit_window_and_reports_selected_timestamps(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

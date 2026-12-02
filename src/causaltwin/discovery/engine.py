@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import Any
 
 import numpy as np
@@ -20,7 +21,10 @@ from causaltwin.discovery.models import (
     format_edge_notation,
 )
 from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
-from causaltwin._windows import normalize_row_window
+from causaltwin._windows import (
+    assess_row_window_boundaries,
+    normalize_row_window,
+)
 from causaltwin.monitoring.data_quality import DataQualityConfig, TelemetryQualityMonitor
 
 DISCOVERY_COLUMNS: tuple[str, ...] = OBSERVABLE_COLUMNS
@@ -171,6 +175,7 @@ class CausalDiscoveryEngine:
             "Temporal dependence may remain because multiple sampled rows can belong to the same coolant-setpoint plateau.",
             "Finite-sample conditional independence tests are subject to Type I/II errors.",
             "Regime homogeneity of the selected rows is not validated by discovery; selecting a row window does not establish regime stability.",
+            "Supplied boundary positions are external evidence only; their absence does not prove regime homogeneity or rule out a causal mechanism change.",
             "No automatic regime detection or regime splitting is performed by discovery.",
             "Discovered edges represent ancestral/PAG relationships under assumptions, not verified industrial physical mechanisms.",
         ]
@@ -195,11 +200,14 @@ class CausalDiscoveryEngine:
         *,
         start_row: int | None = None,
         end_row: int | None = None,
+        known_boundary_positions: Sequence[int] | None = None,
     ) -> DiscoveryReport:
         """Run causal discovery on validated observable telemetry.
 
         ``start_row`` and ``end_row`` select a half-open positional window from
         the source DataFrame. When omitted, discovery uses the full DataFrame.
+        ``known_boundary_positions`` optionally supplies authorized boundary
+        positions; discovery never infers them from simulator ground truth.
 
         Note: When ``enforce_setpoint_tiers=True``, ``causal-learn`` 0.1.4.8 may
         print background-knowledge orientation messages directly to stdout.
@@ -210,6 +218,12 @@ class CausalDiscoveryEngine:
         n_rows_input = int(len(data))
         window_start, window_end = normalize_row_window(
             n_rows_input, start_row=start_row, end_row=end_row
+        )
+        boundary_evidence = assess_row_window_boundaries(
+            n_rows_input,
+            start_row=window_start,
+            end_row=window_end,
+            boundary_positions=known_boundary_positions,
         )
         window_data = data.iloc[window_start:window_end]
         self._validate_input(window_data)
@@ -231,6 +245,7 @@ class CausalDiscoveryEngine:
             "window_end_row": window_end,
             "window_timestamp_start": window_timestamp_start,
             "window_timestamp_end": window_timestamp_end,
+            "boundary_evidence": boundary_evidence,
         }
 
         variables = self._select_variables()

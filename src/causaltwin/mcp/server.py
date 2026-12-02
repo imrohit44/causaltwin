@@ -447,6 +447,18 @@ class CausalTwinServer(FastMCP):
             ),
         ]
         | None = None,
+        known_boundary_positions: Annotated[
+            list[StrictInt],
+            Field(
+                description=(
+                    "Optional known transition positions supplied by the caller, "
+                    "each within [0, dataset row count]. A boundary strictly "
+                    "inside the selected window counts as crossing; omitted means "
+                    "boundary assessment is unavailable."
+                )
+            ),
+        ]
+        | None = None,
     ) -> dict[str, Any]:
         from causaltwin.discovery.config import DiscoveryConfig
 
@@ -479,7 +491,10 @@ class CausalTwinServer(FastMCP):
 
             try:
                 report = CausalDiscoveryEngine(config).discover(
-                    data, start_row=start_row, end_row=end_row
+                    data,
+                    start_row=start_row,
+                    end_row=end_row,
+                    known_boundary_positions=known_boundary_positions,
                 )
             except ValueError as exc:
                 raise ToolError(f"Discovery validation failed: {exc}") from exc

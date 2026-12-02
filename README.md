@@ -21,7 +21,7 @@ Correlation can help identify patterns, but correlated sensor readings alone do 
 
 1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`.
 2. **Quality and regime monitoring:** `assess_data_quality` reports schema/value issues. `assess_regime_shift` compares two explicit, non-overlapping half-open row windows `[start, end)`. It does not modify or split the data.
-3. **Causal discovery:** `discover_causal_graph` runs on the entire registered dataset. It does not accept window arguments or automatically detect/split regimes. Supply a homogeneous, single-regime dataset for discovery; when necessary, prepare a selected period as a local CSV and register it separately.
+3. **Causal discovery:** `discover_causal_graph` uses the full registered dataset by default and accepts optional half-open row bounds `[start_row, end_row)`. It does not automatically detect or split regimes. Known-boundary evidence is assessed only when boundary positions are explicitly supplied by the caller; omission is reported as unavailable. Neither a missing boundary nor a stable regime-monitor result proves that a window is homogeneous.
 4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
 5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
 6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
@@ -37,7 +37,7 @@ The server registers these seven tools:
 | `load_telemetry` | Register observable telemetry from a local CSV or the built-in simulator. |
 | `assess_data_quality` | Assess a registered dataset without changing it. |
 | `assess_regime_shift` | Compare two caller-specified telemetry windows. |
-| `discover_causal_graph` | Discover a graph from the registered observable dataset. |
+| `discover_causal_graph` | Discover a graph from the full dataset or a selected row window, optionally assessing caller-supplied known boundary positions. |
 | `build_partial_scm` | Build a conservative PartialSCM linked to a dataset and report. |
 | `identify_intervention` | Evaluate identification for a treatment/outcome pair. |
 | `estimate_causal_effect` | Estimate a supported total-effect contrast from a registered identification result. |
@@ -123,7 +123,12 @@ assess_regime_shift({
   "current_end": <provided integer>
 })
 
-discover_causal_graph({"dataset_id": dataset_id})
+discover_causal_graph({
+  "dataset_id": dataset_id,
+  "start_row": <optional inclusive row position>,
+  "end_row": <optional exclusive row position>,
+  "known_boundary_positions": <optional positions supplied by an authorized source>
+})
   -> report_id = <returned report_id>
 build_partial_scm({"dataset_id": dataset_id, "report_id": report_id})
   -> model_id = <returned model_id>
@@ -143,7 +148,7 @@ identify_intervention({
 
 Only if the returned identification status is `IDENTIFIED`, request `estimate_causal_effect` with those same lineage IDs, the returned `identification_id`, and a justified numeric `target_value`. Set `single_regime_confirmed` to true only when the evidence supports that confirmation. Preserve any `UNSUPPORTED` or `INSUFFICIENT_DATA` result; do not invent an effect value.
 
-For the built-in simulator defaults, the known regime boundary is row 5,000 in a 10,000-row run. The corresponding explicit monitoring windows are `[0, 5000)` and `[5000, 10000)`. The discovery tool still consumes the full registered dataset, so do not pass that combined trace to discovery as if it were a single regime.
+For the built-in simulator defaults, `configs/simulator.yaml` sets `regime_shift_timestep` to row 5,000 in a 10,000-row run. A caller may explicitly supply that position as `known_boundary_positions: [5000]` when its source and row indexing authorize that metadata. Loading simulator data does not silently attach this value to discovery. The explicit monitoring windows are `[0, 5000)` and `[5000, 10000)`. A supplied boundary strictly inside the discovery window is reported as crossed; one at either endpoint is not. No boundary supplied inside a window is not proof of regime homogeneity and does not establish whether a causal mechanism changed.
 
 ## 9. Causal methodology
 
@@ -172,7 +177,7 @@ pytest tests/test_mcp_server.py -v
 pytest -q
 ```
 
-At this revision, the full suite contains 138 tests. The offline synthetic discovery benchmark can be run separately with:
+At this revision, the full suite contains 209 tests. The offline synthetic discovery benchmark can be run separately with:
 
 ```bash
 python scripts/benchmark_discovery.py --repeats 3 --samples 400
@@ -183,7 +188,7 @@ It writes `results/discovery_benchmark.json` by default and can overwrite that r
 ## 12. Limitations
 
 - Finite-sample conditional-independence tests can be unstable; rare binary failures, collinearity, numeric encoding, and temporal dependence can affect discovery.
-- Regime-monitor thresholds are heuristic effect-size cutoffs, not significance tests. The monitor compares supplied windows; discovery does not automatically detect or split regimes.
+- Regime-monitor thresholds are heuristic effect-size cutoffs, not significance tests. The monitor compares supplied windows and does not confirm homogeneity. Discovery does not automatically detect or split regimes; known-boundary evidence is limited to positions explicitly supplied by the caller and is distinct from monitoring and causal discovery results.
 - A discovered PAG represents uncertainty and ancestry under assumptions, not a verified physical mechanism or a real-world causal graph. The PC baseline additionally assumes causal sufficiency.
 - Effect estimation relies on an additive regression model and heuristic support diagnostics. The support heuristic does not establish positivity, and data-dependent or temporal assumptions may be violated.
 - Validation and benchmark results are synthetic only. No real industrial deployment or validation is claimed.

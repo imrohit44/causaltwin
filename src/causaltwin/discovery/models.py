@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
+
+from causaltwin._windows import RowWindowBoundaryEvidence
 
 EndpointMark = Literal["TAIL", "ARROW", "CIRCLE"]
 DiscoveryStatus = Literal["SUCCESS", "INSUFFICIENT_DATA"]
@@ -70,6 +72,9 @@ class DiscoveryReport:
     window_end_row: int | None = None
     window_timestamp_start: str | None = None
     window_timestamp_end: str | None = None
+    boundary_evidence: RowWindowBoundaryEvidence = field(
+        default_factory=RowWindowBoundaryEvidence
+    )
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the discovery report to a strictly JSON-safe dictionary."""
@@ -92,6 +97,7 @@ class DiscoveryReport:
             "assumptions": list(self.assumptions),
             "limitations": list(self.limitations),
             "reason": self.reason,
+            "boundary_evidence": self.boundary_evidence.to_dict(),
         }
         if (
             self.window_timestamp_start is not None
