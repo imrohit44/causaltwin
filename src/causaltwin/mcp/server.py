@@ -7,6 +7,7 @@ from importlib import resources
 import io
 import json
 import logging
+import math
 from pathlib import Path
 import sys
 import threading
@@ -159,6 +160,14 @@ class CausalTwinServer(FastMCP):
             description="Estimate a supported total causal contrast from registered artifacts.",
             structured_output=True,
         )(self._estimate_causal_effect)
+        self.tool(
+            name="investigate_failure",
+            description=(
+                "Run a session-scoped failure investigation through existing "
+                "quality, regime, discovery, identification, and estimation components."
+            ),
+            structured_output=True,
+        )(self._investigate_failure)
         self.resource(
             "causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph",
             name="causaltwin_graph",
@@ -727,6 +736,116 @@ class CausalTwinServer(FastMCP):
             "identification_id": identification_id,
             "estimate": estimate.to_dict(),
         }
+
+    def _investigate_failure(
+        self,
+        treatment: StrictStr,
+        outcome: StrictStr,
+        dataset_id: Annotated[
+            StrictStr,
+            Field(
+                description=(
+                    "Optional registered dataset ID. When omitted, the most "
+                    "recent dataset registered in this server session is used."
+                )
+            ),
+        ]
+        | None = None,
+        start_row: Annotated[
+            StrictInt,
+            Field(ge=0, description="Inclusive discovery-window row offset."),
+        ]
+        | None = None,
+        end_row: Annotated[
+            StrictInt,
+            Field(ge=0, description="Exclusive discovery-window row offset."),
+        ]
+        | None = None,
+        known_boundary_positions: Annotated[
+            list[StrictInt],
+            Field(
+                description=(
+                    "Optional caller-supplied known boundary positions. Omission "
+                    "means boundary assessment is unavailable; an empty list means "
+                    "assessment was available and no positions were supplied."
+                )
+            ),
+        ]
+        | None = None,
+        regime_reference_start: Annotated[
+            StrictInt, Field(ge=0, description="Inclusive reference-window start.")
+        ]
+        | None = None,
+        regime_reference_end: Annotated[
+            StrictInt, Field(ge=0, description="Exclusive reference-window end.")
+        ]
+        | None = None,
+        regime_current_start: Annotated[
+            StrictInt, Field(ge=0, description="Inclusive current-window start.")
+        ]
+        | None = None,
+        regime_current_end: Annotated[
+            StrictInt, Field(ge=0, description="Exclusive current-window end.")
+        ]
+        | None = None,
+        algorithm: Literal["fci", "pc"] | None = None,
+        ci_test: Literal["kci", "fisherz"] | None = None,
+        alpha: StrictFloat | None = None,
+        max_samples: StrictInt | None = None,
+        seed: StrictInt | None = None,
+        target_value: StrictFloat | None = None,
+        baseline_value: StrictFloat | None = None,
+        single_regime_confirmed: Annotated[
+            StrictBool,
+            Field(
+                description=(
+                    "Explicit caller confirmation of a single regime in the "
+                    "selected window. A STABLE monitor result does not imply this."
+                )
+            ),
+        ] = False,
+        temporal_continuity_confirmed: Annotated[
+            StrictBool,
+            Field(
+                description=(
+                    "Explicit caller confirmation that row order represents "
+                    "temporal continuity for block-bootstrap use."
+                )
+            ),
+        ] = False,
+    ) -> dict[str, Any]:
+        from causaltwin.mcp.investigation import investigate_failure
+
+        for name, value in (
+            ("target_value", target_value),
+            ("baseline_value", baseline_value),
+        ):
+            if value is not None and not math.isfinite(value):
+                raise ToolError(f"{name} must be finite.")
+
+        with _route_discovery_stdout_to_stderr():
+            return investigate_failure(
+                self.session_registry,
+                dataset_id=dataset_id,
+                treatment=treatment,
+                outcome=outcome,
+                start_row=start_row,
+                end_row=end_row,
+                known_boundary_positions=known_boundary_positions,
+                regime_reference_start=regime_reference_start,
+                regime_reference_end=regime_reference_end,
+                regime_current_start=regime_current_start,
+                regime_current_end=regime_current_end,
+                algorithm=algorithm,
+                ci_test=ci_test,
+                alpha=alpha,
+                max_samples=max_samples,
+                seed=seed,
+                target_value=target_value,
+                baseline_value=baseline_value,
+                single_regime_confirmed=single_regime_confirmed,
+                temporal_continuity_confirmed=temporal_continuity_confirmed,
+            )
 
     def _read_graph_resource(
         self,

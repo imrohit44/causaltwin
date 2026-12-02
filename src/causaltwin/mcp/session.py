@@ -67,6 +67,12 @@ class SessionRegistry:
         self._reports: dict[str, _ReportEntry] = {}
         self._scms: dict[str, _SCMEntry] = {}
         self._identifications: dict[str, _IdentificationEntry] = {}
+        self._current_dataset_id: str | None = None
+
+    @property
+    def current_dataset_id(self) -> str | None:
+        """Return the most recently registered dataset in this registry."""
+        return self._current_dataset_id
 
     def _next_handle(self, prefix: str, existing: dict[str, object]) -> str:
         while True:
@@ -99,6 +105,7 @@ class SessionRegistry:
         self._datasets[handle] = _DatasetEntry(
             dataset_id=handle, data=snapshot, fingerprint=fingerprint
         )
+        self._current_dataset_id = handle
         return handle
 
     def get_dataset(self, dataset_id: str) -> pd.DataFrame:

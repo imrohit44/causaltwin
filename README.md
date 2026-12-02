@@ -19,18 +19,19 @@ Correlation can help identify patterns, but correlated sensor readings alone do 
 
 ## 3. Architecture
 
-1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`.
+1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`. `investigate_failure` uses the most recently registered dataset by default; callers can supply a `dataset_id` to select another registered dataset.
 2. **Quality and regime monitoring:** `assess_data_quality` reports schema/value issues. `assess_regime_shift` compares two explicit, non-overlapping half-open row windows `[start, end)`. It does not modify or split the data.
 3. **Causal discovery:** `discover_causal_graph` uses the full registered dataset by default and accepts optional half-open row bounds `[start_row, end_row)`. It does not automatically detect or split regimes. Known-boundary evidence is assessed only when boundary positions are explicitly supplied by the caller; omission is reported as unavailable. Neither a missing boundary nor a stable regime-monitor result proves that a window is homogeneous.
 4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
 5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
 6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
+7. **Integrated investigation:** `investigate_failure` orchestrates the existing quality, optional regime comparison, windowed discovery, SCM, identification, and eligible estimation stages. It returns a structured report and skips downstream work when prerequisites fail. It does not choose treatment/outcome variables or infer missing regime windows; omitted regime windows are reported as unavailable. Estimation requires a supplied target and explicit single-regime confirmation.
 
 The registry is process-local and in-memory. Restarting the server clears registered datasets and artifacts, so IDs from an earlier process cannot be reused.
 
 ## 4. MCP capabilities
 
-The server registers these seven tools:
+The server registers these eight tools:
 
 | Tool | Purpose |
 |---|---|
@@ -41,6 +42,7 @@ The server registers these seven tools:
 | `build_partial_scm` | Build a conservative PartialSCM linked to a dataset and report. |
 | `identify_intervention` | Evaluate identification for a treatment/outcome pair. |
 | `estimate_causal_effect` | Estimate a supported total-effect contrast from a registered identification result. |
+| `investigate_failure` | Orchestrate an evidence-led investigation and return one structured report. |
 
 Read-only graph resource template:
 
@@ -107,6 +109,27 @@ For GitHub Copilot in VS Code, add this portable stdio entry to the Copilot MCP 
 Install CausalTwin into an environment whose `causaltwin-mcp` executable is on the MCP host process's `PATH`. If using a virtual environment that is not on that `PATH`, set `command` to its full entry-point path (for example, `.venv\Scripts\causaltwin-mcp.exe` on Windows or `.venv/bin/causaltwin-mcp` on macOS/Linux). This is a local process configuration; it does not connect to a hosted CausalTwin service.
 
 ## 8. Example investigation
+
+For an integrated investigation, report/model IDs are managed internally. Supply the treatment/outcome pair and only the windows and effect values supported by the investigation context:
+
+```text
+investigate_failure({
+  "treatment": "<supported variable>",
+  "outcome": "<supported variable>",
+  "dataset_id": "<optional registered dataset ID>",
+  "start_row": <optional inclusive discovery row>,
+  "end_row": <optional exclusive discovery row>,
+  "known_boundary_positions": [<optional caller-authorized positions>],
+  "regime_reference_start": <optional inclusive reference row>,
+  "regime_reference_end": <optional exclusive reference row>,
+  "regime_current_start": <optional inclusive current row>,
+  "regime_current_end": <optional exclusive current row>,
+  "target_value": <optional numeric treatment value>,
+  "single_regime_confirmed": false
+})
+```
+
+If no dataset ID is given, the most recently registered dataset in this server's in-memory registry is used. Regime-monitor windows must be supplied as a complete pair of reference/current windows; otherwise observational regime assessment is reported as unavailable. A missing target or unconfirmed stationarity causes estimation to be skipped, and a stable monitor result does not itself confirm stationarity.
 
 This sequence uses a local CSV that contains only the permitted observable columns. Replace the path and window boundaries with values supplied by the data owner; do not infer them from tool output. For discovery, the registered dataset must represent a homogeneous period. If a regime change is found, prepare a single-regime CSV and register that dataset separately before discovery.
 

@@ -277,6 +277,7 @@ def test_load_telemetry_csv_returns_registered_metadata(tmp_path) -> None:
         "build_partial_scm",
         "identify_intervention",
         "estimate_causal_effect",
+        "investigate_failure",
     ]
     metadata = _structured_result(
         _call_tool(server, {"source": "csv", "path": str(csv_path)})
@@ -1929,6 +1930,27 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "single_regime_confirmed",
                             "temporal_continuity_confirmed",
                         },
+                        "investigate_failure": {
+                            "treatment",
+                            "outcome",
+                            "dataset_id",
+                            "start_row",
+                            "end_row",
+                            "known_boundary_positions",
+                            "regime_reference_start",
+                            "regime_reference_end",
+                            "regime_current_start",
+                            "regime_current_end",
+                            "algorithm",
+                            "ci_test",
+                            "alpha",
+                            "max_samples",
+                            "seed",
+                            "target_value",
+                            "baseline_value",
+                            "single_regime_confirmed",
+                            "temporal_continuity_confirmed",
+                        },
                     }
                     assert set(tool_map) == set(expected_properties)
                     for name, properties in expected_properties.items():
@@ -1960,6 +1982,7 @@ def test_stdio_client_end_to_end_mcp_workflow() -> None:
                             "identification_id",
                             "target_value",
                         },
+                        "investigate_failure": {"treatment", "outcome"},
                     }
                     for name, required in expected_required.items():
                         assert set(tool_map[name].inputSchema["required"]) == required
@@ -2308,3 +2331,527 @@ def test_server_does_not_import_simulator_or_evaluation_modules() -> None:
     )
     assert completed.stdout == ""
     assert "Starting BK Orientation." in completed.stderr
+
+
+def _investigation_report(
+    data,
+    *,
+    start_row: int,
+    end_row: int,
+    known_boundary_positions=None,
+    status: str = "SUCCESS",
+    edges=None,
+):
+    from causaltwin._fingerprints import compute_dataset_fingerprint
+    from causaltwin._windows import assess_row_window_boundaries
+    from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
+
+    if edges is None:
+        edges = (
+            DiscoveredEdge(
+                "machine_load_setpoint",
+                "machine_load",
+                "TAIL",
+                "ARROW",
+                "machine_load_setpoint --> machine_load",
+            ),
+            DiscoveredEdge(
+                "machine_load",
+                "temperature",
+                "TAIL",
+                "ARROW",
+                "machine_load --> temperature",
+            ),
+        )
+    selected_rows = end_row - start_row
+    return DiscoveryReport(
+        status=status,
+        algorithm="fci",
+        ci_test="kci",
+        alpha=0.05,
+        n_rows_input=len(data),
+        n_rows_used=selected_rows,
+        variables=(
+            "machine_load_setpoint",
+            "machine_load",
+            "temperature",
+        ),
+        edges=tuple(edges),
+        sampling_strategy="uniform_random",
+        subsampled=False,
+        regime_label=None,
+        enforce_setpoint_tiers=False,
+        assumptions=("Deterministic MCP integration fixture.",),
+        limitations=("Fixture graph is not a physical mechanism claim.",),
+        n_rows_window=selected_rows,
+        window_start_row=start_row,
+        window_end_row=end_row,
+        boundary_evidence=assess_row_window_boundaries(
+            len(data),
+            start_row=start_row,
+            end_row=end_row,
+            boundary_positions=known_boundary_positions,
+        ),
+        source_dataset_fingerprint=compute_dataset_fingerprint(data),
+    )
+
+
+def _patch_investigation_discovery(monkeypatch, report_factory, *, calls=None):
+    from causaltwin.mcp import investigation as investigation_module
+
+    if calls is None:
+        calls = []
+
+    def fake_discover(
+        self,
+        data,
+        regime_label=None,
+        *,
+        start_row=None,
+        end_row=None,
+        known_boundary_positions=None,
+    ):
+        _ = self, regime_label
+        calls.append(
+            {
+                "start_row": start_row,
+                "end_row": end_row,
+                "known_boundary_positions": known_boundary_positions,
+                "row_count": len(data),
+            }
+        )
+        return report_factory(
+            data,
+            start_row=0 if start_row is None else start_row,
+            end_row=len(data) if end_row is None else end_row,
+            known_boundary_positions=known_boundary_positions,
+        )
+
+    monkeypatch.setattr(
+        investigation_module.CausalDiscoveryEngine, "discover", fake_discover
+    )
+    return calls
+
+
+def _fail_if_investigation_stage_runs(message):
+    def fail(*args, **kwargs):
+        _ = args, kwargs
+        pytest.fail(message)
+
+    return fail
+
+
+def _call_investigation_tool(server, arguments: dict[str, object]):
+    return asyncio.run(server.call_tool("investigate_failure", arguments))
+
+
+def test_investigate_failure_runs_and_serializes_the_complete_workflow(
+    monkeypatch,
+) -> None:
+    import json
+
+    server = server_module.create_server()
+    data = _quality_dataframe(80)
+    dataset_id = server.session_registry.register_dataset(data)
+
+    def report_with_known_boundary(source, **kwargs):
+        kwargs["known_boundary_positions"] = [40]
+        return _investigation_report(source, **kwargs)
+
+    calls = _patch_investigation_discovery(
+        monkeypatch,
+        report_with_known_boundary,
+    )
+
+    tools = asyncio.run(server.list_tools())
+    tool = next(tool for tool in tools if tool.name == "investigate_failure")
+    assert set(tool.inputSchema["required"]) == {"treatment", "outcome"}
+    assert "report_id" not in tool.inputSchema["properties"]
+    assert "model_id" not in tool.inputSchema["properties"]
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "start_row": 5,
+                "end_row": 75,
+                "known_boundary_positions": [40],
+                "regime_reference_start": 0,
+                "regime_reference_end": 30,
+                "regime_current_start": 30,
+                "regime_current_end": 60,
+                "target_value": 0.6,
+                "baseline_value": 0.5,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+
+    assert calls == [
+        {
+            "start_row": 5,
+            "end_row": 75,
+            "known_boundary_positions": [40],
+            "row_count": 80,
+        }
+    ]
+    assert result["dataset"]["dataset_id"] == dataset_id
+    assert result["dataset"]["row_count"] == 80
+    assert result["data_quality"]["status"] in {"PASS", "WARNING"}
+    assert result["regime_assessment"]["observational"]["status"] in {
+        "STABLE",
+        "CHANGE_DETECTED",
+        "INSUFFICIENT_DATA",
+    }
+    assert result["regime_assessment"]["known_boundary_evidence"][
+        "boundary_positions"
+    ] == [40]
+    assert result["discovery"]["report"]["window_start_row"] == 5
+    assert result["discovery"]["report"]["window_end_row"] == 75
+    assert result["discovery"]["model_id"]
+    assert result["interventions"]["candidates"][0]["identification"]["status"] == (
+        "IDENTIFIED"
+    )
+    assert result["effect_estimates"][0]["status"] == "ESTIMATED"
+    assert all(
+        item["status"] in {"COMPLETED", "INSUFFICIENT_DATA", "UNAVAILABLE"}
+        for item in result["stage_status"].values()
+    )
+    json.dumps(result, allow_nan=False)
+
+
+def test_investigate_failure_reports_missing_telemetry_and_session_isolation(
+    monkeypatch,
+) -> None:
+    server_a = server_module.create_server()
+    server_b = server_module.create_server()
+    dataset_a = server_a.session_registry.register_dataset(_quality_dataframe(40))
+    dataset_a_current = server_a.session_registry.register_dataset(
+        _quality_dataframe(45)
+    )
+    data_b = _quality_dataframe(50)
+    dataset_b = server_b.session_registry.register_dataset(data_b)
+    assert dataset_a != dataset_a_current != dataset_b
+
+    missing = _structured_result(
+        _call_investigation_tool(
+            server_module.create_server(),
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert missing["stage_status"]["telemetry"]["status"] == "FAILED"
+    assert missing["stage_status"]["data_quality"]["status"] == "SKIPPED"
+
+    calls = _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+    result_a = _structured_result(
+        _call_investigation_tool(
+            server_a,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+            },
+        )
+    )
+    result_b = _structured_result(
+        _call_investigation_tool(
+            server_b,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+            },
+        )
+    )
+    assert result_a["dataset"]["dataset_id"] == dataset_a_current
+    assert result_b["dataset"]["dataset_id"] == dataset_b
+    assert result_a["dataset"]["row_count"] == 45
+    assert result_b["dataset"]["row_count"] == 50
+    explicit_a = _structured_result(
+        _call_investigation_tool(
+            server_a,
+            {
+                "dataset_id": dataset_a,
+                "treatment": "machine_load",
+                "outcome": "temperature",
+            },
+        )
+    )
+    assert explicit_a["dataset"]["dataset_id"] == dataset_a
+    assert explicit_a["dataset"]["row_count"] == 40
+    assert len(calls) == 3
+
+
+def test_investigate_failure_stops_after_quality_failure_and_invalid_window(
+    monkeypatch,
+) -> None:
+    server = server_module.create_server()
+    invalid_data = _quality_dataframe(40, invalid_temperature=True)
+    server.session_registry.register_dataset(invalid_data)
+    discovery_calls = _patch_investigation_discovery(
+        monkeypatch,
+        _fail_if_investigation_stage_runs(
+            "Discovery must not run after data-quality failure."
+        ),
+    )
+
+    quality_failure = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert quality_failure["data_quality"]["status"] == "FAIL"
+    assert quality_failure["stage_status"]["discovery"]["status"] == "SKIPPED"
+    assert discovery_calls == []
+
+    valid_server = server_module.create_server()
+    valid_server.session_registry.register_dataset(_quality_dataframe(40))
+    invalid_window = _structured_result(
+        _call_investigation_tool(
+            valid_server,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "start_row": 20,
+                "end_row": 20,
+            },
+        )
+    )
+    assert invalid_window["stage_status"]["discovery_window"]["status"] == "FAILED"
+    assert invalid_window["stage_status"]["discovery"]["status"] == "SKIPPED"
+    assert discovery_calls == []
+
+
+def test_investigate_failure_keeps_boundary_and_regime_unavailability_explicit(
+    monkeypatch,
+) -> None:
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert result["regime_assessment"]["observational"]["status"] == "UNAVAILABLE"
+    assert result["stage_status"]["regime_assessment"]["status"] == "UNAVAILABLE"
+    assert result["regime_assessment"]["known_boundary_evidence"] == {
+        "assessment_available": False,
+        "crosses_known_boundary": None,
+        "boundary_positions": [],
+        "explanation": result["discovery"]["report"]["boundary_evidence"][
+            "explanation"
+        ],
+    }
+
+
+def test_investigate_failure_stops_when_discovery_raises(monkeypatch) -> None:
+    from causaltwin.mcp import investigation as investigation_module
+
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+
+    def fail_discovery(
+        self,
+        data,
+        regime_label=None,
+        *,
+        start_row=None,
+        end_row=None,
+        known_boundary_positions=None,
+    ):
+        _ = self, data, regime_label, start_row, end_row, known_boundary_positions
+        raise ValueError("fixture discovery failure")
+
+    monkeypatch.setattr(
+        investigation_module.CausalDiscoveryEngine, "discover", fail_discovery
+    )
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert result["stage_status"]["discovery"]["status"] == "FAILED"
+    assert "fixture discovery failure" in result["stage_status"]["discovery"]["reason"]
+    assert result["stage_status"]["scm_construction"]["status"] == "SKIPPED"
+
+
+def test_investigate_failure_abstains_after_insufficient_discovery_or_identification(
+    monkeypatch,
+) -> None:
+    from causaltwin.discovery.models import DiscoveredEdge
+    from causaltwin.mcp import investigation as investigation_module
+
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(
+            source, **kwargs, status="INSUFFICIENT_DATA", edges=()
+        ),
+    )
+    scm_calls = []
+    real_fit = investigation_module.SCMBuilder.fit
+
+    def fail_if_scm_build_runs(*_args, **_kwargs):
+        _ = _args, _kwargs
+        scm_calls.append(True)
+        raise AssertionError("SCM construction must stop after insufficient discovery.")
+
+    monkeypatch.setattr(
+        investigation_module.SCMBuilder,
+        "fit",
+        fail_if_scm_build_runs,
+    )
+
+    insufficient = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert insufficient["stage_status"]["discovery"]["status"] == (
+        "INSUFFICIENT_DATA"
+    )
+    assert insufficient["stage_status"]["scm_construction"]["status"] == "SKIPPED"
+    assert scm_calls == []
+    monkeypatch.setattr(investigation_module.SCMBuilder, "fit", real_fit)
+
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+    no_path = _investigation_report(
+        _quality_dataframe(40),
+        start_row=0,
+        end_row=40,
+        edges=(
+            DiscoveredEdge(
+                "machine_load_setpoint",
+                "machine_load",
+                "TAIL",
+                "TAIL",
+                "machine_load_setpoint --- machine_load",
+            ),
+        ),
+    )
+    def return_no_path(source, **kwargs):
+        _ = source, kwargs
+        return no_path
+
+    _patch_investigation_discovery(monkeypatch, return_no_path)
+    monkeypatch.setattr(
+        investigation_module.CausalEffectEstimator,
+        "estimate",
+        _fail_if_investigation_stage_runs(
+            "Estimation must not run after identification abstains."
+        ),
+    )
+    abstained = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "target_value": 0.6,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert abstained["stage_status"]["intervention_identification"]["status"] == (
+        "ABSTAINED"
+    )
+    assert abstained["stage_status"]["effect_estimation"]["status"] == "SKIPPED"
+    assert abstained["effect_estimates"][0]["status"] == "SKIPPED"
+
+
+def test_investigate_failure_consistency_failure_prevents_estimation(
+    monkeypatch,
+) -> None:
+    from dataclasses import replace
+
+    from causaltwin.mcp import investigation as investigation_module
+
+    server = server_module.create_server()
+    data = _quality_dataframe(40)
+    server.session_registry.register_dataset(data)
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(source, **kwargs),
+    )
+    real_fit = investigation_module.SCMBuilder.fit
+
+    def build_from_different_report(self, source, report, **kwargs):
+        mismatched = replace(
+            report,
+            limitations=("Changed lineage for consistency test.",),
+        )
+        return real_fit(self, source, mismatched, **kwargs)
+
+    monkeypatch.setattr(
+        investigation_module.SCMBuilder, "fit", build_from_different_report
+    )
+    monkeypatch.setattr(
+        investigation_module.CausalEffectEstimator,
+        "estimate",
+        _fail_if_investigation_stage_runs(
+            "Estimation must not run after report/SCM validation fails."
+        ),
+    )
+
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {
+                "treatment": "machine_load",
+                "outcome": "temperature",
+                "target_value": 0.6,
+                "single_regime_confirmed": True,
+            },
+        )
+    )
+    assert result["stage_status"]["scm_construction"]["status"] == "FAILED"
+    assert "lineage validation failed" in result["stage_status"][
+        "scm_construction"
+    ]["reason"]
+    assert result["stage_status"]["intervention_identification"]["status"] == (
+        "SKIPPED"
+    )
+
+
+def test_investigate_failure_does_not_import_simulator_ground_truth(
+    monkeypatch,
+) -> None:
+    import builtins
+
+    server = server_module.create_server()
+    server.session_registry.register_dataset(_quality_dataframe(40))
+    _patch_investigation_discovery(
+        monkeypatch,
+        lambda source, **kwargs: _investigation_report(
+            source, **kwargs, status="INSUFFICIENT_DATA", edges=()
+        ),
+    )
+    original_import = builtins.__import__
+
+    def guard_ground_truth(name, *args, **kwargs):
+        if name == "causaltwin.engine.ground_truth":
+            raise AssertionError("Runtime investigation accessed simulator ground truth.")
+        return original_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", guard_ground_truth)
+    result = _structured_result(
+        _call_investigation_tool(
+            server,
+            {"treatment": "machine_load", "outcome": "temperature"},
+        )
+    )
+    assert result["stage_status"]["discovery"]["status"] == "INSUFFICIENT_DATA"
