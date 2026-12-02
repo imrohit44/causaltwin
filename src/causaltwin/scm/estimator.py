@@ -11,6 +11,11 @@ from typing import Any, Literal
 import numpy as np
 import pandas as pd
 
+from causaltwin.discovery.models import DiscoveryReport
+from causaltwin.scm.consistency import (
+    validate_discovery_scm_consistency,
+    validate_partial_scm_integrity,
+)
 from causaltwin.scm.builder import compute_dataset_fingerprint
 from causaltwin.scm.identifier import InterventionIdentificationResult
 from causaltwin.scm.models import (
@@ -339,6 +344,7 @@ class CausalEffectEstimator:
         baseline_value: float | None = None,
         single_regime_confirmed: bool = False,
         temporal_continuity_confirmed: bool = False,
+        discovery_report: DiscoveryReport | None = None,
     ) -> CausalEffectEstimate:
         """Estimate total causal contrast Delta(target, baseline) under formal GAC."""
         if not isinstance(data, pd.DataFrame):
@@ -347,6 +353,10 @@ class CausalEffectEstimator:
             raise TypeError("identification must be an InterventionIdentificationResult.")
         if not isinstance(scm, PartialSCM):
             raise TypeError("scm must be a PartialSCM.")
+
+        validate_partial_scm_integrity(scm)
+        if discovery_report is not None:
+            validate_discovery_scm_consistency(discovery_report, scm)
 
         t_val = _require_finite_float("target_value", target_value)
         b_val_arg = (

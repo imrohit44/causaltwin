@@ -219,17 +219,16 @@ def test_bow_and_front_door_return_unsupported_not_not_identified() -> None:
     assert res_fd.rigour == "UNSUPPORTED"
 
     # Bow graph: V --> X --> Y with X <-> Y
-    rep_bow, scm_bow = _build_report_and_scm(
-        ("V", "X", "Y"),
-        (
-            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
-            DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
-            DiscoveredEdge("X", "Y", "ARROW", "ARROW", "X <-> Y"),
-        ),
-    )
-    # Duplicate edge between X and Y raises ValueError cleanly
+    # A bow is not a valid single-edge-per-adjacency PAG representation.
     with pytest.raises(ValueError, match="Duplicate edge"):
-        identifier.identify(scm_bow, rep_bow, "X", "Y")
+        _build_report_and_scm(
+            ("V", "X", "Y"),
+            (
+                DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+                DiscoveredEdge("X", "Y", "TAIL", "ARROW", "X --> Y"),
+                DiscoveredEdge("X", "Y", "ARROW", "ARROW", "X <-> Y"),
+            ),
+        )
 
 
 def test_insufficient_missing_undirected_direct_and_mismatch_errors() -> None:

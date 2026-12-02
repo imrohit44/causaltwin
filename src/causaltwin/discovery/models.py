@@ -75,6 +75,7 @@ class DiscoveryReport:
     boundary_evidence: RowWindowBoundaryEvidence = field(
         default_factory=RowWindowBoundaryEvidence
     )
+    source_dataset_fingerprint: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the discovery report to a strictly JSON-safe dictionary."""
@@ -98,6 +99,7 @@ class DiscoveryReport:
             "limitations": list(self.limitations),
             "reason": self.reason,
             "boundary_evidence": self.boundary_evidence.to_dict(),
+            "source_dataset_fingerprint": self.source_dataset_fingerprint,
         }
         if (
             self.window_timestamp_start is not None

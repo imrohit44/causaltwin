@@ -259,6 +259,8 @@ def test_deterministic_subsampling_and_immutability() -> None:
 def test_discovery_uses_full_data_by_default_and_reports_window_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from causaltwin._fingerprints import compute_dataset_fingerprint
+
     df = _make_synthetic_telemetry(n_rows=60)
     original = df.copy(deep=True)
     matrices: list[np.ndarray] = []
@@ -278,6 +280,7 @@ def test_discovery_uses_full_data_by_default_and_reports_window_metadata(
     assert report.n_rows_window == len(df)
     assert report.window_start_row == 0
     assert report.window_end_row == len(df)
+    assert report.source_dataset_fingerprint == compute_dataset_fingerprint(df)
     assert "window_timestamp_start" not in report.to_dict()
     assert "window_timestamp_end" not in report.to_dict()
     pd.testing.assert_frame_equal(df, original)

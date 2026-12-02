@@ -11,6 +11,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from causaltwin._windows import (
+    RowWindowBoundaryEvidence,
+    assess_row_window_boundaries,
+)
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.scm import (
     DataProvenance,
@@ -19,6 +23,10 @@ from causaltwin.scm import (
     SCMBuilder,
     VariableModel,
     compute_dataset_fingerprint,
+)
+from causaltwin.scm.consistency import (
+    validate_discovery_scm_consistency,
+    validate_partial_scm_integrity,
 )
 from causaltwin.scm.models import _freeze_value
 
@@ -79,6 +87,32 @@ def test_pag_translation_all_endpoints_and_directions() -> None:
 
     assert isinstance(scm, PartialSCM)
     assert scm.status == "ANCESTRAL_ONLY"
+    assert scm.variables == report.variables
+    assert tuple(scm.variable_models) == report.variables
+    assert scm.discovery_metadata.graph_edges is not None
+    assert tuple(
+        (
+            edge.source,
+            edge.target,
+            edge.source_endpoint,
+            edge.target_endpoint,
+            edge.notation,
+        )
+        for edge in scm.discovery_metadata.graph_edges
+    ) == tuple(
+        (
+            edge.source,
+            edge.target,
+            edge.source_endpoint,
+            edge.target_endpoint,
+            edge.notation,
+        )
+        for edge in report.edges
+    )
+    assert scm.discovery_metadata.boundary_evidence == report.boundary_evidence
+    assert scm.discovery_metadata.boundary_evidence.assessment_available is False
+    assert scm.discovery_metadata.boundary_evidence.crosses_known_boundary is None
+    validate_discovery_scm_consistency(report, scm)
 
     # Definite ancestry direction preserved; mechanism_parents remains empty
     vm_mid = scm.variable_models["x_mid"]
@@ -242,6 +276,108 @@ def test_scm_uses_selected_window_but_preserves_full_source_provenance() -> None
     assert summary.n_total == len(selected)
     assert summary.mean == pytest.approx(float(selected["x_root"].mean()))
     pd.testing.assert_frame_equal(df, original)
+
+
+def test_scm_preserves_available_boundary_evidence_and_rejects_source_mismatch() -> None:
+    df = _make_telemetry(n_rows=50, seed=25)
+    evidence = assess_row_window_boundaries(50, 0, 50, (25,))
+    report = replace(
+        _make_discovery_report(tuple(df.columns), (), n_rows=len(df)),
+        boundary_evidence=evidence,
+        source_dataset_fingerprint=compute_dataset_fingerprint(df),
+    )
+
+    scm = SCMBuilder().fit(df, report)
+
+    assert scm.discovery_metadata.boundary_evidence == evidence
+    assert scm.discovery_metadata.source_dataset_fingerprint == compute_dataset_fingerprint(df)
+    assert scm.discovery_metadata.discovery_report_fingerprint is not None
+    serialized_metadata = scm.to_dict()["discovery_metadata"]
+    assert serialized_metadata["boundary_evidence"] == evidence.to_dict()
+    assert serialized_metadata["graph_edges"] == []
+
+    with pytest.raises(ValueError, match="source dataset fingerprint"):
+        SCMBuilder().fit(_make_telemetry(n_rows=50, seed=26), report)
+
+
+def test_consistency_rejects_duplicate_variables_and_graph_conversion_changes() -> None:
+    df = _make_telemetry(n_rows=50, seed=27)
+    variables = tuple(df.columns)
+    report = _make_discovery_report(
+        variables,
+        (
+            DiscoveredEdge("x_root", "x_mid", "CIRCLE", "ARROW", "x_root o-> x_mid"),
+            DiscoveredEdge("x_ambig", "x_conf_a", "CIRCLE", "CIRCLE", "x_ambig o-o x_conf_a"),
+        ),
+        n_rows=len(df),
+    )
+    scm = SCMBuilder().fit(df, report)
+
+    with pytest.raises(ValueError, match="duplicate variables"):
+        SCMBuilder().fit(df, replace(report, variables=(*variables, variables[0])))
+    with pytest.raises(ValueError, match="missing from source data"):
+        SCMBuilder().fit(df.drop(columns=["x_iso"]), report)
+    with pytest.raises(ValueError, match="missing from source data"):
+        SCMBuilder().fit(
+            df,
+            replace(report, variables=(*variables, "unexpected_variable")),
+        )
+
+    reordered_scm = replace(scm, variables=tuple(reversed(scm.variables)))
+    with pytest.raises(ValueError, match="variable_models keys"):
+        validate_partial_scm_integrity(reordered_scm)
+    duplicate_scm = replace(scm, variables=(*scm.variables, scm.variables[0]))
+    with pytest.raises(ValueError, match="duplicate variables"):
+        validate_partial_scm_integrity(duplicate_scm)
+
+    graph_edges = scm.discovery_metadata.graph_edges
+    assert graph_edges is not None
+    changed_snapshot = replace(
+        scm.discovery_metadata,
+        graph_edges=graph_edges[:-1],
+    )
+    with pytest.raises(ValueError, match="graph snapshot"):
+        validate_partial_scm_integrity(
+            replace(scm, discovery_metadata=changed_snapshot)
+        )
+    with pytest.raises(ValueError, match="graph edges/endpoints"):
+        validate_discovery_scm_consistency(
+            replace(report, edges=report.edges[:-1]),
+            scm,
+        )
+
+    selected_report = replace(
+        report,
+        n_rows_used=20,
+        n_rows_window=20,
+        window_start_row=10,
+        window_end_row=30,
+    )
+    with pytest.raises(ValueError, match="window"):
+        validate_discovery_scm_consistency(selected_report, scm)
+
+
+def test_legacy_full_report_and_model_remain_valid_when_unambiguous() -> None:
+    df = _make_telemetry(n_rows=50, seed=28)
+    report = _make_discovery_report(
+        tuple(df.columns),
+        (DiscoveredEdge("x_root", "x_mid", "TAIL", "ARROW", "x_root --> x_mid"),),
+        n_rows=len(df),
+    )
+    scm = SCMBuilder().fit(df, report)
+    legacy_metadata = replace(
+        scm.discovery_metadata,
+        n_rows_window=None,
+        window_start_row=None,
+        window_end_row=None,
+        source_dataset_fingerprint=None,
+        discovery_report_fingerprint=None,
+        graph_edges=None,
+        boundary_evidence=RowWindowBoundaryEvidence(),
+    )
+    legacy_scm = replace(scm, discovery_metadata=legacy_metadata)
+
+    validate_discovery_scm_consistency(report, legacy_scm)
 
 
 def test_scm_model_ids_distinguish_windows_of_the_same_source() -> None:

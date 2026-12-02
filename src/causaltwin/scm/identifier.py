@@ -8,6 +8,7 @@ import json
 from typing import Any, Collection, Literal
 
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport, EndpointMark
+from causaltwin.scm.consistency import validate_discovery_scm_consistency
 from causaltwin.scm.models import PartialSCM
 
 IdentificationStatus = Literal[
@@ -357,25 +358,8 @@ def is_valid_adjustment_set(
 def _verify_scm_report_compatibility(
     scm: PartialSCM, discovery_report: DiscoveryReport
 ) -> None:
-    """Verify PartialSCM and DiscoveryReport match in metadata and variables."""
-    if scm.variables != discovery_report.variables:
-        raise ValueError(
-            "PartialSCM.variables does not match DiscoveryReport.variables."
-        )
-    meta = scm.discovery_metadata
-    if (
-        meta.status != discovery_report.status
-        or meta.algorithm != discovery_report.algorithm
-        or meta.ci_test != discovery_report.ci_test
-        or meta.alpha != discovery_report.alpha
-        or meta.n_rows_input != discovery_report.n_rows_input
-        or meta.n_rows_used != discovery_report.n_rows_used
-        or meta.enforce_setpoint_tiers != discovery_report.enforce_setpoint_tiers
-        or meta.regime_label != discovery_report.regime_label
-    ):
-        raise ValueError(
-            "PartialSCM.discovery_metadata does not match the supplied DiscoveryReport."
-        )
+    """Verify that the SCM preserves the supplied report's graph and lineage."""
+    validate_discovery_scm_consistency(discovery_report, scm)
 
 
 class InterventionIdentifier:

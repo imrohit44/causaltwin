@@ -242,6 +242,7 @@ def test_estimator_uses_the_scm_selected_window_and_rejects_invalid_metadata() -
         scm,
         target_value=float(selected["X"].mean()),
         single_regime_confirmed=True,
+        discovery_report=report,
     )
 
     assert estimate.status == "ESTIMATED"
@@ -265,6 +266,42 @@ def test_estimator_uses_the_scm_selected_window_and_rejects_invalid_metadata() -
             inconsistent_scm,
             target_value=float(selected["X"].mean()),
             single_regime_confirmed=True,
+        )
+
+
+def test_estimator_rejects_report_mismatch_before_regression_or_bootstrap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    df, edges = _make_confounded_continuous_df(n_rows=120, seed=112)
+    report, scm = _build_pipeline_inputs(df, edges)
+    identification = InterventionIdentifier().identify(scm, report, "X", "Y")
+    mismatched_report = replace(
+        report,
+        limitations=("A different discovery report.",),
+    )
+
+    def fail_if_estimation_runs(*_args: object, **_kwargs: object) -> object:
+        raise AssertionError("Numerical estimation must not run after lineage failure.")
+
+    monkeypatch.setattr(
+        estimator_module, "_fit_ols_g_computation", fail_if_estimation_runs
+    )
+    monkeypatch.setattr(
+        estimator_module, "_fit_logistic_irls_g_computation",
+        fail_if_estimation_runs,
+    )
+    monkeypatch.setattr(
+        estimator_module.np.random, "default_rng", fail_if_estimation_runs
+    )
+
+    with pytest.raises(ValueError, match="report fingerprint"):
+        CausalEffectEstimator(EffectEstimatorConfig(n_bootstrap=10)).estimate(
+            df,
+            identification,
+            scm,
+            target_value=0.5,
+            single_regime_confirmed=True,
+            discovery_report=mismatched_report,
         )
 
 

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from causaltwin._windows import assess_row_window_boundaries
 from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.mcp import SessionRegistry
 from causaltwin.scm.builder import compute_dataset_fingerprint
@@ -77,7 +78,10 @@ def test_register_retrieve_round_trips_and_dataframe_exact_preservation() -> Non
     assert type(got_report) is type(report)
     assert got_report == report
     assert got_report is not report
+    assert got_report.boundary_evidence == report.boundary_evidence
+    assert got_report.boundary_evidence.assessment_available is False
     assert reg.get_scm(mod_id, dataset_id=ds_id, report_id=rep_id) is scm
+    assert scm.discovery_metadata.boundary_evidence == report.boundary_evidence
     got_ident = reg.get_identification(
         id_id, model_id=mod_id, report_id=rep_id, dataset_id=ds_id
     )
@@ -151,6 +155,71 @@ def test_register_scm_rejects_report_with_a_different_window() -> None:
     assert reg.register_scm(
         scm, dataset_id=dataset_id, report_id=first_report_id
     ) == scm.model_id
+
+
+def test_registry_rejects_graph_and_report_lineage_mismatches() -> None:
+    reg = SessionRegistry()
+    df = _make_sample_df()
+    report = _make_report(df)
+    graph_mismatch = replace(
+        report,
+        edges=(
+            DiscoveredEdge("V", "X", "TAIL", "ARROW", "V --> X"),
+            DiscoveredEdge("X", "Y", "CIRCLE", "ARROW", "X o-> Y"),
+        ),
+    )
+    metadata_mismatch = replace(
+        report,
+        limitations=("Different report limitation.",),
+    )
+    scm = SCMBuilder().fit(df, report)
+
+    dataset_id = reg.register_dataset(df)
+    report_id = reg.register_report(report, dataset_id=dataset_id)
+    graph_report_id = reg.register_report(graph_mismatch, dataset_id=dataset_id)
+    metadata_report_id = reg.register_report(
+        metadata_mismatch, dataset_id=dataset_id
+    )
+
+    with pytest.raises(ValueError, match="graph edges/endpoints"):
+        reg.register_scm(
+            scm, dataset_id=dataset_id, report_id=graph_report_id
+        )
+    with pytest.raises(ValueError, match="report fingerprint"):
+        reg.register_scm(
+            scm, dataset_id=dataset_id, report_id=metadata_report_id
+        )
+    assert reg.register_scm(
+        scm, dataset_id=dataset_id, report_id=report_id
+    ) == scm.model_id
+
+    mismatched_source_report = replace(
+        report, source_dataset_fingerprint="not-the-registered-fingerprint"
+    )
+    with pytest.raises(ValueError, match="source dataset fingerprint"):
+        reg.register_report(
+            mismatched_source_report, dataset_id=dataset_id
+        )
+
+
+def test_registry_and_scm_preserve_available_boundary_evidence() -> None:
+    reg = SessionRegistry()
+    df = _make_sample_df()
+    base_report = _make_report(df)
+    evidence = assess_row_window_boundaries(
+        len(df), 0, len(df), (len(df) // 2,)
+    )
+    report = replace(base_report, boundary_evidence=evidence)
+    scm = SCMBuilder().fit(df, report)
+
+    dataset_id = reg.register_dataset(df)
+    report_id = reg.register_report(report, dataset_id=dataset_id)
+    model_id = reg.register_scm(
+        scm, dataset_id=dataset_id, report_id=report_id
+    )
+
+    assert reg.get_report(report_id).boundary_evidence == evidence
+    assert reg.get_scm(model_id).discovery_metadata.boundary_evidence == evidence
 
 
 def test_dataset_snapshot_isolated_from_original_and_retrieved_copies() -> None:
@@ -230,8 +299,8 @@ def test_mutable_nested_report_and_identification_values_are_isolated() -> None:
         edges=report_edges,
         assumptions=report_assumptions,
     )
-    scm = SCMBuilder().fit(df, base_report)
-    ident = InterventionIdentifier().identify(scm, base_report, "X", "Y")
+    scm = SCMBuilder().fit(df, report)
+    ident = InterventionIdentifier().identify(scm, report, "X", "Y")
     ident_assumptions = ["original identification assumption"]
     ident_reasoning = ["original reasoning"]
     ident = replace(

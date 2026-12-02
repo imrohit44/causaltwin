@@ -1066,23 +1066,16 @@ def test_mcp_build_and_estimate_use_the_discovery_report_window() -> None:
     )
 
 
-def test_build_partial_scm_rejects_incomplete_window_metadata() -> None:
+def test_registry_rejects_incomplete_window_metadata() -> None:
     from dataclasses import replace
-
-    from mcp.server.fastmcp.exceptions import ToolError
 
     server = server_module.create_server()
     data = _quality_dataframe(40)
     report = replace(_make_discovery_report(data), n_rows_window=20)
     dataset_id = server.session_registry.register_dataset(data)
-    report_id = server.session_registry.register_report(
-        report, dataset_id=dataset_id
-    )
 
-    with pytest.raises(ToolError, match="Discovery window metadata must include"):
-        _call_scm_tool(
-            server, {"dataset_id": dataset_id, "report_id": report_id}
-        )
+    with pytest.raises(ValueError, match="Discovery window metadata must include"):
+        server.session_registry.register_report(report, dataset_id=dataset_id)
 
 
 def test_build_partial_scm_rejects_unknown_and_mismatched_lineage() -> None:

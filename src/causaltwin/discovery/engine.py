@@ -21,6 +21,7 @@ from causaltwin.discovery.models import (
     format_edge_notation,
 )
 from causaltwin._telemetry import OBSERVABLE_COLUMNS, OperatingLimitsConfig
+from causaltwin._fingerprints import compute_dataset_fingerprint
 from causaltwin._windows import (
     assess_row_window_boundaries,
     normalize_row_window,
@@ -227,6 +228,7 @@ class CausalDiscoveryEngine:
         )
         window_data = data.iloc[window_start:window_end]
         self._validate_input(window_data)
+        source_dataset_fingerprint = compute_dataset_fingerprint(data)
 
         window_index = window_data.index
         window_timestamp_start: str | None = None
@@ -246,6 +248,7 @@ class CausalDiscoveryEngine:
             "window_timestamp_start": window_timestamp_start,
             "window_timestamp_end": window_timestamp_end,
             "boundary_evidence": boundary_evidence,
+            "source_dataset_fingerprint": source_dataset_fingerprint,
         }
 
         variables = self._select_variables()

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import math
 from types import MappingProxyType
 from typing import Any, Literal
 
 import numpy as np
 
-from causaltwin._windows import normalize_row_window
+from causaltwin._windows import RowWindowBoundaryEvidence, normalize_row_window
 
 MechanismStatus = Literal[
     "ANCESTRAL_ONLY",
@@ -50,7 +50,9 @@ def _freeze_value(value: Any) -> Any:
             str,
             type(None),
             DataProvenance,
+            DiscoveryEdgeMetadata,
             DiscoveryMetadata,
+            RowWindowBoundaryEvidence,
             AncestralSpec,
             ObservationalSummary,
             VariableModel,
@@ -158,6 +160,27 @@ def _resolve_discovery_window(
 
 
 @dataclass(frozen=True)
+class DiscoveryEdgeMetadata:
+    """Exact endpoint-preserving edge snapshot copied from a DiscoveryReport."""
+
+    source: str
+    target: str
+    source_endpoint: str
+    target_endpoint: str
+    notation: str
+
+    def to_dict(self) -> dict[str, str]:
+        """Return a fresh JSON-safe edge representation."""
+        return {
+            "source": self.source,
+            "target": self.target,
+            "source_endpoint": self.source_endpoint,
+            "target_endpoint": self.target_endpoint,
+            "notation": self.notation,
+        }
+
+
+@dataclass(frozen=True)
 class DiscoveryMetadata:
     """Metadata copied from DiscoveryReport without internal library objects."""
 
@@ -172,10 +195,18 @@ class DiscoveryMetadata:
     n_rows_window: int | None = None
     window_start_row: int | None = None
     window_end_row: int | None = None
+    source_dataset_fingerprint: str | None = None
+    discovery_report_fingerprint: str | None = None
+    graph_edges: tuple[DiscoveryEdgeMetadata, ...] | None = None
+    boundary_evidence: RowWindowBoundaryEvidence = field(
+        default_factory=RowWindowBoundaryEvidence
+    )
 
     def __post_init__(self) -> None:
         if not math.isfinite(self.alpha):
             raise ValueError("alpha must be finite.")
+        if self.graph_edges is not None:
+            object.__setattr__(self, "graph_edges", tuple(self.graph_edges))
 
     def to_dict(self) -> dict[str, Any]:
         """Return a fresh JSON-safe dictionary representation."""
@@ -191,6 +222,14 @@ class DiscoveryMetadata:
             "n_rows_window": self.n_rows_window,
             "window_start_row": self.window_start_row,
             "window_end_row": self.window_end_row,
+            "source_dataset_fingerprint": self.source_dataset_fingerprint,
+            "discovery_report_fingerprint": self.discovery_report_fingerprint,
+            "graph_edges": (
+                [edge.to_dict() for edge in self.graph_edges]
+                if self.graph_edges is not None
+                else None
+            ),
+            "boundary_evidence": self.boundary_evidence.to_dict(),
         }
 
 

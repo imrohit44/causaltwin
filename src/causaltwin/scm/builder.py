@@ -8,7 +8,14 @@ import json
 import numpy as np
 import pandas as pd
 
+from causaltwin._fingerprints import compute_dataset_fingerprint
 from causaltwin.discovery.models import DiscoveryReport
+from causaltwin.scm.consistency import (
+    compute_discovery_report_fingerprint,
+    graph_edge_metadata,
+    validate_discovery_report,
+    validate_discovery_scm_consistency,
+)
 from causaltwin.scm.models import (
     AncestralSpec,
     DataProvenance,
@@ -22,33 +29,6 @@ from causaltwin.scm.models import (
 )
 
 SCHEMA_VERSION = "1.0.0"
-
-
-def compute_dataset_fingerprint(data: pd.DataFrame) -> str:
-    """Compute a deterministic SHA-256 content fingerprint for a DataFrame.
-
-    Limitations:
-    - Uses ``pd.util.hash_pandas_object``, which hashes IEEE-754 float values;
-      distinct NaN bit payloads or -0.0/+0.0 may canonicalize, and object-dtype
-      values rely on Python hash consistency within a process.
-    """
-    hasher = hashlib.sha256()
-    col_names = tuple(str(col) for col in data.columns)
-    dtype_names = tuple(str(dt) for dt in data.dtypes)
-    hasher.update(json.dumps(col_names).encode("utf-8"))
-    hasher.update(json.dumps(dtype_names).encode("utf-8"))
-
-    if len(data) > 0:
-        idx_hashes = pd.util.hash_pandas_object(
-            pd.Series(data.index), index=False
-        ).to_numpy(dtype=np.uint64)
-        hasher.update(idx_hashes.tobytes())
-
-        row_hashes = pd.util.hash_pandas_object(data, index=False).to_numpy(
-            dtype=np.uint64
-        )
-        hasher.update(row_hashes.tobytes())
-    return hasher.hexdigest()
 
 
 def _compute_model_id(
@@ -169,6 +149,11 @@ class SCMBuilder:
         if not isinstance(discovery_report, DiscoveryReport):
             raise TypeError("discovery_report must be a DiscoveryReport.")
 
+        validate_discovery_report(
+            discovery_report,
+            row_count=len(data),
+            data_columns=tuple(str(column) for column in data.columns),
+        )
         window_start, window_end = _resolve_discovery_window(
             row_count=len(data),
             n_rows_input=discovery_report.n_rows_input,
@@ -215,11 +200,20 @@ class SCMBuilder:
                 f"assumed_exogenous_roots contains unknown variables: {unknown_roots}."
             )
 
+        dataset_fingerprint = compute_dataset_fingerprint(data)
+        if (
+            discovery_report.source_dataset_fingerprint is not None
+            and discovery_report.source_dataset_fingerprint != dataset_fingerprint
+        ):
+            raise ValueError(
+                "DiscoveryReport source dataset fingerprint does not match the supplied data."
+            )
+
         provenance = DataProvenance(
             n_rows=int(len(data)),
             columns=tuple(str(c) for c in data.columns),
             dtypes={str(c): str(dt) for c, dt in data.dtypes.items()},
-            dataset_fingerprint=compute_dataset_fingerprint(data),
+            dataset_fingerprint=dataset_fingerprint,
             dataset_version=dataset_version,
             subsampled=discovery_report.subsampled,
             sampling_strategy=discovery_report.sampling_strategy,
@@ -236,6 +230,12 @@ class SCMBuilder:
             n_rows_window=n_rows_window,
             window_start_row=window_start,
             window_end_row=window_end,
+            source_dataset_fingerprint=discovery_report.source_dataset_fingerprint,
+            discovery_report_fingerprint=compute_discovery_report_fingerprint(
+                discovery_report
+            ),
+            graph_edges=graph_edge_metadata(discovery_report),
+            boundary_evidence=discovery_report.boundary_evidence,
         )
         model_id = _compute_model_id(
             SCHEMA_VERSION, provenance, discovery_meta, roots
@@ -264,7 +264,7 @@ class SCMBuilder:
             }
             if discovery_report.reason:
                 limitations.append(f"Discovery insufficient: {discovery_report.reason}")
-            return PartialSCM(
+            scm = PartialSCM(
                 schema_version=SCHEMA_VERSION,
                 model_id=model_id,
                 status="INSUFFICIENT_DATA",
@@ -276,6 +276,8 @@ class SCMBuilder:
                 assumptions=tuple(assumptions),
                 limitations=tuple(limitations),
             )
+            validate_discovery_scm_consistency(discovery_report, scm)
+            return scm
 
         # Classify PAG edges per variable without arbitrary orientation
         def_anc: dict[str, list[str]] = {v: [] for v in variables}
@@ -363,7 +365,7 @@ class SCMBuilder:
             )
 
         scm_status: SCMStatus = "PARTIAL_ASSUMED" if any_assumed else "ANCESTRAL_ONLY"
-        return PartialSCM(
+        scm = PartialSCM(
             schema_version=SCHEMA_VERSION,
             model_id=model_id,
             status=scm_status,
@@ -375,3 +377,5 @@ class SCMBuilder:
             assumptions=tuple(assumptions),
             limitations=tuple(limitations),
         )
+        validate_discovery_scm_consistency(discovery_report, scm)
+        return scm

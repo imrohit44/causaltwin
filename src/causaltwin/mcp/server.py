@@ -665,7 +665,9 @@ class CausalTwinServer(FastMCP):
             raise ToolError(f"Invalid dataset_id {dataset_id!r}: {exc}") from exc
 
         try:
-            self.session_registry.get_report(report_id, dataset_id=dataset_id)
+            report = self.session_registry.get_report(
+                report_id, dataset_id=dataset_id
+            )
         except KeyError as exc:
             raise ToolError(f"Unknown report_id {report_id!r}.") from exc
         except ValueError as exc:
@@ -713,6 +715,7 @@ class CausalTwinServer(FastMCP):
                 baseline_value=baseline_value,
                 single_regime_confirmed=single_regime_confirmed,
                 temporal_continuity_confirmed=temporal_continuity_confirmed,
+                discovery_report=report,
             )
         except ValueError as exc:
             raise ToolError(f"Unable to estimate causal effect: {exc}") from exc

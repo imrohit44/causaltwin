@@ -10,9 +10,13 @@ import pandas as pd
 
 from causaltwin.discovery.models import DiscoveryReport
 from causaltwin.scm.builder import compute_dataset_fingerprint
+from causaltwin.scm.consistency import (
+    validate_discovery_report,
+    validate_discovery_scm_consistency,
+)
 from causaltwin.scm.estimator import FORBIDDEN_HIDDEN_COLUMNS
 from causaltwin.scm.identifier import InterventionIdentificationResult
-from causaltwin.scm.models import PartialSCM, _resolve_discovery_window
+from causaltwin.scm.models import PartialSCM
 
 
 def _validate_handle_id(handle_id: object, label: str) -> str:
@@ -121,18 +125,12 @@ class SessionRegistry:
         if ds_entry is None:
             raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
 
-        if report_snapshot.n_rows_input != len(ds_entry.data):
-            raise ValueError(
-                f"DiscoveryReport.n_rows_input ({report_snapshot.n_rows_input}) does not match "
-                f"dataset row count ({len(ds_entry.data)})."
-            )
-        missing_vars = [
-            v for v in report_snapshot.variables if v not in ds_entry.data.columns
-        ]
-        if missing_vars:
-            raise ValueError(
-                f"DiscoveryReport references variables missing from dataset {ds_handle!r}: {missing_vars}."
-            )
+        validate_discovery_report(
+            report_snapshot,
+            row_count=len(ds_entry.data),
+            data_columns=tuple(str(column) for column in ds_entry.data.columns),
+            dataset_fingerprint=ds_entry.fingerprint,
+        )
 
         handle = (
             self._next_handle("rep", self._reports)
@@ -193,38 +191,11 @@ class SessionRegistry:
                 f"PartialSCM dataset_fingerprint does not match dataset_id {ds_handle!r}."
             )
         rep = rep_entry.report
-        meta = scm.discovery_metadata
-        report_window = _resolve_discovery_window(
-            row_count=len(ds_entry.data),
-            n_rows_input=rep.n_rows_input,
-            n_rows_used=rep.n_rows_used,
-            n_rows_window=rep.n_rows_window,
-            window_start_row=rep.window_start_row,
-            window_end_row=rep.window_end_row,
+        validate_discovery_scm_consistency(
+            rep,
+            scm,
+            dataset_fingerprint=ds_entry.fingerprint,
         )
-        scm_window = _resolve_discovery_window(
-            row_count=len(ds_entry.data),
-            n_rows_input=meta.n_rows_input,
-            n_rows_used=meta.n_rows_used,
-            n_rows_window=meta.n_rows_window,
-            window_start_row=meta.window_start_row,
-            window_end_row=meta.window_end_row,
-        )
-        if (
-            scm.variables != rep.variables
-            or meta.status != rep.status
-            or meta.algorithm != rep.algorithm
-            or meta.ci_test != rep.ci_test
-            or meta.alpha != rep.alpha
-            or meta.n_rows_input != rep.n_rows_input
-            or meta.n_rows_used != rep.n_rows_used
-            or meta.enforce_setpoint_tiers != rep.enforce_setpoint_tiers
-            or meta.regime_label != rep.regime_label
-            or scm_window != report_window
-        ):
-            raise ValueError(
-                f"PartialSCM discovery metadata/variables/window do not match report_id {rep_handle!r}."
-            )
 
         intrinsic_model_id = _validate_handle_id(scm.model_id, "model_id")
         if model_id is not None:
