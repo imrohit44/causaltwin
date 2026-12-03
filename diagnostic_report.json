@@ -1,0 +1,85 @@
+{
+  "summary": {
+    "end_to_end_reached_estimation": false,
+    "window_producing_estimate": null,
+    "estimated_effect": null,
+    "oracle_contrast": null,
+    "absolute_error": null,
+    "estimation_abstained": true,
+    "abstention_reason": "Identification blocked: graph has undirected PAG edges (---) rather than FCI PAG endpoints (ARROW/TAIL); formal identification requires FCI PAG",
+    "identification_blocking_reason": "Graph contains undirected PAG edges (---) rather than FCI PAG endpoints (ARROW/TAIL); formal identification requires FCI PAG",
+    "note": "Identification blocked does not imply theoretical non-identifiability; other methods or richer variable sets may yet identify the effect"
+  },
+  "discovery": {
+    "post_shift": {
+      "fci_kci": {
+        "status": "SUCCESS",
+        "edges": [
+          [
+            "coolant_flow",
+            "temperature",
+            "coolant_flow o-o temperature"
+          ],
+          [
+            "coolant_setpoint",
+            "coolant_flow",
+            "coolant_setpoint o-o coolant_flow"
+          ],
+          [
+            "coolant_setpoint",
+            "temperature",
+            "coolant_setpoint o-o temperature"
+          ],
+          [
+            "machine_load",
+            "pressure",
+            "machine_load o-o pressure"
+          ],
+          [
+            "machine_load",
+            "vibration",
+            "machine_load o-o vibration"
+          ]
+        ]
+      },
+      "pc_fisherz": {
+        "status": "SUCCESS",
+        "edges": [
+          [
+            "coolant_setpoint",
+            "coolant_flow",
+            "coolant_setpoint --- coolant_flow"
+          ],
+          [
+            "machine_load",
+            "pressure",
+            "machine_load --- pressure"
+          ],
+          [
+            "machine_load",
+            "temperature",
+            "machine_load --- temperature"
+          ],
+          [
+            "machine_load",
+            "vibration",
+            "machine_load --- vibration"
+          ]
+        ]
+      }
+    }
+  },
+  "ground_truth": {
+    "key_path": "machine_load_setpoint -> machine_load -> temperature",
+    "hidden_variable": "internal_stress",
+    "note": "internal_stress is latent and lies on the failure pathway (machine_load -> internal_stress -> failure), NOT on the machine_load_setpoint -> machine_load -> temperature observable pathway. Non-identifiability arises from the observed-variable setup, not from internal_stress blocking this specific path."
+  },
+  "identification": {
+    "post_shift": {
+      "status": "UNSUPPORTED",
+      "rigour": "UNSUPPORTED",
+      "reasoning": "Graph contains undirected \u2013\u2013 edges; formal PAG GAC requires FCI PAG endpoints."
+    }
+  },
+  "estimation": {}
+}

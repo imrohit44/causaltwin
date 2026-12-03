@@ -1,0 +1,45 @@
+{
+  "diagnostic_type": "observational_red_herring",
+  "description": "Diagnostic showing how temperature-failure association changes when conditioning on machine load, vibration, and pressure. Does not establish causal identification.",
+  "simulator_config": {
+    "n_observations": 10000,
+    "regime_shift_timestep": 5000,
+    "random_seed": 42
+  },
+  "windows": {
+    "pre_shift": {
+      "start": 0,
+      "end": 5000
+    },
+    "post_shift": {
+      "start": 5000,
+      "end": 10000
+    }
+  },
+  "results": {
+    "marginal": {
+      "description": "Marginal temperature-failure association without conditioning.",
+      "note": "Conditioning required for causal identification; marginal association may be confounded."
+    },
+    "machine_load": {
+      "description": "Temperature-failure association conditioned on machine_load terciles.",
+      "note": "Partial conditioning; does not account for all confounders."
+    },
+    "ml_vib_press": {
+      "description": "Temperature-failure association conditioned on machine_load, vibration, and pressure.",
+      "note": "Full conditioning on observed variables; may still be confounded by latent variables (e.g., internal_stress)."
+    }
+  },
+  "stratum_counts": {
+    "description": "Counts of observations by machine_load tercile and failure status, showing stratification.",
+    "data": {}
+  },
+  "limitations": [
+    "Observational diagnostics on synthetic data only.",
+    "Conditioning on observed variables does not guarantee causal identification.",
+    "Latent variable internal_stress may confound temperature-failure association.",
+    "Logistic regression may not converge with sparse strata; results should be interpreted cautiously.",
+    "Does not prove that temperature has no causal effect on failure."
+  ],
+  "notes": "This is a red-herring diagnostic: it demonstrates that conditioning changes the observed association, but does not establish causal effect direction or magnitude. The simulator's latent internal_stress variable is the true driver of failure, not temperature directly."
+}

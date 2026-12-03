@@ -34,28 +34,32 @@ Correlation can help identify patterns, but correlated sensor readings alone do 
 
 ## 3. Architecture
 
-1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`.
+1. **Telemetry:** `load_telemetry` registers either a local CSV or observable data from the built-in simulator. The in-memory `SessionRegistry` stores a private dataset snapshot and links artifacts by `dataset_id`, `report_id`, and `model_id`. Simulator loads also retain their configuration and seed for session-scoped simulator comparisons. `investigate_failure` uses the most recently registered dataset by default; callers can supply a `dataset_id` to select another registered dataset.
 2. **Quality and regime monitoring:** `assess_data_quality` reports schema/value issues. `assess_regime_shift` compares two explicit, non-overlapping half-open row windows `[start, end)`. It does not modify or split the data.
-3. **Causal discovery:** `discover_causal_graph` runs on the entire registered dataset. It does not accept window arguments or automatically detect/split regimes. Supply a homogeneous, single-regime dataset for discovery; when necessary, prepare a selected period as a local CSV and register it separately.
+3. **Causal discovery:** `discover_causal_graph` uses the full registered dataset by default and accepts optional half-open row bounds `[start_row, end_row)`. It does not automatically detect or split regimes. Known-boundary evidence is assessed only when boundary positions are explicitly supplied by the caller; omission is reported as unavailable. Neither a missing boundary nor a stable regime-monitor result proves that a window is homogeneous.
 4. **Partial SCM:** `build_partial_scm` records dataset provenance and discovery metadata while preserving PAG uncertainty. It does not fit physical structural equations or add mechanism parents.
 5. **Identification:** `identify_intervention` applies the existing PAG Generalized Adjustment Criterion (GAC) logic to a selected treatment and outcome.
 6. **Effect estimation:** `estimate_causal_effect` uses the registered identification result and matching artifacts. It returns a numeric estimate only for a formally identified total effect; otherwise it preserves the estimator's abstention. Support, data, and stationarity checks remain in force.
+7. **Integrated investigation:** `investigate_failure` orchestrates the existing quality, optional regime comparison, windowed discovery, SCM, identification, and eligible estimation stages. It returns a structured report and skips downstream work when prerequisites fail. It does not choose treatment/outcome variables or infer missing regime windows; omitted regime windows are reported as unavailable. Estimation requires a supplied target and explicit single-regime confirmation. An optional `simulator_interventions` mapping runs only explicitly requested simulator experiments; those results remain separate from identified candidates and estimated causal effects, and do not depend on identification succeeding.
+8. **Simulator intervention comparison:** `simulate_intervention` compares baseline and one-control-at-a-time simulated outcomes using the registered simulator scenario, matched seed, and common random numbers by simulator stage. It reports measured synthetic outcomes only; these results are not observational causal estimates, real-world predictions, or equipment commands.
 
 The registry is process-local and in-memory. Restarting the server clears registered datasets and artifacts, so IDs from an earlier process cannot be reused.
 
 ## 4. MCP capabilities
 
-The server registers these seven tools:
+The server registers these nine tools:
 
 | Tool | Purpose |
 |---|---|
 | `load_telemetry` | Register observable telemetry from a local CSV or the built-in simulator. |
+| `simulate_intervention` | Compare seeded baseline and intervention outcomes in a registered simulator scenario only. |
 | `assess_data_quality` | Assess a registered dataset without changing it. |
 | `assess_regime_shift` | Compare two caller-specified telemetry windows. |
-| `discover_causal_graph` | Discover a graph from the registered observable dataset. |
+| `discover_causal_graph` | Discover a graph from the full dataset or a selected row window, optionally assessing caller-supplied known boundary positions. |
 | `build_partial_scm` | Build a conservative PartialSCM linked to a dataset and report. |
 | `identify_intervention` | Evaluate identification for a treatment/outcome pair. |
 | `estimate_causal_effect` | Estimate a supported total-effect contrast from a registered identification result. |
+| `investigate_failure` | Orchestrate an evidence-led investigation, optionally including explicitly requested simulator comparisons. |
 
 Read-only graph resource template:
 
@@ -123,6 +127,27 @@ Install CausalTwin into an environment whose `causaltwin-mcp` executable is on t
 
 ## 8. Example investigation
 
+For an integrated investigation, report/model IDs are managed internally. Supply the treatment/outcome pair and only the windows and effect values supported by the investigation context:
+
+```text
+investigate_failure({
+  "treatment": "<supported variable>",
+  "outcome": "<supported variable>",
+  "dataset_id": "<optional registered dataset ID>",
+  "start_row": <optional inclusive discovery row>,
+  "end_row": <optional exclusive discovery row>,
+  "known_boundary_positions": [<optional caller-authorized positions>],
+  "regime_reference_start": <optional inclusive reference row>,
+  "regime_reference_end": <optional exclusive reference row>,
+  "regime_current_start": <optional inclusive current row>,
+  "regime_current_end": <optional exclusive current row>,
+  "target_value": <optional numeric treatment value>,
+  "single_regime_confirmed": false
+})
+```
+
+If no dataset ID is given, the most recently registered dataset in this server's in-memory registry is used. Regime-monitor windows must be supplied as a complete pair of reference/current windows; otherwise observational regime assessment is reported as unavailable. A missing target or unconfirmed stationarity causes estimation to be skipped, and a stable monitor result does not itself confirm stationarity.
+
 This sequence uses a local CSV that contains only the permitted observable columns. Replace the path and window boundaries with values supplied by the data owner; do not infer them from tool output. For discovery, the registered dataset must represent a homogeneous period. If a regime change is found, prepare a single-regime CSV and register that dataset separately before discovery.
 
 ```text
@@ -138,7 +163,12 @@ assess_regime_shift({
   "current_end": <provided integer>
 })
 
-discover_causal_graph({"dataset_id": dataset_id})
+discover_causal_graph({
+  "dataset_id": dataset_id,
+  "start_row": <optional inclusive row position>,
+  "end_row": <optional exclusive row position>,
+  "known_boundary_positions": <optional positions supplied by an authorized source>
+})
   -> report_id = <returned report_id>
 build_partial_scm({"dataset_id": dataset_id, "report_id": report_id})
   -> model_id = <returned model_id>
@@ -158,7 +188,7 @@ identify_intervention({
 
 Only if the returned identification status is `IDENTIFIED`, request `estimate_causal_effect` with those same lineage IDs, the returned `identification_id`, and a justified numeric `target_value`. Set `single_regime_confirmed` to true only when the evidence supports that confirmation. Preserve any `UNSUPPORTED` or `INSUFFICIENT_DATA` result; do not invent an effect value.
 
-For the built-in simulator defaults, the known regime boundary is row 5,000 in a 10,000-row run. The corresponding explicit monitoring windows are `[0, 5000)` and `[5000, 10000)`. The discovery tool still consumes the full registered dataset, so do not pass that combined trace to discovery as if it were a single regime.
+For the built-in simulator defaults, `configs/simulator.yaml` sets `regime_shift_timestep` to row 5,000 in a 10,000-row run. A caller may explicitly supply that position as `known_boundary_positions: [5000]` when its source and row indexing authorize that metadata. Loading simulator data does not silently attach this value to discovery. The explicit monitoring windows are `[0, 5000)` and `[5000, 10000)`. A supplied boundary strictly inside the discovery window is reported as crossed; one at either endpoint is not. No boundary supplied inside a window is not proof of regime homogeneity and does not establish whether a causal mechanism changed.
 
 ## 9. Causal methodology
 
@@ -167,6 +197,12 @@ For the built-in simulator defaults, the known regime boundary is row 5,000 in a
 - **Identification uses PAG-GAC for total effects.** Direct-effect identification and some uncertain/undirected graph cases are unsupported. `UNSUPPORTED` means this implementation did not support the requested identification; it is not proof of non-identifiability.
 - **Estimation uses additive outcome-regression g-computation** (OLS for continuous outcomes and logistic regression for binary outcomes). The default baseline is the observed mean treatment value. The estimator requires explicit single-regime confirmation and checks marginal and heuristic conditional treatment support. Those support checks do not prove positivity. A non-estimated result remains an abstention, not a numeric estimate.
 - **Offline synthetic benchmark:** [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py) defaults to three repetitions and a 400-row discovery cap. The committed [`results/discovery_benchmark.json`](results/discovery_benchmark.json) records FCI/KCI on the eight observable variables and PC/Fisher-Z on seven continuous variables, evaluated on separate 5,000-row pre- and post-shift windows from the default 10,000-row simulator. Uniform random subsampling does not establish IID observations. These benchmark results measure this synthetic setup only.
+- **Regime-specific graph recovery:** [`scripts/evaluate_regime_discovery.py`](scripts/evaluate_regime_discovery.py) evaluates pre-shift, post-shift, and full-transition windows with recorded simulator/discovery seeds. It reports adjacency recovery, fully resolved directed-edge recovery, PAG ambiguity, incorrect orientations, conditional SHD, temperature/failure direct-edge claims, and runtime. Each algorithm is scored against its own variable-matched latent projection. FCI/KCI includes binary `failure`; PC/Fisher-Z excludes it and assumes causal sufficiency, so the tracks are not treated as directly comparable graph-accuracy scores. The simulator DAG is structurally invariant across its regimes, although the coolant-to-temperature coefficient changes.
+- **Effect estimation:** [`scripts/evaluate_effects.py`](scripts/evaluate_effects.py) exports two separate tracks. `end_to_end` runs real FCI/KCI discovery for pre-shift, post-shift, and full-transition windows, preserves the discovered edges/limitations, and mirrors production preflight: identification, possible-path, and stationarity blocks skip estimation rather than being reported as estimator abstentions. `gate_isolation` uses explicitly labelled hand-constructed PAG fixtures to demonstrate a numerical estimate, an out-of-support estimator abstention, and a stationarity-preflight skip; these fixtures are not evidence that FCI/KCI recovered those graphs. Both tracks use matched simulator `do()` contrasts only as offline references. MAE, RMSE, and confidence-interval coverage are computed only for numerical estimates with aligned estimands; abstentions and skipped cases contribute no numerical error, and unscored expected-gate cases remain unscored.
+
+  Case-level `case_status` is `ESTIMATED` when a numerical effect is returned and `ABSTAINED` when a required stage blocks it. `estimation_status` is `ESTIMATED` for a returned estimate, `ABSTAINED` only when the estimator ran and returned no estimate, `SKIPPED` when a production preflight prevented the estimator call, and `NOT_REACHED` when an earlier data-quality gate prevented discovery. Every blocked case records `first_blocking_stage` and `first_blocking_reason`; stage results are separately recorded in `stages`. These offline oracle values are never exposed through MCP/runtime reports and synthetic results do not establish real-world industrial validity.
+
+  The committed default report records 0/12 end-to-end estimates: 11 cases stopped at the missing-possible-path preflight and one at identification because endpoint orientation was insufficient. All 12 estimator calls were skipped, so end-to-end MAE, RMSE, and CI coverage are null; six expected support/stationarity cases remain unscored because their designated gates were masked upstream. The separate gate-isolation track produced one estimate (machine-load-setpoint to temperature; absolute error 0.1190) and two correctly labelled abstentions: coolant-setpoint support and withheld stationarity confirmation. The single gate estimate is a fixture check, not evidence that the telemetry discovery recovered that graph.
 
 ## 10. Synthetic simulator
 
@@ -178,16 +214,21 @@ The causal trap is that temperature and failure can be associated without temper
 
 The simulator's `do()` API can replace the equations for `machine_load_setpoint` and `coolant_setpoint` in synthetic runs. Those interventions are simulator-only. The MCP server does not operate equipment or execute real-world interventions; its effect estimator analyzes registered observational data.
 
+`simulate_intervention` requires a simulator-backed dataset registered in the current MCP session. The optional `dataset_id` selects a specific scenario; otherwise the current dataset must have simulator context. The returned `scenario_id` identifies that simulator-backed dataset. It accepts only the simulator's actionable controls, `machine_load_setpoint` and `coolant_setpoint`, and rejects values outside configured operating limits. Baseline and intervention runs use the same simulator configuration, observation count, seed, and stage-specific random streams. The response's `baseline_control_value` is the mean setpoint observed in the unmodified baseline run. All reported metrics are simulator-measured synthetic outcomes, kept separate from observational causal estimates and simulator ground-truth structures.
+
+`investigate_failure` can opt in by supplying `simulator_interventions` as an explicit mapping, for example `{"coolant_setpoint": 38.0, "machine_load_setpoint": 0.25}`. Omission leaves the simulation stage `NOT_REQUESTED`; values are never selected automatically. Experiments use the selected dataset's simulator scenario and remain labelled exploratory even if identification abstains. Missing simulator context and per-control validation or execution failures are reported in the simulation stage without discarding completed causal results.
+
 ## 11. Testing
 
 Install the development extra, then run:
 
 ```bash
 pytest tests/test_mcp_server.py -v
+pytest tests/test_regime_evaluation.py -v
 pytest -q
 ```
 
-At this revision, the full suite contains 138 tests. The offline synthetic discovery benchmark can be run separately with:
+The pre/post discovery benchmark can be run separately with:
 
 ```bash
 python scripts/benchmark_discovery.py --repeats 3 --samples 400
@@ -195,10 +236,26 @@ python scripts/benchmark_discovery.py --repeats 3 --samples 400
 
 It writes `results/discovery_benchmark.json` by default and can overwrite that report. The script's supported options are defined in [`scripts/benchmark_discovery.py`](scripts/benchmark_discovery.py).
 
+The reproducible three-window evaluation can be run with:
+
+```bash
+python scripts/evaluate_regime_discovery.py --seeds 42 43 44 --samples 400
+```
+
+It writes strict JSON to `results/regime_discovery_evaluation.json` by default. The report records half-open row windows, simulator and discovery seeds, sample counts, variable sets, endpoint-preserving edges, metrics, and runtime. Reported runtime varies by machine; graph discovery remains deterministic for fixed data and seeds. The evaluation is offline and does not tune discovery settings against ground truth.
+
+The effect-estimation evaluation is run with:
+
+```bash
+python scripts/evaluate_effects.py --obs-seed 42 --max-samples 400 --oracle-repeats 10 --bootstrap 200
+```
+
+It writes strict JSON to `results/effect_evaluation.json` by default. Each case records its intervention, outcome, selected half-open window, seeds, oracle contrast, estimate or abstention, confidence interval, and runtime. Aggregate error metrics exclude abstentions and are `null` when no comparable estimate exists. The oracle uses deterministic paired simulator runs; runtime fields are excluded from exact reproducibility comparisons. This benchmark evaluates the synthetic configuration only and does not establish real-world causal validity.
+
 ## 12. Limitations
 
 - Finite-sample conditional-independence tests can be unstable; rare binary failures, collinearity, numeric encoding, and temporal dependence can affect discovery.
-- Regime-monitor thresholds are heuristic effect-size cutoffs, not significance tests. The monitor compares supplied windows; discovery does not automatically detect or split regimes.
+- Regime-monitor thresholds are heuristic effect-size cutoffs, not significance tests. The monitor compares supplied windows and does not confirm homogeneity. Discovery does not automatically detect or split regimes; known-boundary evidence is limited to positions explicitly supplied by the caller and is distinct from monitoring and causal discovery results.
 - A discovered PAG represents uncertainty and ancestry under assumptions, not a verified physical mechanism or a real-world causal graph. The PC baseline additionally assumes causal sufficiency.
 - Effect estimation relies on an additive regression model and heuristic support diagnostics. The support heuristic does not establish positivity, and data-dependent or temporal assumptions may be violated.
 - Validation and benchmark results are synthetic only. No real industrial deployment or validation is claimed.
