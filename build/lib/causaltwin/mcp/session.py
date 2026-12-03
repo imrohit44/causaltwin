@@ -1,0 +1,416 @@
+"""In-memory session artifact registry for CausalTwin."""
+
+from __future__ import annotations
+
+import copy
+from dataclasses import dataclass
+import uuid
+
+import pandas as pd
+
+from causaltwin.discovery.models import DiscoveryReport
+from causaltwin.scm.builder import compute_dataset_fingerprint
+from causaltwin.scm.consistency import (
+    validate_discovery_report,
+    validate_discovery_scm_consistency,
+)
+from causaltwin.scm.estimator import FORBIDDEN_HIDDEN_COLUMNS
+from causaltwin.scm.identifier import InterventionIdentificationResult
+from causaltwin.scm.models import PartialSCM
+
+
+def _validate_handle_id(handle_id: object, label: str) -> str:
+    """Validate that a handle ID is a non-empty string without surrounding whitespace."""
+    if not isinstance(handle_id, str):
+        raise ValueError(f"{label} must be a non-empty string.")
+    if not handle_id or handle_id.strip() != handle_id or any(ch.isspace() for ch in handle_id):
+        raise ValueError(f"{label} must be a non-empty string without whitespace.")
+    return handle_id
+
+
+@dataclass(frozen=True)
+class _DatasetEntry:
+    dataset_id: str
+    data: pd.DataFrame
+    fingerprint: str
+
+
+@dataclass(frozen=True)
+class _SimulatorScenarioEntry:
+    dataset_id: str
+    configuration: dict[str, object]
+    seed: int
+    n_observations: int
+
+
+@dataclass(frozen=True)
+class _ReportEntry:
+    report_id: str
+    dataset_id: str
+    report: DiscoveryReport
+
+
+@dataclass(frozen=True)
+class _SCMEntry:
+    model_id: str
+    dataset_id: str
+    report_id: str
+    scm: PartialSCM
+
+
+@dataclass(frozen=True)
+class _IdentificationEntry:
+    identification_id: str
+    model_id: str
+    report_id: str
+    dataset_id: str
+    result: InterventionIdentificationResult
+
+
+class SessionRegistry:
+    """Isolated, in-memory registry storing exact CausalTwin Python artifacts and lineage."""
+
+    def __init__(self) -> None:
+        self._datasets: dict[str, _DatasetEntry] = {}
+        self._simulator_scenarios: dict[str, _SimulatorScenarioEntry] = {}
+        self._reports: dict[str, _ReportEntry] = {}
+        self._scms: dict[str, _SCMEntry] = {}
+        self._identifications: dict[str, _IdentificationEntry] = {}
+        self._current_dataset_id: str | None = None
+
+    @property
+    def current_dataset_id(self) -> str | None:
+        """Return the most recently registered dataset in this registry."""
+        return self._current_dataset_id
+
+    def _next_handle(self, prefix: str, existing: dict[str, object]) -> str:
+        while True:
+            candidate = f"{prefix}_{uuid.uuid4().hex[:12]}"
+            if candidate not in existing:
+                return candidate
+
+    def register_dataset(
+        self, data: pd.DataFrame, *, dataset_id: str | None = None
+    ) -> str:
+        """Register an observable DataFrame and return its opaque dataset_id."""
+        if not isinstance(data, pd.DataFrame):
+            raise TypeError("data must be a pandas DataFrame.")
+        snapshot = data.copy(deep=True)
+        hidden_present = sorted(FORBIDDEN_HIDDEN_COLUMNS & set(map(str, snapshot.columns)))
+        if hidden_present:
+            raise ValueError(
+                f"Forbidden simulator/ground-truth columns cannot be registered: {hidden_present}."
+            )
+
+        handle = (
+            self._next_handle("ds", self._datasets)
+            if dataset_id is None
+            else _validate_handle_id(dataset_id, "dataset_id")
+        )
+        if handle in self._datasets:
+            raise ValueError(f"Duplicate dataset_id {handle!r}.")
+
+        fingerprint = compute_dataset_fingerprint(snapshot)
+        self._datasets[handle] = _DatasetEntry(
+            dataset_id=handle, data=snapshot, fingerprint=fingerprint
+        )
+        self._current_dataset_id = handle
+        return handle
+
+    def get_dataset(self, dataset_id: str) -> pd.DataFrame:
+        """Retrieve the exact registered DataFrame for `dataset_id`."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        entry = self._datasets.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        return entry.data.copy(deep=True)
+
+    def register_simulator_scenario(
+        self,
+        dataset_id: str,
+        *,
+        configuration: dict[str, object],
+        seed: int,
+        n_observations: int,
+    ) -> None:
+        """Associate authorized simulator configuration with its registered dataset."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        if handle not in self._datasets:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        if not isinstance(configuration, dict):
+            raise TypeError("configuration must be a dictionary.")
+        if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
+            raise ValueError("seed must be a non-negative integer.")
+        if (
+            isinstance(n_observations, bool)
+            or not isinstance(n_observations, int)
+            or n_observations <= 0
+        ):
+            raise ValueError("n_observations must be a positive integer.")
+        if n_observations != len(self._datasets[handle].data):
+            raise ValueError(
+                "n_observations must match the registered simulator dataset row count."
+            )
+        self._simulator_scenarios[handle] = _SimulatorScenarioEntry(
+            dataset_id=handle,
+            configuration=copy.deepcopy(configuration),
+            seed=seed,
+            n_observations=n_observations,
+        )
+
+    def get_simulator_scenario(
+        self, dataset_id: str | None = None
+    ) -> dict[str, object]:
+        """Resolve the selected simulator scenario without falling back across datasets."""
+        if dataset_id is None:
+            handle = self._current_dataset_id
+            if handle is None:
+                raise KeyError("No dataset is selected in this session.")
+        else:
+            handle = _validate_handle_id(dataset_id, "dataset_id")
+            if handle not in self._datasets:
+                raise KeyError(f"Unknown dataset_id {handle!r}.")
+
+        scenario = self._simulator_scenarios.get(handle)
+        if scenario is None:
+            raise ValueError(
+                f"dataset_id {handle!r} has no simulator scenario context."
+            )
+        return {
+            "scenario_id": scenario.dataset_id,
+            "configuration": copy.deepcopy(scenario.configuration),
+            "seed": scenario.seed,
+            "n_observations": scenario.n_observations,
+        }
+
+    def register_report(
+        self,
+        report: DiscoveryReport,
+        *,
+        dataset_id: str,
+        report_id: str | None = None,
+    ) -> str:
+        """Register a DiscoveryReport linked to its source `dataset_id`."""
+        if not isinstance(report, DiscoveryReport):
+            raise TypeError("report must be a DiscoveryReport.")
+        report_snapshot = copy.deepcopy(report)
+        ds_handle = _validate_handle_id(dataset_id, "dataset_id")
+        ds_entry = self._datasets.get(ds_handle)
+        if ds_entry is None:
+            raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
+
+        validate_discovery_report(
+            report_snapshot,
+            row_count=len(ds_entry.data),
+            data_columns=tuple(str(column) for column in ds_entry.data.columns),
+            dataset_fingerprint=ds_entry.fingerprint,
+        )
+
+        handle = (
+            self._next_handle("rep", self._reports)
+            if report_id is None
+            else _validate_handle_id(report_id, "report_id")
+        )
+        if handle in self._reports:
+            raise ValueError(f"Duplicate report_id {handle!r}.")
+
+        self._reports[handle] = _ReportEntry(
+            report_id=handle, dataset_id=ds_handle, report=report_snapshot
+        )
+        return handle
+
+    def get_report(
+        self, report_id: str, *, dataset_id: str | None = None
+    ) -> DiscoveryReport:
+        """Retrieve a DiscoveryReport, optionally verifying its parent `dataset_id`."""
+        handle = _validate_handle_id(report_id, "report_id")
+        entry = self._reports.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown report_id {handle!r}.")
+        if dataset_id is not None:
+            ds_handle = _validate_handle_id(dataset_id, "dataset_id")
+            if entry.dataset_id != ds_handle:
+                raise ValueError(
+                    f"report_id {handle!r} belongs to dataset_id {entry.dataset_id!r}, not {ds_handle!r}."
+                )
+        return copy.deepcopy(entry.report)
+
+    def register_scm(
+        self,
+        scm: PartialSCM,
+        *,
+        dataset_id: str,
+        report_id: str,
+        model_id: str | None = None,
+    ) -> str:
+        """Register a PartialSCM linked to its source `dataset_id` and `report_id`."""
+        if not isinstance(scm, PartialSCM):
+            raise TypeError("scm must be a PartialSCM.")
+        ds_handle = _validate_handle_id(dataset_id, "dataset_id")
+        rep_handle = _validate_handle_id(report_id, "report_id")
+
+        ds_entry = self._datasets.get(ds_handle)
+        if ds_entry is None:
+            raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
+        rep_entry = self._reports.get(rep_handle)
+        if rep_entry is None:
+            raise KeyError(f"Unknown report_id {rep_handle!r}.")
+
+        if rep_entry.dataset_id != ds_handle:
+            raise ValueError(
+                f"report_id {rep_handle!r} is linked to dataset_id {rep_entry.dataset_id!r}, not {ds_handle!r}."
+            )
+        if scm.data_provenance.dataset_fingerprint != ds_entry.fingerprint:
+            raise ValueError(
+                f"PartialSCM dataset_fingerprint does not match dataset_id {ds_handle!r}."
+            )
+        rep = rep_entry.report
+        validate_discovery_scm_consistency(
+            rep,
+            scm,
+            dataset_fingerprint=ds_entry.fingerprint,
+        )
+
+        intrinsic_model_id = _validate_handle_id(scm.model_id, "model_id")
+        if model_id is not None:
+            requested_model_id = _validate_handle_id(model_id, "model_id")
+            if requested_model_id != intrinsic_model_id:
+                raise ValueError(
+                    f"model_id {requested_model_id!r} must match PartialSCM.model_id "
+                    f"{intrinsic_model_id!r}."
+                )
+        handle = intrinsic_model_id
+        if handle in self._scms:
+            raise ValueError(f"Duplicate model_id {handle!r}.")
+
+        self._scms[handle] = _SCMEntry(
+            model_id=handle,
+            dataset_id=ds_handle,
+            report_id=rep_handle,
+            scm=scm,
+        )
+        return handle
+
+    def get_scm(
+        self,
+        model_id: str,
+        *,
+        dataset_id: str | None = None,
+        report_id: str | None = None,
+    ) -> PartialSCM:
+        """Retrieve a PartialSCM, optionally verifying its parent `dataset_id` and `report_id`."""
+        handle = _validate_handle_id(model_id, "model_id")
+        entry = self._scms.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown model_id {handle!r}.")
+        if dataset_id is not None:
+            ds_handle = _validate_handle_id(dataset_id, "dataset_id")
+            if entry.dataset_id != ds_handle:
+                raise ValueError(
+                    f"model_id {handle!r} belongs to dataset_id {entry.dataset_id!r}, not {ds_handle!r}."
+                )
+        if report_id is not None:
+            rep_handle = _validate_handle_id(report_id, "report_id")
+            if entry.report_id != rep_handle:
+                raise ValueError(
+                    f"model_id {handle!r} belongs to report_id {entry.report_id!r}, not {rep_handle!r}."
+                )
+        return entry.scm
+
+    def register_identification(
+        self,
+        result: InterventionIdentificationResult,
+        *,
+        model_id: str,
+        report_id: str,
+        identification_id: str | None = None,
+    ) -> str:
+        """Register an InterventionIdentificationResult linked to its `model_id` and `report_id`."""
+        if not isinstance(result, InterventionIdentificationResult):
+            raise TypeError("result must be an InterventionIdentificationResult.")
+        result_snapshot = copy.deepcopy(result)
+        scm_handle = _validate_handle_id(model_id, "model_id")
+        rep_handle = _validate_handle_id(report_id, "report_id")
+
+        scm_entry = self._scms.get(scm_handle)
+        if scm_entry is None:
+            raise KeyError(f"Unknown model_id {scm_handle!r}.")
+        rep_entry = self._reports.get(rep_handle)
+        if rep_entry is None:
+            raise KeyError(f"Unknown report_id {rep_handle!r}.")
+
+        if scm_entry.report_id != rep_handle:
+            raise ValueError(
+                f"model_id {scm_handle!r} is linked to report_id {scm_entry.report_id!r}, not {rep_handle!r}."
+            )
+        if result_snapshot.model_id != scm_entry.scm.model_id:
+            raise ValueError(
+                f"InterventionIdentificationResult.model_id ({result_snapshot.model_id!r}) does not match "
+                f"PartialSCM.model_id ({scm_entry.scm.model_id!r})."
+            )
+        if (
+            result_snapshot.treatment not in rep_entry.report.variables
+            or result_snapshot.outcome not in rep_entry.report.variables
+        ):
+            raise ValueError(
+                f"Identification variables ({result_snapshot.treatment!r}, {result_snapshot.outcome!r}) are not in report_id {rep_handle!r}."
+            )
+
+        handle = (
+            self._next_handle("id", self._identifications)
+            if identification_id is None
+            else _validate_handle_id(identification_id, "identification_id")
+        )
+        if handle in self._identifications:
+            raise ValueError(f"Duplicate identification_id {handle!r}.")
+
+        self._identifications[handle] = _IdentificationEntry(
+            identification_id=handle,
+            model_id=scm_handle,
+            report_id=rep_handle,
+            dataset_id=scm_entry.dataset_id,
+            result=result_snapshot,
+        )
+        return handle
+
+    def get_identification(
+        self,
+        identification_id: str,
+        *,
+        model_id: str | None = None,
+        report_id: str | None = None,
+        dataset_id: str | None = None,
+    ) -> InterventionIdentificationResult:
+        """Retrieve an InterventionIdentificationResult, optionally verifying lineage handles."""
+        handle = _validate_handle_id(identification_id, "identification_id")
+        entry = self._identifications.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown identification_id {handle!r}.")
+        if model_id is not None:
+            scm_handle = _validate_handle_id(model_id, "model_id")
+            if entry.model_id != scm_handle:
+                raise ValueError(
+                    f"identification_id {handle!r} belongs to model_id {entry.model_id!r}, not {scm_handle!r}."
+                )
+        if report_id is not None:
+            rep_handle = _validate_handle_id(report_id, "report_id")
+            if entry.report_id != rep_handle:
+                raise ValueError(
+                    f"identification_id {handle!r} belongs to report_id {entry.report_id!r}, not {rep_handle!r}."
+                )
+        if dataset_id is not None:
+            ds_handle = _validate_handle_id(dataset_id, "dataset_id")
+            if entry.dataset_id != ds_handle:
+                raise ValueError(
+                    f"identification_id {handle!r} belongs to dataset_id {entry.dataset_id!r}, not {ds_handle!r}."
+                )
+        return copy.deepcopy(entry.result)
+
+    def list_handles(self) -> dict[str, tuple[str, ...]]:
+        """Return registered opaque handle IDs grouped by artifact type."""
+        return {
+            "dataset_ids": tuple(self._datasets.keys()),
+            "report_ids": tuple(self._reports.keys()),
+            "model_ids": tuple(self._scms.keys()),
+            "identification_ids": tuple(self._identifications.keys()),
+        }

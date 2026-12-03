@@ -25,6 +25,7 @@ causaltwin-mcp = "causaltwin.mcp.server:main"
 dev = [
     "pytest>=8.0",
     "httpx>=0.27,<1",
+    "uvicorn>=0.30,<1",
 ]
 
 [tool.setuptools.packages.find]
@@ -32,6 +33,9 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 causaltwin = ["configs/*.yaml"]
+
+[tool.setuptools.data-files]
+"share/causaltwin" = ["configs/simulator.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

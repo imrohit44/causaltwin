@@ -1,9 +1,12 @@
 __pycache__/
 *.pyc
 *.py[cod]
+*.tsbuildinfo
 .venv/
 .pytest_cache/
 .ruff_cache/
+*.egg-info/
 frontend/node_modules/
 frontend/dist/
-*.egg-info/
+.coverage
+htmlcov/

@@ -14,7 +14,9 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from fastapi.responses import FileResponse
 from starlette.responses import Response
+from starlette.staticfiles import StaticFiles
 
 from causaltwin._windows import assess_row_window_boundaries, normalize_row_window
 from causaltwin.discovery.config import DiscoveryConfig
@@ -35,6 +37,7 @@ _EVIDENCE_FILES = {
     "diagnostic_report": "diagnostic_report.json",
 }
 _RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
+_FRONTEND_DIST = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 _MAX_UPLOAD_BYTES = 10 * 1024 * 1024
 _MAX_UPLOAD_ROWS = 100_000
 _MIN_UPLOAD_ROWS = 30
@@ -492,3 +495,19 @@ def create_investigation(
         ) from exc
 
     return Response(content=serialized_report, media_type="application/json")
+
+
+if (_FRONTEND_DIST / "index.html").is_file():
+    app.mount("/assets", StaticFiles(directory=_FRONTEND_DIST / "assets"), name="frontend-assets")
+
+    @app.get("/{frontend_path:path}", include_in_schema=False)
+    def frontend_app(frontend_path: str) -> FileResponse:
+        """Serve the built single-page app after API routes have been registered."""
+        candidate = (_FRONTEND_DIST / frontend_path).resolve()
+        try:
+            candidate.relative_to(_FRONTEND_DIST.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not found.") from exc
+        if candidate.is_file():
+            return FileResponse(candidate)
+        return FileResponse(_FRONTEND_DIST / "index.html")

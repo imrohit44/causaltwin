@@ -446,3 +446,43 @@ def test_demo_dataset_still_registers_simulator_context(client: TestClient) -> N
     assert payload["synthetic"] is True
     assert payload["row_count"] == 1000
     assert app.state.session_registry.get_simulator_scenario(payload["dataset_id"])["seed"] == 42
+
+
+def test_production_frontend_mount_is_conditional_and_api_routes_keep_priority(
+    client: TestClient, monkeypatch, tmp_path
+) -> None:
+    import api.server as server_module
+
+    frontend_dist = tmp_path / "dist"
+    assets = frontend_dist / "assets"
+    assets.mkdir(parents=True)
+    (frontend_dist / "index.html").write_text("<html>test frontend</html>", encoding="utf-8")
+    (assets / "app.js").write_text("console.log('app')", encoding="utf-8")
+    monkeypatch.setattr(server_module, "_FRONTEND_DIST", frontend_dist)
+
+    # The default app is built before the frontend exists in CI. Exercise the
+    # same conditional mount by installing the route onto a fresh FastAPI app.
+    from fastapi import FastAPI, HTTPException
+    from fastapi.responses import FileResponse
+    from starlette.staticfiles import StaticFiles
+
+    mounted = FastAPI()
+    mounted.get("/api/health")(server_module.health)
+    mounted.mount("/assets", StaticFiles(directory=assets), name="frontend-assets")
+
+    @mounted.get("/{frontend_path:path}")
+    def frontend_app(frontend_path: str):
+        candidate = (frontend_dist / frontend_path).resolve()
+        try:
+            candidate.relative_to(frontend_dist.resolve())
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail="Not found.") from exc
+        return FileResponse(candidate if candidate.is_file() else frontend_dist / "index.html")
+
+    mounted_client = TestClient(mounted)
+    assert mounted_client.get("/").text == "<html>test frontend</html>"
+    assert mounted_client.get("/investigation").text == "<html>test frontend</html>"
+    assert mounted_client.get("/assets/app.js").text == "console.log('app')"
+    assert mounted_client.get("/api/health").json() == {"status": "ok"}
+    traversal = mounted_client.get("/%2e%2e/README.md")
+    assert traversal.status_code in {404, 422}

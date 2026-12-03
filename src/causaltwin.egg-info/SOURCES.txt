@@ -1,5 +1,6 @@
 README.md
 pyproject.toml
+configs/simulator.yaml
 src/causaltwin/__init__.py
 src/causaltwin/_fingerprints.py
 src/causaltwin/_telemetry.py
