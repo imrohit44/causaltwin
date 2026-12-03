@@ -315,7 +315,9 @@ It writes strict JSON to `results/effect_evaluation.json` by default. Each case 
 
 The exploratory [`scripts/demo_e2e.py`](scripts/demo_e2e.py) and [`scripts/demo_inspection.py`](scripts/demo_inspection.py) scripts run offline simulator diagnostics and print simulator ground-truth information; they are not application runtime paths. [`scripts/generate_diagnostic_report.py`](scripts/generate_diagnostic_report.py) is an offline report generator that overwrites `results/diagnostic_report.json` when run. Do not run it unless intentionally regenerating that canonical artifact.
 
-No license file is currently present. The project owner should choose a license before external redistribution; MIT or Apache-2.0 are common permissive options, but the choice depends on the intended reuse terms.
+## License
+
+CausalTwin is released under the [MIT License](LICENSE).
 
 ## 13. Limitations
 
