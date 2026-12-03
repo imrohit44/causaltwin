@@ -4,6 +4,8 @@ PyYAML>=6.0
 causal-learn<0.2,>=0.1.4.8
 mcp<2,>=1.30
 pydantic<3,>=2.11
+fastapi<1,>=0.115
 
 [dev]
 pytest>=8.0
+httpx<1,>=0.27

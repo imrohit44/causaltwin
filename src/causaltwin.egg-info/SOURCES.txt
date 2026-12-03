@@ -35,6 +35,7 @@ src/causaltwin/scm/consistency.py
 src/causaltwin/scm/estimator.py
 src/causaltwin/scm/identifier.py
 src/causaltwin/scm/models.py
+tests/test_api.py
 tests/test_data_quality.py
 tests/test_discovery.py
 tests/test_effect_evaluation.py
