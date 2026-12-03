@@ -151,6 +151,39 @@ def test_post_investigations_returns_complete_successful_report(
     }
 
 
+def test_repeated_identical_investigation_reuses_content_addressed_artifacts(
+    client: TestClient, monkeypatch
+) -> None:
+    """A second UI investigation must not fail on an already registered SCM."""
+    _patch_discovery(monkeypatch, edges=None)
+    dataset_id = app.state.session_registry.register_dataset(_dataframe())
+    payload = {
+        "dataset_id": dataset_id,
+        "treatment": "machine_load",
+        "outcome": "temperature",
+        "target_value": 0.6,
+        "single_regime_confirmed": True,
+    }
+
+    first = client.post("/api/investigations", json=payload)
+    second = client.post("/api/investigations", json=payload)
+
+    assert first.status_code == second.status_code == 200
+    assert first.json()["stage_status"]["effect_estimation"]["status"] == "COMPLETED"
+    assert second.json()["stage_status"]["effect_estimation"]["status"] == "COMPLETED"
+    assert second.json()["discovery"]["model_id"] == first.json()["discovery"]["model_id"]
+    assert second.json()["discovery"]["report_id"] == first.json()["discovery"]["report_id"]
+
+    # Re-registering identical observations creates a new dataset lineage and
+    # therefore must not collide with the prior content-derived SCM identity.
+    second_dataset_id = app.state.session_registry.register_dataset(_dataframe())
+    second_dataset_request = {**payload, "dataset_id": second_dataset_id}
+    third = client.post("/api/investigations", json=second_dataset_request)
+    assert third.status_code == 200
+    assert third.json()["stage_status"]["scm_construction"]["status"] == "COMPLETED"
+    assert third.json()["discovery"]["model_id"] != first.json()["discovery"]["model_id"]
+
+
 def test_post_investigations_preserves_identification_abstention(
     client: TestClient, monkeypatch
 ) -> None:

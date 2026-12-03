@@ -558,7 +558,7 @@ def investigate_failure(
             known_boundary_positions=known_boundary_positions,
         )
         report_id = registry.register_report(
-            report, dataset_id=selected_dataset_id
+            report, dataset_id=selected_dataset_id, reuse_identical=True
         )
     except (KeyError, RuntimeError, TypeError, ValueError) as exc:
         reason = f"Causal discovery failed: {exc}"
@@ -580,10 +580,30 @@ def investigate_failure(
     mark("discovery", "COMPLETED")
 
     try:
-        scm = SCMBuilder().fit(data, report)
-        model_id = registry.register_scm(
-            scm, dataset_id=selected_dataset_id, report_id=report_id
+        # Scope the content-derived model artifact to this registered dataset
+        # version. Identical telemetry may be registered under a new dataset ID
+        # later in the same process and must not collide with earlier lineage.
+        scm = SCMBuilder().fit(
+            data, report, dataset_version=selected_dataset_id
         )
+        try:
+            model_id = registry.register_scm(
+                scm, dataset_id=selected_dataset_id, report_id=report_id
+            )
+        except ValueError as exc:
+            # Model IDs are content-derived. A repeated investigation may have
+            # already registered this exact SCM; reuse it only when lineage and
+            # full serialized content match, leaving all other collisions fatal.
+            if not str(exc).startswith("Duplicate model_id"):
+                raise
+            existing_scm = registry.get_scm(
+                scm.model_id,
+                dataset_id=selected_dataset_id,
+                report_id=report_id,
+            )
+            if existing_scm.to_dict() != scm.to_dict():
+                raise
+            model_id = scm.model_id
     except (KeyError, TypeError, ValueError) as exc:
         reason = f"PartialSCM construction or lineage validation failed: {exc}"
         mark("scm_construction", "FAILED", reason)

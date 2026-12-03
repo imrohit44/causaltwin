@@ -189,6 +189,7 @@ class SessionRegistry:
         *,
         dataset_id: str,
         report_id: str | None = None,
+        reuse_identical: bool = False,
     ) -> str:
         """Register a DiscoveryReport linked to its source `dataset_id`."""
         if not isinstance(report, DiscoveryReport):
@@ -205,6 +206,18 @@ class SessionRegistry:
             data_columns=tuple(str(column) for column in ds_entry.data.columns),
             dataset_fingerprint=ds_entry.fingerprint,
         )
+
+        # Integrated investigations may be repeated with the same inputs. Reuse
+        # that exact report so its deterministic PartialSCM keeps valid lineage.
+        # Explicitly supplied report IDs retain the registry's strict semantics.
+        if reuse_identical and report_id is None:
+            report_payload = report_snapshot.to_dict()
+            for existing in self._reports.values():
+                if (
+                    existing.dataset_id == ds_handle
+                    and existing.report.to_dict() == report_payload
+                ):
+                    return existing.report_id
 
         handle = (
             self._next_handle("rep", self._reports)
