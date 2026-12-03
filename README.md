@@ -87,25 +87,39 @@ npm ci
 
 The web app sends CSV contents only to the local FastAPI process. Registered observations are held in process memory and cleared when the server stops.
 
-## 6. Running locally
+## 6. MCP server setup
 
-After installation, run the stdio server with the packaged entry point:
+CausalTwin runs as a **local-first MCP server over stdio**. An MCP client starts the process and communicates over stdin/stdout. There is no hosted CausalTwin MCP endpoint. Protocol output uses stdout; server logs go to stderr.
 
-```bash
-causaltwin-mcp
+Create and install the project environment from the repository root:
+
+```powershell
+py -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -e ".[dev]"
 ```
 
-For source-checkout development, the equivalent direct invocation is:
+On macOS/Linux:
 
 ```bash
-python -c "from causaltwin.mcp.server import main; main()"
+python3 -m venv .venv
+.venv/bin/python -m pip install -e ".[dev]"
 ```
 
-Both commands start an MCP stdio process and are intended to be launched by an MCP client. Keep protocol traffic on stdin/stdout; server and discovery logs are sent to stderr.
+The package entry point is `causaltwin-mcp`, declared in [`pyproject.toml`](pyproject.toml) as `causaltwin.mcp.server:main`. Launch it from the repository root with:
 
-### MCP client examples
+```powershell
+.\.venv\Scripts\causaltwin-mcp.exe
+```
 
-The installed `causaltwin-mcp` command is the stdio entry point declared in [`pyproject.toml`](pyproject.toml). Cursor can use a project `.cursor/mcp.json` configuration:
+```bash
+.venv/bin/causaltwin-mcp
+```
+
+The entry point uses the installed environment, so `PYTHONPATH` and a special working directory are not required. Simulator configuration is loaded from the installed package. For `load_telemetry` with a CSV, use a local path visible to the server process; an absolute path avoids dependence on the MCP client's working directory. Telemetry and analysis artifacts live in that process's memory and are cleared when it exits.
+
+### Claude Desktop on Windows
+
+In Claude Desktop, open **Settings > Developer > Edit Config** and add this entry to `%APPDATA%\Claude\claude_desktop_config.json`. The command path below matches this checkout at `D:\SpectoV`; change it if your repository or virtual environment is elsewhere.
 
 ```json
 {
@@ -118,38 +132,54 @@ The installed `causaltwin-mcp` command is the stdio entry point declared in [`py
 }
 ```
 
-Claude Desktop uses the same entry in `claude_desktop_config.json` under `mcpServers`:
+On macOS, use the absolute path to `.venv/bin/causaltwin-mcp` in the same entry, such as `/Users/your-name/CausalTwin/.venv/bin/causaltwin-mcp`. The usual Claude Desktop config path on macOS is `~/Library/Application Support/Claude/claude_desktop_config.json`. Restart Claude Desktop after editing. The manual local-server example has not been tested in Claude Desktop. See [Claude Desktop local MCP guidance](https://support.claude.com/en/articles/10949351-getting-started-with-local-mcp-servers-on-claude-desktop).
 
-```json
-{
-  "mcpServers": {
-    "causaltwin": {
-      "command": "D:\\SpectoV\\.venv\\Scripts\\causaltwin-mcp.exe",
-      "args": []
-    }
-  }
-}
-```
+### Cursor on Windows
 
-Replace the example path with the actual project location. On macOS/Linux use `.venv/bin/causaltwin-mcp`. The MCP host must be able to launch that environment’s console command.
-
-## 7. MCP client configuration
-
-For GitHub Copilot in VS Code, add this portable stdio entry to the Copilot MCP configuration (`~/.copilot/mcp-config.json`, or `$COPILOT_HOME/mcp-config.json` when set):
+Create or edit `.cursor/mcp.json` in the project where Cursor should expose the server. This example uses the absolute path for this checkout:
 
 ```json
 {
   "mcpServers": {
     "causaltwin": {
       "type": "stdio",
-      "command": "causaltwin-mcp",
+      "command": "D:\\SpectoV\\.venv\\Scripts\\causaltwin-mcp.exe",
       "args": []
     }
   }
 }
 ```
 
-Install CausalTwin into an environment whose `causaltwin-mcp` executable is on the MCP host process's `PATH`. If using a virtual environment that is not on that `PATH`, set `command` to its full entry-point path (for example, `.venv\Scripts\causaltwin-mcp.exe` on Windows or `.venv/bin/causaltwin-mcp` on macOS/Linux). This is a local process configuration; it does not connect to a hosted CausalTwin service.
+On macOS/Linux, set `command` to the absolute path to `.venv/bin/causaltwin-mcp`, for example `/Users/your-name/CausalTwin/.venv/bin/causaltwin-mcp`. Cursor also supports a user-level `~/.cursor/mcp.json`. Restart or reload Cursor to discover the server. This example has not been tested in Cursor. See [Cursor's MCP configuration guide](https://cursor.com/guides/coding-agent-mcp).
+
+These are local command-based configurations; they do not use an HTTP URL. Keep Windows backslashes doubled in JSON, omit comments and trailing commas, and merge the `causaltwin` entry into an existing `mcpServers` object rather than replacing other entries.
+
+## 7. Registered MCP capabilities and troubleshooting
+
+The server registers these nine tools:
+
+| Tool | Description |
+|---|---|
+| `load_telemetry` | Register observable telemetry from a local CSV or the built-in simulator. |
+| `simulate_intervention` | Compare paired baseline and intervention outcomes in the synthetic simulator; it does not operate real equipment. |
+| `assess_data_quality` | Assess a registered telemetry dataset without modifying it. |
+| `assess_regime_shift` | Compare two explicitly selected telemetry windows for statistical regime shifts. |
+| `discover_causal_graph` | Discover a graph from registered observable telemetry. |
+| `build_partial_scm` | Build a conservative PartialSCM from a dataset and discovery report. |
+| `identify_intervention` | Evaluate PAG-GAC identification for a treatment/outcome pair using registered artifacts. |
+| `estimate_causal_effect` | Estimate a supported total causal contrast from registered artifacts. |
+| `investigate_failure` | Run the session-scoped quality, regime, discovery, identification, and estimation workflow; optional simulator comparisons must be explicitly requested. |
+
+One read-only JSON resource template is registered: `causaltwin_graph`, at `causaltwin://datasets/{dataset_id}/reports/{report_id}/models/{model_id}/graph`. It returns the registered discovery graph and corresponding PartialSCM. One prompt, `investigate_industrial_failure` (title: `Investigate an Industrial Failure`), guides an investigation and requires `dataset_id`, `report_id`, and `model_id`; retrieving the prompt does not run tools.
+
+### Troubleshooting
+
+- **Command not found or server exits immediately:** confirm the client points to the executable inside the environment where CausalTwin was installed. Reinstall into that environment with `.venv/bin/python -m pip install -e ".[dev]"` on macOS/Linux or `.\.venv\Scripts\python.exe -m pip install -e ".[dev]"` on Windows.
+- **Missing Python package/dependency:** install CausalTwin into the environment referenced by the configured executable, then use that same absolute executable path in the client configuration.
+- **Invalid JSON:** double each Windows path backslash, remove comments/trailing commas, and make sure strings and keys use double quotes.
+- **Process starts but no tools appear:** restart the MCP client, check its MCP logs for stdio startup errors, and verify the configured command runs directly in a terminal.
+
+The Claude Desktop and Cursor examples above have not been launched in those clients. The stdio protocol is tested by the repository's MCP tests.
 
 ## 8. Example investigation
 
