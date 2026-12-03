@@ -109,10 +109,10 @@ report_data = {
     'estimation': results,
 }
 
-with open('D:/SpectoV/diagnostic_report.json', 'w') as f:
+with open('results/diagnostic_report.json', 'w', encoding='utf-8') as f:
     json.dump(report_data, f, indent=2)
 
-print('JSON report written to D:/SpectoV/diagnostic_report.json')
+print('JSON report written to results/diagnostic_report.json')
 print('Summary:')
 for k, v in summary.items():
     print(f'  {k}: {v}')

@@ -305,3 +305,43 @@ def test_simulate_intervention_rejects_invalid_control_or_unknown_dataset(
     )
     assert invalid.status_code == 422
     assert missing.status_code == 404
+
+
+def test_evidence_endpoint_returns_all_canonical_source_values(client: TestClient) -> None:
+    from pathlib import Path
+    import json
+
+    response = client.get("/api/evidence")
+    assert response.status_code == 200
+    payload = response.json()
+    assert set(payload["evidence"]) == {
+        "red_herring_diagnostic", "dose_response_sweep",
+        "constrained_fci_experiment", "diagnostic_report",
+    }
+    assert payload["evidence"]["red_herring_diagnostic"]["results"]["marginal"]["description"] == (
+        json.loads(Path("results/diag_results.json").read_text(encoding="utf-8"))["results"]["marginal"]["description"]
+    )
+    assert len(payload["evidence"]["dose_response_sweep"]["sweep_results"]) == 10
+    for metadata in payload["metadata"].values():
+        assert metadata["evidence_type"] == "precomputed synthetic simulator evidence"
+    assert payload["metadata"]["red_herring_diagnostic"]["seed"] == 42
+
+
+def test_evidence_endpoint_reports_missing_and_invalid_source_files(
+    client: TestClient, tmp_path, monkeypatch
+) -> None:
+    import api.server as api_server
+
+    monkeypatch.setattr(api_server, "_RESULTS_DIR", tmp_path)
+    missing = client.get("/api/evidence")
+    assert missing.status_code == 503
+    assert "missing" in missing.json()["detail"].lower()
+
+    for filename in api_server._EVIDENCE_FILES.values():
+        (tmp_path / filename).write_text("{}", encoding="utf-8")
+    (tmp_path / api_server._EVIDENCE_FILES["red_herring_diagnostic"]).write_text(
+        "{ invalid", encoding="utf-8"
+    )
+    invalid = client.get("/api/evidence")
+    assert invalid.status_code == 503
+    assert "invalid" in invalid.json()["detail"].lower()

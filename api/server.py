@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+from pathlib import Path
 from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request
@@ -19,6 +20,13 @@ _OBSERVABLE_COLUMNS = {
     "machine_load_setpoint", "machine_load", "coolant_setpoint", "coolant_flow",
     "temperature", "vibration", "pressure", "failure",
 }
+_EVIDENCE_FILES = {
+    "red_herring_diagnostic": "diag_results.json",
+    "dose_response_sweep": "dose_response_sweep.json",
+    "constrained_fci_experiment": "constrained_experiment.json",
+    "diagnostic_report": "diagnostic_report.json",
+}
+_RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
 
 
 class InvestigationRequest(BaseModel):
@@ -98,6 +106,60 @@ app.state.session_registry = SessionRegistry()
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/api/evidence")
+def get_evidence() -> dict[str, Any]:
+    """Return the canonical precomputed JSON evidence files without modifying them."""
+    evidence: dict[str, Any] = {}
+    metadata: dict[str, Any] = {}
+    for category, filename in _EVIDENCE_FILES.items():
+        path = _RESULTS_DIR / filename
+        if not path.is_file():
+            raise HTTPException(
+                status_code=503,
+                detail=f"Precomputed evidence file is missing: results/{filename}.",
+            )
+        try:
+            with path.open("r", encoding="utf-8") as handle:
+                payload = json.load(handle, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"Invalid JSON constant {value}.")))
+            json.dumps(payload, allow_nan=False)
+        except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(
+                status_code=503,
+                detail=f"Precomputed evidence file is invalid: results/{filename}: {exc}",
+            ) from exc
+        evidence[category] = payload
+        metadata[category] = {
+            "file": f"results/{filename}",
+            "evidence_type": "precomputed synthetic simulator evidence",
+            "seed": _evidence_seed(payload),
+        }
+    response = {"evidence": evidence, "metadata": metadata}
+    try:
+        json.dumps(response, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail=f"Precomputed evidence cannot be serialized safely: {exc}") from exc
+    return response
+
+
+def _evidence_seed(payload: Any) -> int | None:
+    """Extract source-declared seed metadata without assuming a file-specific schema."""
+    if not isinstance(payload, dict):
+        return None
+    candidates = (
+        payload.get("simulator_config"),
+        payload.get("configuration", {}).get("simulator_config") if isinstance(payload.get("configuration"), dict) else None,
+        payload.get("sweep_configuration", {}).get("simulator_config") if isinstance(payload.get("sweep_configuration"), dict) else None,
+        payload.get("configuration"),
+    )
+    for item in candidates:
+        if isinstance(item, dict):
+            for key in ("random_seed", "seed"):
+                value = item.get(key)
+                if isinstance(value, int) and not isinstance(value, bool):
+                    return value
+    return None
 
 
 @app.get("/api/demo/dataset")
