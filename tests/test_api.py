@@ -345,3 +345,104 @@ def test_evidence_endpoint_reports_missing_and_invalid_source_files(
     invalid = client.get("/api/evidence")
     assert invalid.status_code == 503
     assert "invalid" in invalid.json()["detail"].lower()
+
+
+
+def _upload_csv_frame(rows: int = 40) -> pd.DataFrame:
+    """Return valid upload telemetry with deliberately non-canonical headers."""
+    data = _dataframe(rows)
+    data.columns = ["Setpoint A", "Load", "Coolant Setting", "Coolant", "Temp C", "Vibe", "Pressure kPa", "Failure Flag"]
+    return data
+
+
+def _upload_mapping() -> dict[str, str]:
+    return {"Setpoint A": "machine_load_setpoint", "Load": "machine_load", "Coolant Setting": "coolant_setpoint", "Coolant": "coolant_flow", "Temp C": "temperature", "Vibe": "vibration", "Pressure kPa": "pressure", "Failure Flag": "failure"}
+
+
+def test_upload_preview_and_register_maps_csv_headers_to_observable_dataset(client: TestClient) -> None:
+    import json
+    csv_bytes = _upload_csv_frame().to_csv(index=False).encode()
+    preview = client.post("/api/data/preview", files={"file": ("plant.csv", csv_bytes, "text/csv")})
+    assert preview.status_code == 200
+    assert preview.json()["columns"][0] == "Setpoint A"
+    assert preview.json()["row_count"] == 40
+    assert len(preview.json()["preview"]) == 8
+    registered = client.post("/api/data/upload", files={"file": ("plant.csv", csv_bytes, "text/csv"), "mapping_json": (None, json.dumps({"mapping": _upload_mapping()}))})
+    assert registered.status_code == 200
+    payload = registered.json()
+    assert payload["source"] == "user_uploaded"
+    assert payload["row_count"] == 40
+    assert payload["columns"] == ["machine_load_setpoint", "machine_load", "coolant_setpoint", "coolant_flow", "temperature", "vibration", "pressure", "failure"]
+    assert payload["simulator_context_available"] is False
+    assert len(app.state.session_registry.get_dataset(payload["dataset_id"])) == 40
+
+
+@pytest.mark.parametrize(("filename", "content", "status", "code"), [
+    ("plant.txt", b"a,b\n1,2\n", 415, "invalid_file_type"),
+    ("plant.csv", b"", 422, "empty_file"),
+    ("plant.csv", b'a,b\n"broken,1\n', 422, "malformed_csv"),
+    ("plant.csv", b"a,b\n", 422, "no_observations"),
+])
+def test_upload_preview_rejects_invalid_csv_inputs(client: TestClient, filename: str, content: bytes, status: int, code: str) -> None:
+    response = client.post("/api/data/preview", files={"file": (filename, content, "text/csv")})
+    assert response.status_code == status
+    assert response.json()["detail"]["code"] == code
+
+
+def test_upload_rejects_oversized_file_and_insufficient_rows(client: TestClient) -> None:
+    oversized = client.post("/api/data/preview", files={"file": ("plant.csv", b"x" * (10 * 1024 * 1024 + 1), "text/csv")})
+    assert oversized.status_code == 413
+    small = client.post("/api/data/preview", files={"file": ("plant.csv", _upload_csv_frame(29).to_csv(index=False), "text/csv")})
+    assert small.status_code == 422
+    assert small.json()["detail"]["code"] == "insufficient_rows"
+
+
+def test_upload_mapping_rejects_missing_duplicate_and_invalid_values(client: TestClient) -> None:
+    import json
+    csv_bytes = _upload_csv_frame().to_csv(index=False).encode()
+    missing = {k: v for k, v in _upload_mapping().items() if k != "Failure Flag"}
+    response = client.post("/api/data/upload", files={"file": ("plant.csv", csv_bytes), "mapping_json": (None, json.dumps({"mapping": missing}))})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "missing_required_variables"
+    duplicate = dict(_upload_mapping()); duplicate["Failure Flag"] = "pressure"
+    response = client.post("/api/data/upload", files={"file": ("plant.csv", csv_bytes), "mapping_json": (None, json.dumps({"mapping": duplicate}))})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "duplicate_mapping"
+    invalid = _upload_csv_frame().astype(object); invalid.loc[0, "Temp C"] = "hot"
+    response = client.post("/api/data/upload", files={"file": ("plant.csv", invalid.to_csv(index=False)), "mapping_json": (None, json.dumps({"mapping": _upload_mapping()}))})
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "invalid_values"
+    assert app.state.session_registry.current_dataset_id is None
+
+    missing_value = _upload_csv_frame().astype(object)
+    missing_value.loc[0, "Temp C"] = ""
+    response = client.post(
+        "/api/data/upload",
+        files={"file": ("plant.csv", missing_value.to_csv(index=False)), "mapping_json": (None, json.dumps({"mapping": _upload_mapping()}))},
+    )
+    assert response.status_code == 422
+    assert {issue["code"] for issue in response.json()["detail"]["issues"]} >= {"missing_values"}
+
+
+def test_uploaded_dataset_reaches_existing_investigation_and_keeps_abstention(client: TestClient, monkeypatch) -> None:
+    import json
+    _patch_discovery(monkeypatch, edges=None)
+    response = client.post("/api/data/upload", files={"file": ("plant.csv", _upload_csv_frame().to_csv(index=False)), "mapping_json": (None, json.dumps({"mapping": _upload_mapping()}))})
+    assert response.status_code == 200
+    dataset_id = response.json()["dataset_id"]
+    investigation = client.post("/api/investigations", json={"dataset_id": dataset_id, "treatment": "machine_load", "outcome": "temperature", "max_samples": 40, "target_value": 0.6, "single_regime_confirmed": False})
+    assert investigation.status_code == 200
+    report = investigation.json()
+    assert report["dataset"]["dataset_id"] == dataset_id
+    assert report["stage_status"]["discovery"]["status"] == "COMPLETED"
+    assert report["effect_estimates"][0]["status"] == "SKIPPED"
+    assert "single_regime_confirmed" in report["effect_estimates"][0]["reason"]
+
+
+def test_demo_dataset_still_registers_simulator_context(client: TestClient) -> None:
+    demo = client.get("/api/demo/dataset?sample_count=1000&seed=42")
+    assert demo.status_code == 200
+    payload = demo.json()
+    assert payload["synthetic"] is True
+    assert payload["row_count"] == 1000
+    assert app.state.session_registry.get_simulator_scenario(payload["dataset_id"])["seed"] == 42

@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import json
+import csv
+import io
 import math
+import logging
 from pathlib import Path
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Query, Request
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 from starlette.responses import Response
 
@@ -15,6 +20,9 @@ from causaltwin._windows import assess_row_window_boundaries, normalize_row_wind
 from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
+from causaltwin._telemetry import OBSERVABLE_COLUMNS
+
+logger = logging.getLogger(__name__)
 
 _OBSERVABLE_COLUMNS = {
     "machine_load_setpoint", "machine_load", "coolant_setpoint", "coolant_flow",
@@ -27,6 +35,102 @@ _EVIDENCE_FILES = {
     "diagnostic_report": "diagnostic_report.json",
 }
 _RESULTS_DIR = Path(__file__).resolve().parents[1] / "results"
+_MAX_UPLOAD_BYTES = 10 * 1024 * 1024
+_MAX_UPLOAD_ROWS = 100_000
+_MIN_UPLOAD_ROWS = 30
+
+
+class UploadMappingRequest(BaseModel):
+    """Maps arbitrary CSV headers to CausalTwin observable telemetry fields."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    mapping: dict[StrictStr, StrictStr]
+
+
+def _parse_upload_csv(content: bytes) -> pd.DataFrame:
+    """Parse a bounded in-memory CSV and return structured, user-safe validation errors."""
+    if not content:
+        raise HTTPException(status_code=422, detail={"code": "empty_file", "message": "The selected file is empty."})
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    try:
+        text = content.decode("utf-8-sig")
+    except UnicodeDecodeError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_encoding", "message": "Save the CSV as UTF-8 and upload it again."}) from exc
+    if not text.strip():
+        raise HTTPException(status_code=422, detail={"code": "empty_file", "message": "The selected file is empty."})
+    try:
+        reader = csv.reader(io.StringIO(text, newline=""), strict=True)
+        headers = next(reader, None)
+        if headers is None:
+            raise HTTPException(status_code=422, detail={"code": "missing_header", "message": "The CSV needs a header row with column names."})
+        if not headers or not any(str(name).strip() for name in headers):
+            raise HTTPException(status_code=422, detail={"code": "missing_header", "message": "The CSV needs a header row with column names."})
+        normalized = [str(name).strip() for name in headers]
+        if any(not name for name in normalized):
+            raise HTTPException(status_code=422, detail={"code": "empty_header", "message": "Every CSV column needs a non-empty name."})
+        if len(set(normalized)) != len(normalized):
+            raise HTTPException(status_code=422, detail={"code": "duplicate_headers", "message": "Column names must be unique before mapping."})
+        if len(normalized) > 256:
+            raise HTTPException(status_code=422, detail={"code": "too_many_columns", "message": "CSV files may contain at most 256 columns."})
+        rows = []
+        for row in reader:
+            if not row or all(not str(value).strip() for value in row):
+                continue
+            if len(rows) >= _MAX_UPLOAD_ROWS:
+                raise HTTPException(status_code=413, detail={"code": "too_many_rows", "message": "CSV files may contain at most 100,000 data rows."})
+            if len(row) != len(normalized):
+                raise HTTPException(status_code=422, detail={"code": "malformed_rows", "message": "A CSV row has a different number of values than the header."})
+            rows.append(row)
+        if not rows:
+            raise HTTPException(status_code=422, detail={"code": "no_observations", "message": "The CSV has a header but no data rows."})
+    except HTTPException:
+        raise
+    except csv.Error as exc:
+        raise HTTPException(status_code=422, detail={"code": "malformed_csv", "message": "The CSV structure is malformed. Check quoting and delimiters."}) from exc
+    if not rows:
+        raise HTTPException(status_code=422, detail={"code": "no_observations", "message": "The CSV has a header but no data rows."})
+    if len(rows) < _MIN_UPLOAD_ROWS:
+        raise HTTPException(status_code=422, detail={"code": "insufficient_rows", "message": f"At least {_MIN_UPLOAD_ROWS} usable observations are required; this file has {len(rows)}."})
+    return pd.DataFrame(rows, columns=normalized)
+
+
+def _map_uploaded_telemetry(data: pd.DataFrame, mapping: dict[str, str]) -> pd.DataFrame:
+    """Validate a one-to-one mapping and convert all mapped telemetry to numeric values."""
+    sources = list(mapping.keys())
+    targets = list(mapping.values())
+    if len(sources) != len(set(sources)) or len(targets) != len(set(targets)):
+        raise HTTPException(status_code=422, detail={"code": "duplicate_mapping", "message": "Each CSV column and each CausalTwin variable can be mapped only once."})
+    if any(source not in data.columns for source in sources):
+        raise HTTPException(status_code=422, detail={"code": "unknown_source_column", "message": "A selected mapping refers to a CSV column that is not present."})
+    if any(target not in OBSERVABLE_COLUMNS for target in targets):
+        raise HTTPException(status_code=422, detail={"code": "unsupported_variable", "message": f"Mappings may target only supported variables: {list(OBSERVABLE_COLUMNS)}."})
+    missing = [column for column in OBSERVABLE_COLUMNS if column not in targets]
+    if missing:
+        raise HTTPException(status_code=422, detail={"code": "missing_required_variables", "message": f"This analysis needs mappings for: {', '.join(missing)}.", "missing_variables": missing})
+    mapped = data.loc[:, sources].copy()
+    mapped.columns = targets
+    errors = []
+    for column in OBSERVABLE_COLUMNS:
+        original = mapped[column]
+        converted = pd.to_numeric(original, errors="coerce")
+        empty = original.astype(str).str.strip().eq("") | original.isna()
+        invalid = converted.isna() & ~empty
+        if invalid.any():
+            errors.append({"column": column, "code": "non_numeric_values", "count": int(invalid.sum())})
+        if converted.isna().any():
+            errors.append({"column": column, "code": "missing_values", "count": int(empty.sum())})
+        values = converted.to_numpy(dtype=np.float64, na_value=np.nan)
+        if not np.isfinite(values).all():
+            errors.append({"column": column, "code": "non_finite_values", "count": int((~np.isfinite(values)).sum())})
+        mapped[column] = converted
+    if errors:
+        raise HTTPException(status_code=422, detail={"code": "invalid_values", "message": "Some mapped columns contain missing, non-numeric, or non-finite values. Correct these cells and upload again; values are not filled automatically.", "issues": errors})
+    failure = mapped["failure"].to_numpy(dtype=np.float64)
+    if not np.isin(failure, [0.0, 1.0]).all():
+        raise HTTPException(status_code=422, detail={"code": "invalid_failure_values", "message": "Failure must contain only 0 (no failure) or 1 (failure)."})
+    return mapped.loc[:, list(OBSERVABLE_COLUMNS)].reset_index(drop=True)
 
 
 class InvestigationRequest(BaseModel):
@@ -106,6 +210,91 @@ app.state.session_registry = SessionRegistry()
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/data/preview")
+async def preview_uploaded_data(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Parse a bounded CSV for preview without registering or persisting it."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose a .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    data = _parse_upload_csv(content)
+    rows = data.head(8)
+    preview = rows.astype(object).where(pd.notna(rows), None).to_dict(orient="records")
+    return {"filename": Path(file.filename or "uploaded.csv").name, "file_size_bytes": len(content), "row_count": len(data), "columns": list(data.columns), "preview": preview, "supported_variables": list(OBSERVABLE_COLUMNS), "required_variables": list(OBSERVABLE_COLUMNS), "max_rows": _MAX_UPLOAD_ROWS}
+
+
+@app.post("/api/data/upload")
+async def upload_mapped_data(
+    request: Request,
+    file: UploadFile = File(...),
+    mapping_json: str = File(...),
+) -> dict[str, Any]:
+    """Validate, map and register local CSV telemetry in the existing registry."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose a .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    data = _parse_upload_csv(content)
+    try:
+        mapping_payload = UploadMappingRequest.model_validate_json(mapping_json)
+    except Exception as exc:
+        logger.info("Rejected uploaded CSV mapping: %s", exc)
+        raise HTTPException(status_code=422, detail={"code": "invalid_mapping_json", "message": "The column mapping could not be read. Select one target per CSV column."}) from exc
+    mapped = _map_uploaded_telemetry(data, mapping_payload.mapping)
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+
+    registry: SessionRegistry = request.app.state.session_registry
+    dataset_id = registry.register_dataset(mapped)
+    return {
+        "dataset_id": dataset_id,
+        "source": "user_uploaded",
+        "filename": Path(file.filename or "uploaded.csv").name,
+        "row_count": len(mapped),
+        "columns": list(mapped.columns),
+        "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()},
+        "preview": mapped.head(12).to_dict(orient="records"),
+        "dataset_fingerprint": compute_dataset_fingerprint(mapped),
+        "simulator_context_available": False,
+        "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."],
+    }
+
+
+@app.post("/api/data/preview")
+async def preview_uploaded_data(file: UploadFile = File(...)) -> dict[str, Any]:
+    """Parse an uploaded CSV for local header/row preview without storing it."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose a .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    data = _parse_upload_csv(content)
+    rows = data.head(8)
+    preview = rows.astype(object).where(pd.notna(rows), None).to_dict(orient="records")
+    return {"filename": Path(file.filename or "uploaded.csv").name, "file_size_bytes": len(content), "row_count": len(data), "columns": list(data.columns), "preview": preview, "supported_variables": list(OBSERVABLE_COLUMNS), "required_variables": list(OBSERVABLE_COLUMNS), "max_rows": _MAX_UPLOAD_ROWS}
+
+
+@app.post("/api/data/upload")
+async def upload_mapped_data(request: Request, file: UploadFile = File(...), mapping_json: str = File(...)) -> dict[str, Any]:
+    """Validate, map and register local CSV telemetry in the existing registry."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose a .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    data = _parse_upload_csv(content)
+    try:
+        mapping_payload = UploadMappingRequest.model_validate_json(mapping_json)
+    except Exception as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_mapping_json", "message": "The column mapping could not be read. Select one target per CSV column."}) from exc
+    mapped = _map_uploaded_telemetry(data, mapping_payload.mapping)
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+    registry: SessionRegistry = request.app.state.session_registry
+    dataset_id = registry.register_dataset(mapped)
+    return {"dataset_id": dataset_id, "source": "user_uploaded", "filename": Path(file.filename or "uploaded.csv").name, "row_count": len(mapped), "columns": list(mapped.columns), "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()}, "preview": mapped.head(12).to_dict(orient="records"), "dataset_fingerprint": compute_dataset_fingerprint(mapped), "simulator_context_available": False, "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."]}
 
 
 @app.get("/api/evidence")
