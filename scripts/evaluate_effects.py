@@ -19,16 +19,18 @@ DEFAULT_CONFIG_PATH = PROJECT_ROOT / "configs" / "simulator.yaml"
 DEFAULT_OUTPUT_PATH = PROJECT_ROOT / "results" / "effect_evaluation.json"
 
 
-def _format(value: float | int | None) -> str:
+def _format(value: float | None) -> str:
     return "null" if value is None else f"{value:.4f}"
 
 
 def _print_summary(report: dict[str, Any], output_path: Path) -> None:
-    metrics = report["evaluation_metrics"]
+    end_to_end = report["end_to_end"]
+    metrics = end_to_end["metrics"]
     print(
-        f"Attempted: {metrics['attempted_evaluations']} | "
+        f"End-to-end attempted: {metrics['attempted_evaluations']} | "
         f"estimated: {metrics['estimated']} ({_format(metrics['estimated_percentage'])}%) | "
-        f"abstained: {metrics['abstained']} ({_format(metrics['abstained_percentage'])}%)"
+        f"abstained: {metrics['abstained']} ({_format(metrics['abstained_percentage'])}%) | "
+        f"estimation skipped: {metrics['skipped_estimations']}"
     )
     print(
         f"Comparable estimates: {metrics['comparable_estimate_count']} | "
@@ -43,13 +45,19 @@ def _print_summary(report: dict[str, Any], output_path: Path) -> None:
         f"({metrics['unscored_expected_abstention_case_count']} unscored) | "
         f"incorrect estimates={metrics['incorrect_estimate_count']}"
     )
-    for regime, summary in report["metrics_by_regime"].items():
+    for regime, summary in end_to_end["metrics_by_regime"].items():
         print(
-            f"[{regime}] estimated={summary['estimated']}, "
+            f"[end-to-end:{regime}] estimated={summary['estimated']}, "
             f"abstained={summary['abstained']}, "
             f"MAE={_format(summary['mean_absolute_error'])}, "
             f"RMSE={_format(summary['root_mean_squared_error'])}"
         )
+    gate = report["gate_isolation"]["summary"]
+    print(
+        f"Gate isolation: estimated={gate['estimated']}, "
+        f"abstained={gate['abstained']}, skipped estimations={gate['skipped_estimations']}, "
+        f"MAE={_format(gate['mean_absolute_error'])}"
+    )
     print(f"Saved strict JSON report to: {output_path}")
 
 

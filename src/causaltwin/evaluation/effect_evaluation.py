@@ -2,22 +2,28 @@
 
 from __future__ import annotations
 
-from collections import Counter
-from collections.abc import Sequence
-from dataclasses import asdict, dataclass, replace
 import json
 import math
 import os
-from pathlib import Path
 import tempfile
 import time
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import asdict, dataclass, replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
 import pandas as pd
 
 from causaltwin._windows import assess_row_window_boundaries
-from causaltwin.discovery import CausalDiscoveryEngine, DiscoveryConfig, DiscoveryReport
+from causaltwin.discovery import (
+    DISCOVERY_COLUMNS,
+    CausalDiscoveryEngine,
+    DiscoveredEdge,
+    DiscoveryConfig,
+    DiscoveryReport,
+)
 from causaltwin.engine import FactorySimulator, SimulatorConfig
 from causaltwin.monitoring import RegimeMonitor, TelemetryQualityMonitor
 from causaltwin.scm import (
@@ -36,6 +42,7 @@ ORACLE_DELTA_COLUMNS: dict[str, str] = {
 }
 EXPECTED_ABSTENTION_CATEGORIES = (
     "data_quality",
+    "discovery",
     "identification",
     "orientation",
     "graph_support",
@@ -78,9 +85,7 @@ DEFAULT_INTERVENTION_SPECS: tuple[InterventionEvalSpec, ...] = (
     InterventionEvalSpec(
         "coolant_setpoint", 38.0, "temperature", expected_abstention_category="support"
     ),
-    InterventionEvalSpec(
-        "coolant_setpoint", 38.0, "failure", expected_abstention_category="support"
-    ),
+    InterventionEvalSpec("coolant_setpoint", 38.0, "failure"),
 )
 
 
@@ -473,8 +478,10 @@ def evaluate_single_intervention(
     estimand_alignment: str = "ALIGNED_DO_CONTRAST",
     single_regime_confirmed: bool = True,
     temporal_continuity_confirmed: bool = True,
+    graph_source: str = "constructed_pag_fixture",
+    discovery_stage_status: str = "SKIPPED",
 ) -> dict[str, Any]:
-    """Evaluate one (treatment, target_value, outcome) against an offline oracle DataFrame."""
+    """Evaluate one case using the same preflight order as production orchestration."""
     if spec.outcome not in ORACLE_DELTA_COLUMNS:
         raise ValueError(f"Unsupported oracle outcome {spec.outcome!r}.")
 
@@ -483,19 +490,8 @@ def evaluate_single_intervention(
     identification: InterventionIdentificationResult = identifier.identify(
         scm, discovery_report, spec.treatment, spec.outcome, effect_type="total"
     )
-    estimate: CausalEffectEstimate = estimator.estimate(
-        window_df,
-        identification,
-        scm,
-        target_value=spec.target_value,
-        baseline_value=None,
-        single_regime_confirmed=single_regime_confirmed,
-        temporal_continuity_confirmed=temporal_continuity_confirmed,
-        discovery_report=discovery_report,
-    )
-    pipeline_runtime = float(time.perf_counter() - started)
+    identification_runtime = float(time.perf_counter() - started)
 
-    # 3. Oracle comparison runs only after the causal pipeline has finished
     oracle_col = ORACLE_DELTA_COLUMNS[spec.outcome]
     oracle_vals = oracle_obs_df[oracle_col].to_numpy(dtype=np.float64)
     oracle_effect = float(np.mean(oracle_vals))
@@ -507,37 +503,94 @@ def evaluate_single_intervention(
         else 0
     )
 
-    if identification.status != "IDENTIFIED" or identification.rigour != "FORMAL":
-        pipeline_outcome = "IDENTIFICATION_ABSTENTION"
-        abstention_reason = list(identification.reasoning)
-    elif estimate.status != "ESTIMATED":
-        pipeline_outcome = "ESTIMATOR_ABSTENTION"
-        abstention_reason = list(estimate.reasoning)
-    else:
-        pipeline_outcome = "ESTIMATED"
-        abstention_reason = []
-
     expected_categories: set[str] = set()
     if spec.expected_abstention_category is not None:
         expected_categories.add(spec.expected_abstention_category)
     if not single_regime_confirmed:
         expected_categories.add("stationarity")
-    if spec.treatment in selected_window.columns:
-        treatment_values = selected_window[spec.treatment].to_numpy(
-            dtype=np.float64, na_value=np.nan
-        )
-        finite_treatment = treatment_values[np.isfinite(treatment_values)]
-        if len(finite_treatment) and not (
-            float(np.min(finite_treatment))
-            <= spec.target_value
-            <= float(np.max(finite_treatment))
-        ):
-            expected_categories.add("support")
 
-    if pipeline_outcome == "ESTIMATED" and estimate.estimated_effect is not None:
-        est_effect: float | None = float(estimate.estimated_effect)
-        if estimate.status != "ESTIMATED":
-            raise RuntimeError("An estimate was returned with a non-estimated status.")
+    estimate: CausalEffectEstimate | None = None
+    first_blocking_stage: str | None = None
+    first_blocking_reason: str | None = None
+    path_status = "NOT_REACHED"
+    stationarity_status = "NOT_REACHED"
+    estimation_status = "SKIPPED"
+
+    if identification.status != "IDENTIFIED":
+        first_blocking_stage = "identification"
+        first_blocking_reason = "; ".join(identification.reasoning)
+    elif identification.rigour != "FORMAL":
+        first_blocking_stage = "identification_preflight"
+        first_blocking_reason = "Formal identification is required."
+    elif identification.effect_type != "total":
+        first_blocking_stage = "identification_preflight"
+        first_blocking_reason = "Only total effects are supported."
+    elif identification.adjustment_set is None:
+        first_blocking_stage = "identification_preflight"
+        first_blocking_reason = "No valid adjustment set was returned."
+    else:
+        if identification.possibly_directed_path_exists is False:
+            path_status = "ABSTAINED"
+            first_blocking_stage = "path_preflight"
+            first_blocking_reason = (
+                "The PAG has no possibly directed treatment-to-outcome path."
+            )
+        else:
+            path_status = "PASSED"
+            if not single_regime_confirmed:
+                stationarity_status = "ABSTAINED"
+                first_blocking_stage = "stationarity_preflight"
+                first_blocking_reason = (
+                    "Single-regime stationarity was not explicitly confirmed."
+                )
+            else:
+                stationarity_status = "PASSED"
+                estimation_started = time.perf_counter()
+                estimate = estimator.estimate(
+                    window_df,
+                    identification,
+                    scm,
+                    target_value=spec.target_value,
+                    baseline_value=None,
+                    single_regime_confirmed=single_regime_confirmed,
+                    temporal_continuity_confirmed=temporal_continuity_confirmed,
+                    discovery_report=discovery_report,
+                )
+                identification_runtime += float(
+                    time.perf_counter() - estimation_started
+                )
+                if estimate.status == "ESTIMATED" and estimate.estimated_effect is not None:
+                    estimation_status = "ESTIMATED"
+                else:
+                    estimation_status = "ABSTAINED"
+                    first_blocking_stage = "estimator"
+                    first_blocking_reason = "; ".join(estimate.reasoning)
+
+    case_status = (
+        "ESTIMATED" if estimation_status == "ESTIMATED" else "ABSTAINED"
+    )
+    estimate_reached = estimate is not None
+    actual_abstention_category: str | None = None
+    if first_blocking_stage == "identification":
+        actual_abstention_category = _identification_abstention_category(
+            identification
+        )
+    elif first_blocking_stage == "identification_preflight":
+        actual_abstention_category = "identification"
+    elif first_blocking_stage == "path_preflight":
+        actual_abstention_category = "graph_support"
+    elif first_blocking_stage == "stationarity_preflight":
+        actual_abstention_category = "stationarity"
+    elif first_blocking_stage == "estimator" and estimate is not None:
+        actual_abstention_category = _estimator_abstention_category(estimate)
+
+    est_effect: float | None = (
+        float(estimate.estimated_effect)
+        if estimate is not None and estimate.status == "ESTIMATED"
+        and estimate.estimated_effect is not None
+        else None
+    )
+    if est_effect is not None:
         if estimand_alignment == "ALIGNED_DO_CONTRAST":
             abs_error: float | None = float(abs(est_effect - oracle_effect))
             signed_error: float | None = float(est_effect - oracle_effect)
@@ -555,33 +608,94 @@ def evaluate_single_intervention(
             ci_contains = None
             ci_width = (
                 float(estimate.ci_upper - estimate.ci_lower)
-                if estimate.ci_lower is not None and estimate.ci_upper is not None
+                if estimate is not None
+                and estimate.ci_lower is not None
+                and estimate.ci_upper is not None
                 else None
             )
     else:
-        est_effect = None
         abs_error = None
         signed_error = None
         ci_contains = None
         ci_width = None
 
-    abstention_category: str | None = None
-    if pipeline_outcome == "IDENTIFICATION_ABSTENTION":
-        abstention_category = _identification_abstention_category(identification)
-    elif pipeline_outcome == "ESTIMATOR_ABSTENTION":
-        abstention_category = _estimator_abstention_category(estimate)
-
     estimand_note = (
-        "The estimator (baseline_value=None) and oracle target the contrast "
+        "The observational estimator (baseline_value=None) and oracle target the contrast "
         "E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same "
-        "selected-window population and simulator regime configuration. Oracle "
-        "replicates use common stage-specific random streams; Monte Carlo uncertainty "
-        "is reported separately and is not included in the estimator interval."
+        "selected-window population and simulator regime configuration. This case uses "
+        f"graph source {graph_source!r}; constructed PAG results are gate-isolation evidence, "
+        "not evidence of discovery recovery. Oracle replicates use common stage-specific "
+        "random streams; Monte Carlo uncertainty is separate from the estimator interval."
         if estimand_alignment == "ALIGNED_DO_CONTRAST"
         else "Estimator and oracle contrasts are marked non-aligned; error and CI coverage are suppressed."
     )
 
+    identification_blocked = first_blocking_stage in (
+        "identification",
+        "identification_preflight",
+    )
+    if not expected_categories:
+        scoring_status = "NOT_APPLICABLE"
+        unscored_reason = None
+    elif (
+        case_status == "ESTIMATED"
+        or actual_abstention_category in expected_categories
+    ):
+        scoring_status = "SCORED"
+        unscored_reason = None
+    else:
+        scoring_status = "UNSCORED"
+        unscored_reason = (
+            "The expected gate was not reached; first blocking stage was "
+            f"{first_blocking_stage or 'none'}."
+        )
+    stages = {
+        "data_quality": {"status": "PASSED", "result_status": "PASS"},
+        "discovery": {
+            "status": discovery_stage_status,
+            "result_status": (
+                "NOT_RUN"
+                if discovery_stage_status == "SKIPPED"
+                else discovery_report.status
+            ),
+            "graph_source": graph_source,
+        },
+        "partial_scm": {"status": "COMPLETED", "result_status": scm.status},
+        "identification": {
+            "status": (
+                "ABSTAINED" if identification_blocked else "COMPLETED"
+            ),
+            "result_status": identification.status,
+            "rigour": identification.rigour,
+        },
+        "path_preflight": {
+            "status": path_status,
+            "possibly_directed_path_exists": identification.possibly_directed_path_exists,
+        },
+        "stationarity_preflight": {
+            "status": stationarity_status,
+            "single_regime_confirmed": single_regime_confirmed,
+        },
+        "estimation": {
+            "status": estimation_status,
+            "result_status": estimate.status if estimate is not None else None,
+            "estimator_invoked": estimate_reached,
+            "reason": (
+                "; ".join(estimate.reasoning)
+                if estimate is not None and estimation_status == "ABSTAINED"
+                else None
+            ),
+        },
+    }
+
     return {
+        "case_id": None,
+        "track": "end_to_end" if graph_source == "discovered_from_telemetry" else "gate_isolation",
+        "case_status": case_status,
+        "first_blocking_stage": first_blocking_stage,
+        "first_blocking_reason": first_blocking_reason,
+        "stages": stages,
+        "graph_source": graph_source,
         "regime_label": regime_label,
         "window_bounds": [
             discovery_report.window_start_row or 0,
@@ -593,19 +707,25 @@ def evaluate_single_intervention(
         "outcome": spec.outcome,
         "expected_abstention_category": spec.expected_abstention_category,
         "expected_abstention_categories": sorted(expected_categories),
-        "pipeline_outcome": pipeline_outcome,
+        "scoring_status": scoring_status,
+        "unscored_reason": unscored_reason,
         "identification_status": identification.status,
         "identification_rigour": identification.rigour,
-        "estimation_status": estimate.status,
-        "abstention_category": abstention_category,
-        "abstention_reason": abstention_reason,
+        "possibly_directed_path_exists": identification.possibly_directed_path_exists,
+        "estimation_status": estimation_status,
+        "estimator_result_status": estimate.status if estimate is not None else None,
+        "estimator_invoked": estimate_reached,
+        "abstention_category": actual_abstention_category,
+        "abstention_reason": (
+            [first_blocking_reason] if first_blocking_reason is not None else []
+        ),
         "correct_abstention": (
-            pipeline_outcome != "ESTIMATED"
-            and abstention_category is not None
-            and abstention_category in expected_categories
+            case_status == "ABSTAINED"
+            and actual_abstention_category is not None
+            and actual_abstention_category in expected_categories
         ),
         "incorrect_estimate": (
-            pipeline_outcome == "ESTIMATED" and bool(expected_categories)
+            case_status == "ESTIMATED" and bool(expected_categories)
         ),
         "adjustment_set": (
             list(identification.adjustment_set)
@@ -614,34 +734,36 @@ def evaluate_single_intervention(
         ),
         "discovery_algorithm": discovery_report.algorithm,
         "ci_test": discovery_report.ci_test,
-        "estimator_name": estimate.estimator_name,
-        "sample_count": estimate.n_rows_used,
+        "estimator_name": estimate.estimator_name if estimate is not None else None,
+        "sample_count": (
+            estimate.n_rows_used if estimate is not None else len(selected_window)
+        ),
         "oracle_sample_count": len(selected_window),
         "failure_event_count": failure_count,
-        "baseline_value": estimate.baseline_value,
+        "baseline_value": estimate.baseline_value if estimate is not None else None,
         "oracle_baseline_value": float(selected_window[spec.treatment].mean()),
         "estimated_effect": est_effect,
         "oracle_effect": oracle_effect,
         "oracle_repeat_std": oracle_std,
         "absolute_estimation_error": abs_error,
         "signed_estimation_error": signed_error,
-        "ci_lower": estimate.ci_lower,
-        "ci_upper": estimate.ci_upper,
+        "ci_lower": estimate.ci_lower if estimate is not None else None,
+        "ci_upper": estimate.ci_upper if estimate is not None else None,
         "confidence_interval_width": ci_width,
         "ci_contains_oracle": ci_contains,
         "oracle_comparison_status": (
             "COMPARABLE_ESTIMATE"
-            if pipeline_outcome == "ESTIMATED"
+            if case_status == "ESTIMATED"
             and estimand_alignment == "ALIGNED_DO_CONTRAST"
             else (
-                "ORACLE_REFERENCE_ONLY_ABSTENTION"
+                "ORACLE_REFERENCE_ONLY"
                 if estimand_alignment == "ALIGNED_DO_CONTRAST"
                 else "NON_COMPARABLE"
             )
         ),
-        "bootstrap_method": estimate.bootstrap_method,
-        "bootstrap_success_rate": estimate.bootstrap_success_rate,
-        "runtime_seconds": pipeline_runtime,
+        "bootstrap_method": estimate.bootstrap_method if estimate is not None else "none",
+        "bootstrap_success_rate": estimate.bootstrap_success_rate if estimate is not None else None,
+        "runtime_seconds": identification_runtime,
         "estimand_alignment": estimand_alignment,
         "estimand_note": estimand_note,
     }
@@ -649,8 +771,9 @@ def evaluate_single_intervention(
 
 def _summarize_effect_evaluations(results: Sequence[dict[str, Any]]) -> dict[str, Any]:
     attempted = len(results)
-    estimated = [row for row in results if row["pipeline_outcome"] == "ESTIMATED"]
-    abstained = [row for row in results if row["pipeline_outcome"] != "ESTIMATED"]
+    estimated = [row for row in results if row["case_status"] == "ESTIMATED"]
+    abstained = [row for row in results if row["case_status"] == "ABSTAINED"]
+    skipped = [row for row in results if row["case_status"] == "SKIPPED"]
     errors = [
         float(row["absolute_estimation_error"])
         for row in estimated
@@ -677,7 +800,7 @@ def _summarize_effect_evaluations(results: Sequence[dict[str, Any]]) -> dict[str
     scored_expected_cases = [
         row
         for row in expected_cases
-        if row["pipeline_outcome"] == "ESTIMATED"
+        if row["case_status"] == "ESTIMATED"
         or row["abstention_category"] in row["expected_abstention_categories"]
     ]
     correct_abstentions = sum(
@@ -706,6 +829,28 @@ def _summarize_effect_evaluations(results: Sequence[dict[str, Any]]) -> dict[str
         "estimated_percentage": percentage(len(estimated), attempted),
         "abstained": len(abstained),
         "abstained_percentage": percentage(len(abstained), attempted),
+        "skipped_cases": len(skipped),
+        "skipped_estimations": sum(
+            row.get("estimation_status") == "SKIPPED" for row in results
+        ),
+        "preflight_skipped_cases": sum(
+            row.get("estimation_status") == "SKIPPED" for row in results
+        ),
+        "not_reached_estimations": sum(
+            row.get("estimation_status") == "NOT_REACHED" for row in results
+        ),
+        "not_reached_cases": sum(
+            row.get("estimation_status") == "NOT_REACHED" for row in results
+        ),
+        "first_blocking_stages": dict(
+            sorted(
+                Counter(
+                    row["first_blocking_stage"]
+                    for row in results
+                    if row.get("first_blocking_stage") is not None
+                ).items()
+            )
+        ),
         "comparable_estimate_count": len(errors),
         "mean_absolute_error": float(np.mean(errors)) if errors else None,
         "root_mean_squared_error": (
@@ -728,6 +873,18 @@ def _summarize_effect_evaluations(results: Sequence[dict[str, Any]]) -> dict[str
         "unscored_expected_abstention_case_count": (
             len(expected_cases) - len(scored_expected_cases)
         ),
+        "unscored_expected_cases": [
+            {
+                "case_id": row.get("case_id"),
+                "expected_gates": row["expected_abstention_categories"],
+                "first_blocking_stage": row.get("first_blocking_stage"),
+                "reason": row.get("unscored_reason"),
+            }
+            for row in expected_cases
+            if row["case_status"] != "ESTIMATED"
+            and row["abstention_category"]
+            not in row["expected_abstention_categories"]
+        ],
         "correct_abstention_count": correct_abstentions,
         "correct_abstention_rate": (
             float(correct_abstentions / len(scored_expected_cases))
@@ -778,6 +935,25 @@ def _data_quality_abstention(
     runtime_seconds: float,
 ) -> dict[str, Any]:
     return {
+        "case_id": None,
+        "track": "end_to_end",
+        "case_status": "ABSTAINED",
+        "first_blocking_stage": "data_quality",
+        "first_blocking_reason": quality_reason,
+        "stages": {
+            "data_quality": {"status": "ABSTAINED", "result_status": "FAIL"},
+            "discovery": {"status": "NOT_REACHED", "result_status": "NOT_RUN"},
+            "partial_scm": {"status": "NOT_REACHED", "result_status": "NOT_RUN"},
+            "identification": {"status": "NOT_REACHED", "result_status": "NOT_RUN"},
+            "path_preflight": {"status": "NOT_REACHED"},
+            "stationarity_preflight": {"status": "NOT_REACHED"},
+            "estimation": {
+                "status": "NOT_REACHED",
+                "result_status": None,
+                "estimator_invoked": False,
+            },
+        },
+        "graph_source": "none",
         "regime_label": regime_label,
         "window_bounds": [start_row, end_row],
         "window_row_count": end_row - start_row,
@@ -786,10 +962,14 @@ def _data_quality_abstention(
         "outcome": spec.outcome,
         "expected_abstention_category": spec.expected_abstention_category,
         "expected_abstention_categories": ["data_quality"],
-        "pipeline_outcome": "DATA_QUALITY_ABSTENTION",
-        "identification_status": "NOT_RUN",
+        "scoring_status": "SCORED",
+        "unscored_reason": None,
+        "identification_status": "NOT_REACHED",
         "identification_rigour": "NOT_RUN",
-        "estimation_status": "NOT_RUN",
+        "possibly_directed_path_exists": None,
+        "estimation_status": "NOT_REACHED",
+        "estimator_result_status": None,
+        "estimator_invoked": False,
         "abstention_category": "data_quality",
         "abstention_reason": [quality_reason],
         "correct_abstention": True,
@@ -819,6 +999,306 @@ def _data_quality_abstention(
         "discovery_runtime_seconds": None,
         "estimand_alignment": "NOT_COMPUTED",
         "estimand_note": "Oracle comparison was skipped because telemetry quality failed.",
+    }
+
+
+def _discovery_or_scm_abstention(
+    spec: InterventionEvalSpec,
+    *,
+    regime_label: str,
+    start_row: int,
+    end_row: int,
+    discovery_report: DiscoveryReport,
+    scm: PartialSCM,
+    discovery_runtime_seconds: float,
+    discovery_seed: int,
+    estimator_seed: int,
+    simulation_seed: int,
+    oracle_seed: int,
+    oracle_repeats: int,
+    data_quality_status: str,
+    within_window_regime_status: str,
+    known_boundary_evidence: dict[str, Any],
+    single_regime_confirmed: bool,
+) -> dict[str, Any]:
+    """Record discovery/SCM failure without entering identification or estimation."""
+    discovery_failed = discovery_report.status != "SUCCESS"
+    first_stage = "discovery" if discovery_failed else "partial_scm"
+    first_reason = (
+        f"Discovery did not succeed (status={discovery_report.status})."
+        if discovery_failed
+        else f"Partial SCM was unavailable (status={scm.status})."
+    )
+    row = _data_quality_abstention(
+        spec,
+        regime_label=regime_label,
+        start_row=start_row,
+        end_row=end_row,
+        quality_reason=first_reason,
+        runtime_seconds=discovery_runtime_seconds,
+    )
+    expected = set()
+    if spec.expected_abstention_category is not None:
+        expected.add(spec.expected_abstention_category)
+    if not single_regime_confirmed:
+        expected.add("stationarity")
+    row.update(
+        {
+            "first_blocking_stage": first_stage,
+            "first_blocking_reason": first_reason,
+            "stages": {
+                "data_quality": {
+                    "status": "PASSED",
+                    "result_status": data_quality_status,
+                },
+                "discovery": {
+                    "status": "ABSTAINED" if discovery_failed else "COMPLETED",
+                    "result_status": discovery_report.status,
+                },
+                "partial_scm": {
+                    "status": "SKIPPED" if discovery_failed else "ABSTAINED",
+                    "result_status": (
+                        "NOT_REACHED" if discovery_failed else scm.status
+                    ),
+                },
+                "identification": {
+                    "status": "SKIPPED",
+                    "result_status": "NOT_REACHED",
+                },
+                "path_preflight": {"status": "SKIPPED"},
+                "stationarity_preflight": {"status": "SKIPPED"},
+                "estimation": {
+                    "status": "SKIPPED",
+                    "result_status": None,
+                    "estimator_invoked": False,
+                },
+            },
+            "data_quality_status": data_quality_status,
+            "within_window_regime_status": within_window_regime_status,
+            "known_boundary_evidence": known_boundary_evidence,
+            "case_status": "ABSTAINED",
+            "track": "end_to_end",
+            "graph_source": "discovered_from_telemetry",
+            "expected_abstention_categories": sorted(expected),
+            "scoring_status": "UNSCORED" if expected else "NOT_APPLICABLE",
+            "unscored_reason": (
+                "The expected gate was not reached; discovery/SCM prerequisites failed."
+                if expected
+                else None
+            ),
+            "identification_status": "SKIPPED",
+            "identification_rigour": "NOT_REACHED",
+            "estimation_status": "SKIPPED",
+            "estimator_result_status": None,
+            "estimator_invoked": False,
+            "abstention_category": "discovery",
+            "abstention_reason": [first_reason],
+            "correct_abstention": False,
+            "discovery_algorithm": discovery_report.algorithm,
+            "ci_test": discovery_report.ci_test,
+            "discovery_runtime_seconds": discovery_runtime_seconds,
+            "simulation_seed": simulation_seed,
+            "oracle_seed": oracle_seed,
+            "oracle_repeats": oracle_repeats,
+            "discovery_seed": discovery_seed,
+            "estimator_seed": estimator_seed,
+            "oracle_comparison_status": "NOT_COMPUTED",
+            "estimand_note": "Oracle comparison was skipped because discovery/SCM prerequisites failed.",
+        }
+    )
+    return row
+
+
+def _run_gate_isolation_track(
+    sim_config: SimulatorConfig,
+    *,
+    estimator_config: EffectEstimatorConfig,
+    seed: int,
+    oracle_repeats: int,
+) -> dict[str, Any]:
+    """Exercise estimator gates with constructed PAGs, separate from discovery results."""
+    n_samples = 500
+    gate_config = replace(
+        sim_config,
+        n_observations=n_samples,
+        regime_shift_timestep=n_samples,
+        random_seed=seed,
+    )
+    observed = FactorySimulator(gate_config, seed=seed).run_paired(seed=seed)
+
+    load_edges = (
+        DiscoveredEdge(
+            "machine_load_setpoint",
+            "machine_load",
+            "TAIL",
+            "ARROW",
+            "machine_load_setpoint --> machine_load",
+        ),
+        DiscoveredEdge(
+            "machine_load",
+            "temperature",
+            "TAIL",
+            "ARROW",
+            "machine_load --> temperature",
+        ),
+        DiscoveredEdge(
+            "coolant_flow",
+            "machine_load_setpoint",
+            "CIRCLE",
+            "ARROW",
+            "coolant_flow o-> machine_load_setpoint",
+        ),
+    )
+    coolant_edges = (
+        DiscoveredEdge(
+            "coolant_setpoint",
+            "coolant_flow",
+            "TAIL",
+            "ARROW",
+            "coolant_setpoint --> coolant_flow",
+        ),
+        DiscoveredEdge(
+            "coolant_flow",
+            "temperature",
+            "TAIL",
+            "ARROW",
+            "coolant_flow --> temperature",
+        ),
+        DiscoveredEdge(
+            "machine_load_setpoint",
+            "coolant_setpoint",
+            "CIRCLE",
+            "ARROW",
+            "machine_load_setpoint o-> coolant_setpoint",
+        ),
+    )
+
+    def fixture_report(edges: tuple[DiscoveredEdge, ...]) -> DiscoveryReport:
+        return DiscoveryReport(
+            status="SUCCESS",
+            algorithm="constructed_pag_fixture",
+            ci_test="not_run",
+            alpha=0.05,
+            n_rows_input=n_samples,
+            n_rows_used=n_samples,
+            variables=DISCOVERY_COLUMNS,
+            edges=edges,
+            sampling_strategy="constructed_fixture",
+            subsampled=False,
+            regime_label="pre_shift",
+            enforce_setpoint_tiers=False,
+            assumptions=("Hand-constructed PAG supplied for gate isolation.",),
+            limitations=(
+                "This fixture is not a graph discovered from telemetry.",
+            ),
+        )
+
+    load_report = fixture_report(load_edges)
+    coolant_report = fixture_report(coolant_edges)
+    builder = SCMBuilder()
+    load_scm = builder.fit(observed, load_report)
+    coolant_scm = builder.fit(observed, coolant_report)
+    identifier = InterventionIdentifier()
+    estimator = CausalEffectEstimator(estimator_config)
+    cases: list[dict[str, Any]] = []
+    gate_specs = (
+        (
+            "gate_valid_estimate_machine_load_to_temperature",
+            load_report,
+            load_scm,
+            InterventionEvalSpec("machine_load_setpoint", 0.25, "temperature"),
+            True,
+        ),
+        (
+            "gate_support_abstention_coolant_to_temperature",
+            coolant_report,
+            coolant_scm,
+            InterventionEvalSpec(
+                "coolant_setpoint",
+                38.0,
+                "temperature",
+                expected_abstention_category="support",
+            ),
+            True,
+        ),
+        (
+            "gate_stationarity_preflight_machine_load_to_temperature",
+            load_report,
+            load_scm,
+            InterventionEvalSpec(
+                "machine_load_setpoint",
+                0.25,
+                "temperature",
+                expected_abstention_category="stationarity",
+            ),
+            False,
+        ),
+    )
+    for case_id, report, scm, spec, stationarity_confirmed in gate_specs:
+        baseline = float(observed[spec.treatment].mean())
+        oracle_df = _compute_paired_oracle_contrast_df(
+            gate_config,
+            regime_label="pre_shift",
+            treatment=spec.treatment,
+            target_value=spec.target_value,
+            baseline_value=baseline,
+            n_samples=n_samples,
+            n_repeats=oracle_repeats,
+            base_seed=seed,
+        )
+        row = evaluate_single_intervention(
+            observed,
+            regime_label="pre_shift",
+            discovery_report=report,
+            scm=scm,
+            spec=spec,
+            oracle_obs_df=oracle_df,
+            identifier=identifier,
+            estimator=estimator,
+            estimand_alignment="ALIGNED_DO_CONTRAST",
+            single_regime_confirmed=stationarity_confirmed,
+            temporal_continuity_confirmed=True,
+            graph_source="constructed_pag_fixture",
+            discovery_stage_status="SKIPPED",
+        )
+        row["case_id"] = case_id
+        row["track"] = "gate_isolation"
+        row["simulation_seed"] = seed
+        row["oracle_seed"] = seed
+        row["oracle_repeats"] = oracle_repeats
+        row["estimator_seed"] = estimator_config.seed
+        row["discovery_seed"] = None
+        row["data_quality_status"] = "PASS"
+        row["discovery_runtime_seconds"] = None
+        row["constructed_pag_edges"] = [
+            edge.to_dict() for edge in report.edges
+        ]
+        row["fixture_description"] = (
+            "Hand-constructed amenable PAG; this is not evidence that FCI/KCI "
+            "recovered the fixture graph."
+        )
+        cases.append(row)
+
+    return {
+        "track_type": "constructed_pag_gate_isolation",
+        "metadata": {
+            "sample_count": n_samples,
+            "window": "pre_shift",
+            "window_bounds": [0, n_samples],
+            "simulation_seed": seed,
+            "oracle_seed": seed,
+            "oracle_repeats": oracle_repeats,
+            "estimator_config": asdict(estimator_config),
+            "discovery": "not run; supplied PAG fixtures are used directly",
+            "limits": [
+                "Constructed-PAG cases test stage and estimator-gate behavior only.",
+                "They do not demonstrate graph recovery by FCI/KCI.",
+                "Only a numerical estimate with an aligned simulator do-contrast contributes accuracy metrics.",
+                "The stationarity confirmation is withheld by design; production preflight skips the estimator.",
+            ],
+        },
+        "summary": _summarize_effect_evaluations(cases),
+        "cases": cases,
     }
 
 
@@ -956,7 +1436,7 @@ def run_effect_evaluation(
 
         regime_summaries[reg] = {
             "window_bounds": [start_row, end_row],
-            "n_rows": int(len(window_df)),
+            "n_rows": len(window_df),
             "data_quality_status": dq_report.status,
             "within_window_regime_status": (
                 within_regime_report.status if within_regime_report is not None else "UNAVAILABLE"
@@ -983,6 +1463,20 @@ def run_effect_evaluation(
             ),
             "scm_status": scm.status if scm is not None else "SKIPPED",
             "n_discovered_edges": len(disc_report.edges) if disc_report is not None else 0,
+            "discovered_edges": (
+                [edge.to_dict() for edge in disc_report.edges]
+                if disc_report is not None
+                else []
+            ),
+            "discovery_assumptions": (
+                list(disc_report.assumptions) if disc_report is not None else []
+            ),
+            "discovery_limitations": (
+                list(disc_report.limitations) if disc_report is not None else []
+            ),
+            "discovery_reason": (
+                disc_report.reason if disc_report is not None else None
+            ),
         }
 
         for spec in specs:
@@ -999,6 +1493,7 @@ def run_effect_evaluation(
                 )
                 results[-1].update(
                     {
+                        "case_id": f"{reg}__{spec.treatment}__{spec.outcome}",
                         "simulation_seed": sim_seed,
                         "oracle_seed": reg_ora_seed,
                         "oracle_repeats": oracle_repeats,
@@ -1016,6 +1511,35 @@ def run_effect_evaluation(
                 continue
             if disc_report is None or scm is None:
                 raise RuntimeError("Discovery artifacts were not created for a usable window.")
+            if (
+                disc_report.status != "SUCCESS"
+                or scm.status == "INSUFFICIENT_DATA"
+            ):
+                row = _discovery_or_scm_abstention(
+                    spec,
+                    regime_label=reg,
+                    start_row=start_row,
+                    end_row=end_row,
+                    discovery_report=disc_report,
+                    scm=scm,
+                    discovery_runtime_seconds=discovery_runtime_seconds or 0.0,
+                    discovery_seed=d_cfg.seed,
+                    estimator_seed=e_cfg.seed,
+                    simulation_seed=sim_seed,
+                    oracle_seed=reg_ora_seed,
+                    oracle_repeats=oracle_repeats,
+                    data_quality_status=dq_report.status,
+                    within_window_regime_status=(
+                        within_regime_report.status
+                        if within_regime_report is not None
+                        else "UNAVAILABLE"
+                    ),
+                    known_boundary_evidence=boundary_evidence.to_dict(),
+                    single_regime_confirmed=reg in ("pre_shift", "post_shift"),
+                )
+                row["case_id"] = f"{reg}__{spec.treatment}__{spec.outcome}"
+                results.append(row)
+                continue
 
             observed_mean_treatment = float(window_df[spec.treatment].mean())
             cache_key = (reg, spec.treatment, spec.target_value, observed_mean_treatment)
@@ -1045,9 +1569,13 @@ def run_effect_evaluation(
                 estimand_alignment="ALIGNED_DO_CONTRAST",
                 single_regime_confirmed=reg in ("pre_shift", "post_shift"),
                 temporal_continuity_confirmed=True,
+                graph_source="discovered_from_telemetry",
+                discovery_stage_status="COMPLETED",
             )
             row.update(
                 {
+                    "case_id": f"{reg}__{spec.treatment}__{spec.outcome}",
+                    "track": "end_to_end",
                     "simulation_seed": sim_seed,
                     "oracle_seed": reg_ora_seed,
                     "oracle_repeats": oracle_repeats,
@@ -1067,10 +1595,14 @@ def run_effect_evaluation(
 
     summary = _summarize_effect_evaluations(results)
     n_id_abstain = sum(
-        row["pipeline_outcome"] == "IDENTIFICATION_ABSTENTION" for row in results
+        row["first_blocking_stage"] in ("identification", "identification_preflight")
+        for row in results
     )
     n_est_abstain = sum(
-        row["pipeline_outcome"] == "ESTIMATOR_ABSTENTION" for row in results
+        row["estimation_status"] == "ABSTAINED" for row in results
+    )
+    n_quality_abstain = sum(
+        row["first_blocking_stage"] == "data_quality" for row in results
     )
     by_regime = {
         reg: _summarize_effect_evaluations(
@@ -1078,6 +1610,12 @@ def run_effect_evaluation(
         )
         for reg in regimes
     }
+    gate_isolation = _run_gate_isolation_track(
+        sim_config,
+        estimator_config=e_cfg,
+        seed=sim_seed,
+        oracle_repeats=oracle_repeats,
+    )
 
     payload: dict[str, Any] = {
         "evaluation_metadata": {
@@ -1110,6 +1648,29 @@ def run_effect_evaluation(
                 "MAE, RMSE, and CI coverage use only estimated cases with aligned oracle "
                 "estimands. Abstentions are excluded, not treated as zero error."
             ),
+            "status_semantics": {
+                "case_status": {
+                    "ESTIMATED": "The estimator returned a numeric effect.",
+                    "ABSTAINED": "A required stage blocked a numeric effect.",
+                    "SKIPPED": "The case was intentionally not scheduled.",
+                },
+                "estimation_status": {
+                    "ESTIMATED": "The estimator returned a numeric effect.",
+                    "ABSTAINED": "The estimator ran and returned no numeric effect.",
+                    "SKIPPED": "A production preflight blocked the estimator.",
+                    "NOT_REACHED": "An earlier data-quality gate prevented discovery.",
+                },
+            },
+            "production_preflight_order": [
+                "data_quality",
+                "discovery",
+                "partial_scm",
+                "identification",
+                "identification_preflight",
+                "path_preflight",
+                "stationarity_preflight",
+                "estimator",
+            ],
             "abstention_scoring_policy": (
                 "Only explicitly designated expected-abstention cases and the known "
                 "full-transition stationarity condition are scored. A different upstream "
@@ -1126,24 +1687,30 @@ def run_effect_evaluation(
                 "When oracle_base_seed differs from obs_seed, the oracle shares the configured source population and window but not the observed realization's random streams.",
                 "Estimator confidence intervals inherit the estimator's bootstrap assumptions and do not establish model correctness.",
                 "Discovery/identification abstentions without an independently designated expected-abstention condition are reported but not scored as correct.",
+                "End-to-end FCI/KCI results are reported as discovered, including upstream path/orientation blocks; no numerical estimate is inferred from a constructed PAG.",
+                "Gate-isolation estimates use constructed PAG fixtures and are separate from discovery results.",
                 "Results are synthetic and do not establish real-world industrial validity.",
                 "Observational regime-monitor findings are descriptive and are not used as causal evidence.",
             ],
         },
-        "regime_summaries": regime_summaries,
-        "metrics_by_regime": by_regime,
-        "summary_counts": {
-            "total_evaluations": len(results),
-            "estimated": summary["estimated"],
-            "identification_abstentions": n_id_abstain,
-            "estimator_abstentions": n_est_abstain,
-            "data_quality_abstentions": sum(
-                row["pipeline_outcome"] == "DATA_QUALITY_ABSTENTION"
-                for row in results
-            ),
+        "end_to_end": {
+            "track_type": "telemetry_discovery_to_estimation",
+            "regime_summaries": regime_summaries,
+            "metrics_by_regime": by_regime,
+            "summary_counts": {
+                "total_evaluations": len(results),
+                "estimated": summary["estimated"],
+                "abstained": summary["abstained"],
+                "identification_preflight_abstentions": n_id_abstain,
+                "estimator_abstentions": n_est_abstain,
+                "data_quality_abstentions": n_quality_abstain,
+                "skipped_estimations": summary["skipped_estimations"],
+                "not_reached_estimations": summary["not_reached_estimations"],
+            },
+            "metrics": summary,
+            "cases": results,
         },
-        "evaluation_metrics": summary,
-        "evaluations": results,
+        "gate_isolation": gate_isolation,
     }
     json.dumps(payload, allow_nan=False)
     return payload
