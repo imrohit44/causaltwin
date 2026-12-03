@@ -101,6 +101,12 @@ def test_successful_estimate_and_estimator_abstention_vs_oracle() -> None:
     assert res_ok["case_status"] == "ESTIMATED"
     assert res_ok["identification_status"] == "IDENTIFIED"
     assert res_ok["estimation_status"] == "ESTIMATED"
+    assert res_ok["outcomes"]["identification"]["status"] == "PASSED"
+    assert res_ok["outcomes"]["possible_path_preflight"]["status"] == "PASSED"
+    assert res_ok["outcomes"]["stationarity_preflight"]["status"] == "PASSED"
+    assert res_ok["outcomes"]["estimator_eligibility"]["status"] == "PASSED"
+    assert res_ok["outcomes"]["estimator_execution"]["result_status"] == "ESTIMATED"
+    assert res_ok["outcomes"]["final_case_outcome"]["estimated_effect"] == res_ok["estimated_effect"]
     assert res_ok["estimated_effect"] is not None
     assert res_ok["absolute_estimation_error"] == pytest.approx(
         abs(res_ok["estimated_effect"] - res_ok["oracle_effect"]), abs=1e-12
@@ -145,6 +151,10 @@ def test_successful_estimate_and_estimator_abstention_vs_oracle() -> None:
     assert res_est_abs["estimator_result_status"] == "UNSUPPORTED"
     assert res_est_abs["estimator_invoked"]
     assert res_est_abs["estimated_effect"] is None
+    assert res_est_abs["outcomes"]["estimator_eligibility"]["status"] == "FAILED"
+    assert res_est_abs["outcomes"]["estimator_execution"]["status"] == "PASSED"
+    assert res_est_abs["outcomes"]["estimator_execution"]["result_status"] == "ABSTAINED"
+    assert res_est_abs["outcomes"]["estimator_execution"]["reason"]
     assert res_est_abs["absolute_estimation_error"] is None
     assert res_est_abs["ci_contains_oracle"] is None
     assert len(res_est_abs["abstention_reason"]) > 0
@@ -191,6 +201,11 @@ def test_identification_abstention_is_preserved(
     assert res["estimation_status"] == "SKIPPED"
     assert not res["estimator_invoked"]
     assert res["first_blocking_stage"] == "identification"
+    assert res["outcomes"]["identification"]["status"] == "FAILED"
+    assert res["outcomes"]["possible_path_preflight"]["status"] == "NOT_REACHED"
+    assert res["outcomes"]["stationarity_preflight"]["status"] == "NOT_REACHED"
+    assert res["outcomes"]["estimator_eligibility"]["status"] == "NOT_REACHED"
+    assert res["outcomes"]["estimator_execution"]["status"] == "NOT_REACHED"
     assert res["correct_abstention"] is False
     assert res["estimated_effect"] is None
     assert res["ci_lower"] is None and res["ci_upper"] is None
@@ -247,6 +262,14 @@ def test_missing_possible_path_blocks_estimator_before_call(
     assert result["case_status"] == "ABSTAINED"
     assert result["estimation_status"] == "SKIPPED"
     assert result["stages"]["path_preflight"]["status"] == "ABSTAINED"
+    assert result["outcomes"]["identification"]["status"] == "PASSED"
+    assert result["outcomes"]["possible_path_preflight"]["status"] == "FAILED"
+    assert result["outcomes"]["stationarity_preflight"]["status"] == "NOT_REACHED"
+    assert result["outcomes"]["stationarity_preflight"]["single_regime_confirmed"] is None
+    assert result["outcomes"]["stationarity_preflight"]["confirmation_input"] is True
+    assert result["outcomes"]["estimator_eligibility"]["status"] == "NOT_REACHED"
+    assert result["outcomes"]["estimator_execution"]["status"] == "NOT_REACHED"
+    assert result["outcomes"]["final_case_outcome"]["first_stopping_stage"] == "path_preflight"
     assert not result["estimator_invoked"]
 
 
@@ -299,6 +322,11 @@ def test_discovery_failure_skips_all_downstream_case_stages(
     assert row["stages"]["estimation"]["status"] == "SKIPPED"
     assert row["estimation_status"] == "SKIPPED"
     assert row["estimator_invoked"] is False
+    assert row["outcomes"]["identification"]["status"] == "NOT_REACHED"
+    assert row["outcomes"]["possible_path_preflight"]["status"] == "NOT_REACHED"
+    assert row["outcomes"]["stationarity_preflight"]["status"] == "NOT_REACHED"
+    assert row["outcomes"]["estimator_eligibility"]["status"] == "NOT_REACHED"
+    assert row["outcomes"]["estimator_execution"]["status"] == "NOT_REACHED"
     assert row["oracle_effect"] is None
 
 

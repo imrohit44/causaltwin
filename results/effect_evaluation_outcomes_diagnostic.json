@@ -1,0 +1,3033 @@
+{
+  "case_outcome_schema_version": 1,
+  "end_to_end": {
+    "cases": [
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "machine_load",
+          "pressure",
+          "vibration"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "pre_shift__machine_load_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 12.788728000014089,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 694,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.600870321056299,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -22.806570868659435,
+        "oracle_repeat_std": 8.862024919584478e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "machine_load",
+              "pressure",
+              "vibration"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['machine_load', 'pressure', 'vibration'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.00042799999937415123,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          5000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "machine_load",
+          "pressure",
+          "vibration"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "pre_shift__machine_load_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 12.788728000014089,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 694,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.600870321056299,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -0.04976,
+        "oracle_repeat_std": 0.0027564872976711184,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "machine_load",
+              "pressure",
+              "vibration"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['machine_load', 'pressure', 'vibration'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.0003330999752506614,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          5000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "pre_shift__coolant_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 12.788728000014089,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "support"
+        ],
+        "expected_abstention_category": "support",
+        "failure_event_count": 694,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 21.65758130696843,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -13.8856936606645,
+        "oracle_repeat_std": 0.0013696020979778603,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.00035420001950114965,
+        "sample_count": 5000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          0,
+          5000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "pre_shift__coolant_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 12.788728000014089,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 694,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 21.65758130696843,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": 0.0,
+        "oracle_repeat_std": 0.0,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.0003179999766871333,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          5000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "orientation",
+        "abstention_reason": [
+          "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+        ],
+        "adjustment_set": null,
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "post_shift__machine_load_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 19.214365600026213,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 707,
+        "first_blocking_reason": "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed.",
+        "first_blocking_stage": "identification",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "UNSUPPORTED",
+        "identification_status": "UNSUPPORTED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.5972866330475174,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -22.57363114808863,
+        "oracle_repeat_std": 5.296072860260849e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "identification",
+            "reason": "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": null,
+            "reason": "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed.",
+            "reasoning": [
+              "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+            ],
+            "result_status": "UNSUPPORTED",
+            "rigour": "UNSUPPORTED",
+            "status": "FAILED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": null,
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": null,
+        "regime_label": "post_shift",
+        "runtime_seconds": 0.0003507001092657447,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "UNSUPPORTED",
+            "rigour": "UNSUPPORTED",
+            "status": "ABSTAINED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": null,
+            "status": "NOT_REACHED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          5000,
+          10000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "machine_load",
+          "pressure",
+          "temperature",
+          "vibration"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "post_shift__machine_load_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 19.214365600026213,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 707,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.5972866330475174,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -0.0486,
+        "oracle_repeat_std": 0.0023342855200015455,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "machine_load",
+              "pressure",
+              "temperature",
+              "vibration"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['machine_load', 'pressure', 'temperature', 'vibration'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "post_shift",
+        "runtime_seconds": 0.0003622999647632241,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          5000,
+          10000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow",
+          "machine_load",
+          "machine_load_setpoint",
+          "pressure",
+          "vibration"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "post_shift__coolant_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 19.214365600026213,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "support"
+        ],
+        "expected_abstention_category": "support",
+        "failure_event_count": 707,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 22.090720387153784,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -7.159175825780798,
+        "oracle_repeat_std": 7.3480028852603e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow",
+              "machine_load",
+              "machine_load_setpoint",
+              "pressure",
+              "vibration"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow', 'machine_load', 'machine_load_setpoint', 'pressure', 'vibration'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "post_shift",
+        "runtime_seconds": 0.0003831000067293644,
+        "sample_count": 5000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          5000,
+          10000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "post_shift__coolant_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 19.214365600026213,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 707,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "oracle_baseline_value": 22.090720387153784,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": 0.0,
+        "oracle_repeat_std": 0.0,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 5000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "post_shift",
+        "runtime_seconds": 0.00033329997677356005,
+        "sample_count": 5000,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          5000,
+          10000
+        ],
+        "window_row_count": 5000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "full_transition__machine_load_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 14.530190999968909,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "stationarity"
+        ],
+        "expected_abstention_category": null,
+        "failure_event_count": 1401,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [
+            5000
+          ],
+          "crosses_known_boundary": true,
+          "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.5990784770519082,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -22.69010100837403,
+        "oracle_repeat_std": 7.489778066296963e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 10000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set [] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": false,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "full_transition",
+        "runtime_seconds": 0.0003396000247448683,
+        "sample_count": 10000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": false,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          0,
+          10000
+        ],
+        "window_row_count": 10000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "full_transition__machine_load_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 14.530190999968909,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "stationarity"
+        ],
+        "expected_abstention_category": null,
+        "failure_event_count": 1401,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [
+            5000
+          ],
+          "crosses_known_boundary": true,
+          "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+        },
+        "oracle_baseline_value": 0.5990784770519082,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -0.049089999999999995,
+        "oracle_repeat_std": 0.001550949529947523,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 10000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set [] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": false,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "full_transition",
+        "runtime_seconds": 0.0002875999780371785,
+        "sample_count": 10000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": false,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "end_to_end",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          0,
+          10000
+        ],
+        "window_row_count": 10000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "full_transition__coolant_setpoint__temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 14.530190999968909,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "stationarity",
+          "support"
+        ],
+        "expected_abstention_category": "support",
+        "failure_event_count": 1401,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [
+            5000
+          ],
+          "crosses_known_boundary": true,
+          "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+        },
+        "oracle_baseline_value": 21.874150847061106,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -10.47912083520412,
+        "oracle_repeat_std": 0.0006848010489900397,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 10000,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": false,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "full_transition",
+        "runtime_seconds": 0.0003389000194147229,
+        "sample_count": 10000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": false,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          0,
+          10000
+        ],
+        "window_row_count": 10000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "graph_support",
+        "abstention_reason": [
+          "The PAG has no possibly directed treatment-to-outcome path."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "full_transition__coolant_setpoint__failure",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "kci",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "fci",
+        "discovery_runtime_seconds": 14.530190999968909,
+        "discovery_seed": 142,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'discovered_from_telemetry'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "stationarity"
+        ],
+        "expected_abstention_category": null,
+        "failure_event_count": 1401,
+        "first_blocking_reason": "The PAG has no possibly directed treatment-to-outcome path.",
+        "first_blocking_stage": "path_preflight",
+        "graph_source": "discovered_from_telemetry",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [
+            5000
+          ],
+          "crosses_known_boundary": true,
+          "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+        },
+        "oracle_baseline_value": 21.874150847061106,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": 0.0,
+        "oracle_repeat_std": 0.0,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 10000,
+        "oracle_seed": 42,
+        "outcome": "failure",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "path_preflight",
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking).",
+              "The supplied learned PAG contains no possibly directed path from treatment to outcome; a missing adjacency is not proof of a true zero effect."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": false,
+            "reason": "The PAG has no possibly directed treatment-to-outcome path.",
+            "status": "FAILED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": false,
+            "reason": null,
+            "single_regime_confirmed": null,
+            "status": "NOT_REACHED"
+          }
+        },
+        "possibly_directed_path_exists": false,
+        "regime_label": "full_transition",
+        "runtime_seconds": 0.0002911000046879053,
+        "sample_count": 10000,
+        "scoring_status": "UNSCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "discovered_from_telemetry",
+            "result_status": "SUCCESS",
+            "status": "COMPLETED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": false,
+            "status": "ABSTAINED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": false,
+            "status": "NOT_REACHED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "end_to_end",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": "The expected gate was not reached; first blocking stage was path_preflight.",
+        "window_bounds": [
+          0,
+          10000
+        ],
+        "window_row_count": 10000,
+        "within_window_regime_status": "CHANGE_DETECTED"
+      }
+    ],
+    "metrics": {
+      "abstained": 12,
+      "abstained_percentage": 100.0,
+      "abstention_reasons_by_category": {
+        "graph_support": {
+          "count": 11,
+          "reasons": [
+            "The PAG has no possibly directed treatment-to-outcome path."
+          ]
+        },
+        "orientation": {
+          "count": 1,
+          "reasons": [
+            "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+          ]
+        }
+      },
+      "attempted_evaluations": 12,
+      "comparable_estimate_count": 0,
+      "confidence_interval_coverage": null,
+      "confidence_interval_coverage_count": 0,
+      "confidence_interval_width_count": 0,
+      "correct_abstention_count": 0,
+      "correct_abstention_rate": null,
+      "estimated": 0,
+      "estimated_percentage": 0.0,
+      "expected_abstention_case_count": 6,
+      "first_blocking_stages": {
+        "identification": 1,
+        "path_preflight": 11
+      },
+      "incorrect_estimate_count": 0,
+      "incorrect_estimate_rate": null,
+      "mean_absolute_error": null,
+      "mean_confidence_interval_width": null,
+      "mean_discovery_runtime_seconds": 15.511094866669737,
+      "mean_evaluation_pipeline_runtime_seconds": 0.000343325004602472,
+      "not_reached_cases": 0,
+      "not_reached_estimations": 0,
+      "preflight_skipped_cases": 12,
+      "root_mean_squared_error": null,
+      "scored_expected_abstention_case_count": 0,
+      "skipped_cases": 0,
+      "skipped_estimations": 12,
+      "unscored_expected_abstention_case_count": 6,
+      "unscored_expected_cases": [
+        {
+          "case_id": "pre_shift__coolant_setpoint__temperature",
+          "expected_gates": [
+            "support"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        },
+        {
+          "case_id": "post_shift__coolant_setpoint__temperature",
+          "expected_gates": [
+            "support"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        },
+        {
+          "case_id": "full_transition__machine_load_setpoint__temperature",
+          "expected_gates": [
+            "stationarity"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        },
+        {
+          "case_id": "full_transition__machine_load_setpoint__failure",
+          "expected_gates": [
+            "stationarity"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        },
+        {
+          "case_id": "full_transition__coolant_setpoint__temperature",
+          "expected_gates": [
+            "stationarity",
+            "support"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        },
+        {
+          "case_id": "full_transition__coolant_setpoint__failure",
+          "expected_gates": [
+            "stationarity"
+          ],
+          "first_blocking_stage": "path_preflight",
+          "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+        }
+      ]
+    },
+    "metrics_by_regime": {
+      "full_transition": {
+        "abstained": 4,
+        "abstained_percentage": 100.0,
+        "abstention_reasons_by_category": {
+          "graph_support": {
+            "count": 4,
+            "reasons": [
+              "The PAG has no possibly directed treatment-to-outcome path."
+            ]
+          }
+        },
+        "attempted_evaluations": 4,
+        "comparable_estimate_count": 0,
+        "confidence_interval_coverage": null,
+        "confidence_interval_coverage_count": 0,
+        "confidence_interval_width_count": 0,
+        "correct_abstention_count": 0,
+        "correct_abstention_rate": null,
+        "estimated": 0,
+        "estimated_percentage": 0.0,
+        "expected_abstention_case_count": 4,
+        "first_blocking_stages": {
+          "path_preflight": 4
+        },
+        "incorrect_estimate_count": 0,
+        "incorrect_estimate_rate": null,
+        "mean_absolute_error": null,
+        "mean_confidence_interval_width": null,
+        "mean_discovery_runtime_seconds": 14.530190999968909,
+        "mean_evaluation_pipeline_runtime_seconds": 0.00031430000672116876,
+        "not_reached_cases": 0,
+        "not_reached_estimations": 0,
+        "preflight_skipped_cases": 4,
+        "root_mean_squared_error": null,
+        "scored_expected_abstention_case_count": 0,
+        "skipped_cases": 0,
+        "skipped_estimations": 4,
+        "unscored_expected_abstention_case_count": 4,
+        "unscored_expected_cases": [
+          {
+            "case_id": "full_transition__machine_load_setpoint__temperature",
+            "expected_gates": [
+              "stationarity"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          },
+          {
+            "case_id": "full_transition__machine_load_setpoint__failure",
+            "expected_gates": [
+              "stationarity"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          },
+          {
+            "case_id": "full_transition__coolant_setpoint__temperature",
+            "expected_gates": [
+              "stationarity",
+              "support"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          },
+          {
+            "case_id": "full_transition__coolant_setpoint__failure",
+            "expected_gates": [
+              "stationarity"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          }
+        ]
+      },
+      "post_shift": {
+        "abstained": 4,
+        "abstained_percentage": 100.0,
+        "abstention_reasons_by_category": {
+          "graph_support": {
+            "count": 3,
+            "reasons": [
+              "The PAG has no possibly directed treatment-to-outcome path."
+            ]
+          },
+          "orientation": {
+            "count": 1,
+            "reasons": [
+              "Non-amenable causal path machine_load_setpoint -> machine_load -> temperature: first edge (machine_load_setpoint, machine_load) is not definite directed."
+            ]
+          }
+        },
+        "attempted_evaluations": 4,
+        "comparable_estimate_count": 0,
+        "confidence_interval_coverage": null,
+        "confidence_interval_coverage_count": 0,
+        "confidence_interval_width_count": 0,
+        "correct_abstention_count": 0,
+        "correct_abstention_rate": null,
+        "estimated": 0,
+        "estimated_percentage": 0.0,
+        "expected_abstention_case_count": 1,
+        "first_blocking_stages": {
+          "identification": 1,
+          "path_preflight": 3
+        },
+        "incorrect_estimate_count": 0,
+        "incorrect_estimate_rate": null,
+        "mean_absolute_error": null,
+        "mean_confidence_interval_width": null,
+        "mean_discovery_runtime_seconds": 19.214365600026213,
+        "mean_evaluation_pipeline_runtime_seconds": 0.0003573500143829733,
+        "not_reached_cases": 0,
+        "not_reached_estimations": 0,
+        "preflight_skipped_cases": 4,
+        "root_mean_squared_error": null,
+        "scored_expected_abstention_case_count": 0,
+        "skipped_cases": 0,
+        "skipped_estimations": 4,
+        "unscored_expected_abstention_case_count": 1,
+        "unscored_expected_cases": [
+          {
+            "case_id": "post_shift__coolant_setpoint__temperature",
+            "expected_gates": [
+              "support"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          }
+        ]
+      },
+      "pre_shift": {
+        "abstained": 4,
+        "abstained_percentage": 100.0,
+        "abstention_reasons_by_category": {
+          "graph_support": {
+            "count": 4,
+            "reasons": [
+              "The PAG has no possibly directed treatment-to-outcome path."
+            ]
+          }
+        },
+        "attempted_evaluations": 4,
+        "comparable_estimate_count": 0,
+        "confidence_interval_coverage": null,
+        "confidence_interval_coverage_count": 0,
+        "confidence_interval_width_count": 0,
+        "correct_abstention_count": 0,
+        "correct_abstention_rate": null,
+        "estimated": 0,
+        "estimated_percentage": 0.0,
+        "expected_abstention_case_count": 1,
+        "first_blocking_stages": {
+          "path_preflight": 4
+        },
+        "incorrect_estimate_count": 0,
+        "incorrect_estimate_rate": null,
+        "mean_absolute_error": null,
+        "mean_confidence_interval_width": null,
+        "mean_discovery_runtime_seconds": 12.788728000014089,
+        "mean_evaluation_pipeline_runtime_seconds": 0.0003583249927032739,
+        "not_reached_cases": 0,
+        "not_reached_estimations": 0,
+        "preflight_skipped_cases": 4,
+        "root_mean_squared_error": null,
+        "scored_expected_abstention_case_count": 0,
+        "skipped_cases": 0,
+        "skipped_estimations": 4,
+        "unscored_expected_abstention_case_count": 1,
+        "unscored_expected_cases": [
+          {
+            "case_id": "pre_shift__coolant_setpoint__temperature",
+            "expected_gates": [
+              "support"
+            ],
+            "first_blocking_stage": "path_preflight",
+            "reason": "The expected gate was not reached; first blocking stage was path_preflight."
+          }
+        ]
+      }
+    },
+    "regime_summaries": {
+      "full_transition": {
+        "data_quality_status": "PASS",
+        "discovered_edges": [
+          {
+            "notation": "coolant_setpoint o-o coolant_flow",
+            "source": "coolant_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "coolant_flow",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o pressure",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "pressure",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o vibration",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "vibration",
+            "target_endpoint": "CIRCLE"
+          }
+        ],
+        "discovery_assumptions": [
+          "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+          "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+        ],
+        "discovery_limitations": [
+          "Temporal dependence may remain because multiple sampled rows can belong to the same coolant-setpoint plateau.",
+          "Finite-sample conditional independence tests are subject to Type I/II errors.",
+          "Regime homogeneity of the selected rows is not validated by discovery; selecting a row window does not establish regime stability.",
+          "Supplied boundary positions are external evidence only; their absence does not prove regime homogeneity or rule out a causal mechanism change.",
+          "No automatic regime detection or regime splitting is performed by discovery.",
+          "Discovered edges represent ancestral/PAG relationships under assumptions, not verified industrial physical mechanisms.",
+          "Binary 'failure' (0/1) is processed through KCI's default numeric kernel rather than a dedicated categorical kernel, which may lose calibration when failure events are rare.",
+          "Input was subsampled to 400 rows via uniform_random."
+        ],
+        "discovery_reason": null,
+        "discovery_status": "SUCCESS",
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [
+            5000
+          ],
+          "crosses_known_boundary": true,
+          "explanation": "Supplied known boundary position(s) 5000 are strictly inside the selected window; this is boundary evidence only and does not establish a causal mechanism change."
+        },
+        "n_discovered_edges": 3,
+        "n_rows": 10000,
+        "scm_status": "ANCESTRAL_ONLY",
+        "single_regime_confirmation_source": "not_confirmed_full_transition_crosses_boundary",
+        "single_regime_confirmed": false,
+        "window_bounds": [
+          0,
+          10000
+        ],
+        "within_window_distribution_changes_count": 2,
+        "within_window_regime_status": "CHANGE_DETECTED",
+        "within_window_relationship_changes_count": 2
+      },
+      "post_shift": {
+        "data_quality_status": "PASS",
+        "discovered_edges": [
+          {
+            "notation": "coolant_setpoint o-o coolant_flow",
+            "source": "coolant_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "coolant_flow",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o pressure",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "pressure",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o temperature",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "temperature",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o vibration",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "vibration",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load_setpoint o-o machine_load",
+            "source": "machine_load_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "machine_load",
+            "target_endpoint": "CIRCLE"
+          }
+        ],
+        "discovery_assumptions": [
+          "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+          "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+        ],
+        "discovery_limitations": [
+          "Temporal dependence may remain because multiple sampled rows can belong to the same coolant-setpoint plateau.",
+          "Finite-sample conditional independence tests are subject to Type I/II errors.",
+          "Regime homogeneity of the selected rows is not validated by discovery; selecting a row window does not establish regime stability.",
+          "Supplied boundary positions are external evidence only; their absence does not prove regime homogeneity or rule out a causal mechanism change.",
+          "No automatic regime detection or regime splitting is performed by discovery.",
+          "Discovered edges represent ancestral/PAG relationships under assumptions, not verified industrial physical mechanisms.",
+          "Binary 'failure' (0/1) is processed through KCI's default numeric kernel rather than a dedicated categorical kernel, which may lose calibration when failure events are rare.",
+          "Input was subsampled to 400 rows via uniform_random."
+        ],
+        "discovery_reason": null,
+        "discovery_status": "SUCCESS",
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "n_discovered_edges": 5,
+        "n_rows": 5000,
+        "scm_status": "ANCESTRAL_ONLY",
+        "single_regime_confirmation_source": "configured_simulator_boundary",
+        "single_regime_confirmed": true,
+        "window_bounds": [
+          5000,
+          10000
+        ],
+        "within_window_distribution_changes_count": 2,
+        "within_window_regime_status": "CHANGE_DETECTED",
+        "within_window_relationship_changes_count": 0
+      },
+      "pre_shift": {
+        "data_quality_status": "PASS",
+        "discovered_edges": [
+          {
+            "notation": "coolant_setpoint o-o coolant_flow",
+            "source": "coolant_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "coolant_flow",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o pressure",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "pressure",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load o-o vibration",
+            "source": "machine_load",
+            "source_endpoint": "CIRCLE",
+            "target": "vibration",
+            "target_endpoint": "CIRCLE"
+          },
+          {
+            "notation": "machine_load_setpoint o-o machine_load",
+            "source": "machine_load_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "machine_load",
+            "target_endpoint": "CIRCLE"
+          }
+        ],
+        "discovery_assumptions": [
+          "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations.",
+          "KCI is non-parametric over continuous/numeric variables; binary 'failure' is encoded as numeric 0/1."
+        ],
+        "discovery_limitations": [
+          "Temporal dependence may remain because multiple sampled rows can belong to the same coolant-setpoint plateau.",
+          "Finite-sample conditional independence tests are subject to Type I/II errors.",
+          "Regime homogeneity of the selected rows is not validated by discovery; selecting a row window does not establish regime stability.",
+          "Supplied boundary positions are external evidence only; their absence does not prove regime homogeneity or rule out a causal mechanism change.",
+          "No automatic regime detection or regime splitting is performed by discovery.",
+          "Discovered edges represent ancestral/PAG relationships under assumptions, not verified industrial physical mechanisms.",
+          "Binary 'failure' (0/1) is processed through KCI's default numeric kernel rather than a dedicated categorical kernel, which may lose calibration when failure events are rare.",
+          "Input was subsampled to 400 rows via uniform_random."
+        ],
+        "discovery_reason": null,
+        "discovery_status": "SUCCESS",
+        "known_boundary_evidence": {
+          "assessment_available": true,
+          "boundary_positions": [],
+          "crosses_known_boundary": false,
+          "explanation": "No supplied known boundary positions are strictly inside the selected window; this does not prove regime homogeneity or rule out a causal mechanism change."
+        },
+        "n_discovered_edges": 4,
+        "n_rows": 5000,
+        "scm_status": "ANCESTRAL_ONLY",
+        "single_regime_confirmation_source": "configured_simulator_boundary",
+        "single_regime_confirmed": true,
+        "window_bounds": [
+          0,
+          5000
+        ],
+        "within_window_distribution_changes_count": 2,
+        "within_window_regime_status": "CHANGE_DETECTED",
+        "within_window_relationship_changes_count": 0
+      }
+    },
+    "summary_counts": {
+      "abstained": 12,
+      "data_quality_abstentions": 0,
+      "estimated": 0,
+      "estimator_abstentions": 0,
+      "identification_preflight_abstentions": 1,
+      "not_reached_estimations": 0,
+      "skipped_estimations": 12,
+      "total_evaluations": 12
+    },
+    "track_type": "telemetry_discovery_to_estimation"
+  },
+  "evaluation_metadata": {
+    "abstention_scoring_policy": "Only explicitly designated expected-abstention cases and the known full-transition stationarity condition are scored. A different upstream abstention is reported as unscored rather than counted as correct.",
+    "discovery_config": {
+      "algorithm": "fci",
+      "alpha": 0.05,
+      "ci_test": "kci",
+      "enforce_setpoint_tiers": false,
+      "max_samples": 400,
+      "min_failure_events": 15,
+      "seed": 142,
+      "subsampling_strategy": "uniform_random"
+    },
+    "error_metric_policy": "MAE, RMSE, and CI coverage use only estimated cases with aligned oracle estimands. Abstentions are excluded, not treated as zero error.",
+    "estimand": "Total-effect contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] within each selected window.",
+    "estimator_config": {
+      "allow_row_bootstrap_fallback": true,
+      "block_size": 50,
+      "irls_max_iter": 100,
+      "irls_tol": 1e-06,
+      "l2_reg": 0.0001,
+      "max_coef_norm": 25.0,
+      "max_condition_number": 1000000.0,
+      "max_extrapolation_fraction": 0.25,
+      "min_bootstrap_success_rate": 0.8,
+      "min_observations": 30,
+      "n_bootstrap": 200,
+      "seed": 42,
+      "warn_condition_number": 30.0
+    },
+    "evaluation": "offline_synthetic_causal_effect_estimation",
+    "limitations": [
+      "Oracle effects are Monte Carlo paired sample contrasts; their repeat standard deviation is reported but not included in estimator confidence intervals.",
+      "When oracle_base_seed differs from obs_seed, the oracle shares the configured source population and window but not the observed realization's random streams.",
+      "Estimator confidence intervals inherit the estimator's bootstrap assumptions and do not establish model correctness.",
+      "Discovery/identification abstentions without an independently designated expected-abstention condition are reported but not scored as correct.",
+      "End-to-end FCI/KCI results are reported as discovered, including upstream path/orientation blocks; no numerical estimate is inferred from a constructed PAG.",
+      "Gate-isolation estimates use constructed PAG fixtures and are separate from discovery results.",
+      "Results are synthetic and do not establish real-world industrial validity.",
+      "Observational regime-monitor findings are descriptive and are not used as causal evidence."
+    ],
+    "obs_seed": 42,
+    "oracle_base_seed": 42,
+    "oracle_matches_observation_random_streams": true,
+    "oracle_method": "Matched target/baseline simulator runs use the full configured source scenario and same seed with stage-specific common random streams; the selected half-open window is sliced afterward. By default the first oracle seed matches the observed-data seed.",
+    "oracle_repeats": 10,
+    "production_preflight_order": [
+      "data_quality",
+      "discovery",
+      "partial_scm",
+      "identification",
+      "identification_preflight",
+      "path_preflight",
+      "stationarity_preflight",
+      "estimator"
+    ],
+    "regimes_evaluated": [
+      "pre_shift",
+      "post_shift",
+      "full_transition"
+    ],
+    "runtime_scope": "Per-evaluation runtime covers the executed causal-evaluation stages (quality assessment for a quality-gated skip, otherwise identification and estimation); shared discovery runtime is separate, and oracle reference generation is excluded.",
+    "simulator_config": {
+      "coolant_coefficients": {
+        "degraded": 0.45,
+        "initial": 0.85
+      },
+      "events": {
+        "coolant_adjustment_prob": 0.015,
+        "maintenance_interval": 2000,
+        "shift_interval": 480
+      },
+      "failure_model": {
+        "stress_intercept": -2.8,
+        "stress_reference": 4.8,
+        "stress_slope": 1.6
+      },
+      "n_observations": 10000,
+      "operating_limits": {
+        "coolant_flow_max": 40.0,
+        "coolant_flow_min": 5.0,
+        "load_max": 1.0,
+        "load_min": 0.1,
+        "pressure_max": 180.0,
+        "pressure_min": 10.0,
+        "temperature_max": 115.0,
+        "temperature_min": 20.0,
+        "vibration_max": 8.5,
+        "vibration_min": 0.1
+      },
+      "random_seed": 42,
+      "regime_shift_timestep": 5000,
+      "sensor_noise": {
+        "coolant_flow_std": 0.25,
+        "internal_stress_std": 0.25,
+        "machine_load_std": 0.03,
+        "pressure_std": 0.5,
+        "temperature_std": 0.75,
+        "vibration_std": 0.12
+      },
+      "structural_equations": {
+        "coolant_setpoint_max": 35.0,
+        "coolant_setpoint_min": 10.0,
+        "coolant_tracking_gain": 1.0,
+        "load_setpoint_mean": 0.6,
+        "load_setpoint_std": 0.2,
+        "load_tracking_gain": 1.0,
+        "pressure_base": 35.0,
+        "pressure_load_coeff": 110.0,
+        "stress_load_coeff": 2.5,
+        "stress_pressure_coeff": 1.0,
+        "stress_vibration_coeff": 0.55,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0,
+        "vibration_base": 0.6,
+        "vibration_load_coeff": 5.5
+      }
+    },
+    "stationarity_policy": "Pre/post single-regime confirmation is based on the configured simulator boundary, not a stable observational monitor result. Full-transition windows are not confirmed single-regime, so the existing estimator must abstain.",
+    "status_semantics": {
+      "case_status": {
+        "ABSTAINED": "A required stage blocked a numeric effect.",
+        "ESTIMATED": "The estimator returned a numeric effect.",
+        "SKIPPED": "The case was intentionally not scheduled."
+      },
+      "estimation_status": {
+        "ABSTAINED": "The estimator ran and returned no numeric effect.",
+        "ESTIMATED": "The estimator returned a numeric effect.",
+        "NOT_REACHED": "An earlier data-quality gate prevented discovery.",
+        "SKIPPED": "A production preflight blocked the estimator."
+      }
+    }
+  },
+  "gate_isolation": {
+    "cases": [
+      {
+        "absolute_estimation_error": 0.11897614142140966,
+        "abstention_category": null,
+        "abstention_reason": [],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": 0.6016484480892632,
+        "bootstrap_method": "moving_block_bootstrap",
+        "bootstrap_success_rate": 1.0,
+        "case_id": "gate_valid_estimate_machine_load_to_temperature",
+        "case_status": "ESTIMATED",
+        "ci_contains_oracle": true,
+        "ci_lower": -23.242732458197725,
+        "ci_test": "not_run",
+        "ci_upper": -22.728230547866826,
+        "confidence_interval_width": 0.5145019103308996,
+        "constructed_pag_edges": [
+          {
+            "notation": "machine_load_setpoint --> machine_load",
+            "source": "machine_load_setpoint",
+            "source_endpoint": "TAIL",
+            "target": "machine_load",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "machine_load --> temperature",
+            "source": "machine_load",
+            "source_endpoint": "TAIL",
+            "target": "temperature",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "coolant_flow o-> machine_load_setpoint",
+            "source": "coolant_flow",
+            "source_endpoint": "CIRCLE",
+            "target": "machine_load_setpoint",
+            "target_endpoint": "ARROW"
+          }
+        ],
+        "correct_abstention": false,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "constructed_pag_fixture",
+        "discovery_runtime_seconds": null,
+        "discovery_seed": null,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'constructed_pag_fixture'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": -22.976125267223516,
+        "estimation_status": "ESTIMATED",
+        "estimator_invoked": true,
+        "estimator_name": "ols_g_computation",
+        "estimator_result_status": "ESTIMATED",
+        "estimator_seed": 42,
+        "expected_abstention_categories": [],
+        "expected_abstention_category": null,
+        "failure_event_count": 75,
+        "first_blocking_reason": null,
+        "first_blocking_stage": null,
+        "fixture_description": "Hand-constructed amenable PAG; this is not evidence that FCI/KCI recovered the fixture graph.",
+        "graph_source": "constructed_pag_fixture",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "oracle_baseline_value": 0.6016484480892632,
+        "oracle_comparison_status": "COMPARABLE_ESTIMATE",
+        "oracle_effect": -22.857149125802106,
+        "oracle_repeat_std": 8.373826446313467e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 500,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "PASSED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": true,
+            "reason": null,
+            "result_status": "ESTIMATED",
+            "status": "PASSED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": -22.976125267223516,
+            "first_stopping_stage": null,
+            "reason": null,
+            "status": "ESTIMATED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking)."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": true,
+            "reason": null,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": true,
+            "status": "PASSED"
+          }
+        },
+        "possibly_directed_path_exists": true,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.048966299975290895,
+        "sample_count": 500,
+        "scoring_status": "NOT_APPLICABLE",
+        "signed_estimation_error": -0.11897614142140966,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "constructed_pag_fixture",
+            "result_status": "NOT_RUN",
+            "status": "SKIPPED"
+          },
+          "estimation": {
+            "estimator_invoked": true,
+            "reason": null,
+            "result_status": "ESTIMATED",
+            "status": "ESTIMATED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": true,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "PASSED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "gate_isolation",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          500
+        ],
+        "window_row_count": 500
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "support",
+        "abstention_reason": [
+          "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635]."
+        ],
+        "adjustment_set": [
+          "machine_load_setpoint"
+        ],
+        "baseline_value": 30.55914800837651,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "gate_support_abstention_coolant_to_temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "not_run",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "constructed_pag_edges": [
+          {
+            "notation": "coolant_setpoint --> coolant_flow",
+            "source": "coolant_setpoint",
+            "source_endpoint": "TAIL",
+            "target": "coolant_flow",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "coolant_flow --> temperature",
+            "source": "coolant_flow",
+            "source_endpoint": "TAIL",
+            "target": "temperature",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "machine_load_setpoint o-> coolant_setpoint",
+            "source": "machine_load_setpoint",
+            "source_endpoint": "CIRCLE",
+            "target": "coolant_setpoint",
+            "target_endpoint": "ARROW"
+          }
+        ],
+        "correct_abstention": true,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "constructed_pag_fixture",
+        "discovery_runtime_seconds": null,
+        "discovery_seed": null,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'constructed_pag_fixture'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "ABSTAINED",
+        "estimator_invoked": true,
+        "estimator_name": "none",
+        "estimator_result_status": "UNSUPPORTED",
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "support"
+        ],
+        "expected_abstention_category": "support",
+        "failure_event_count": 75,
+        "first_blocking_reason": "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635].",
+        "first_blocking_stage": "estimator",
+        "fixture_description": "Hand-constructed amenable PAG; this is not evidence that FCI/KCI recovered the fixture graph.",
+        "graph_source": "constructed_pag_fixture",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "oracle_baseline_value": 30.55914800837651,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -6.31801550158559,
+        "oracle_repeat_std": 0.0036662247823714173,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 500,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635].",
+            "status": "FAILED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": true,
+            "reason": "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635].",
+            "result_status": "ABSTAINED",
+            "status": "PASSED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "estimator",
+            "reason": "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635].",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "machine_load_setpoint"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['machine_load_setpoint'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking)."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": true,
+            "reason": null,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": true,
+            "reason": null,
+            "single_regime_confirmed": true,
+            "status": "PASSED"
+          }
+        },
+        "possibly_directed_path_exists": true,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.002167799975723028,
+        "sample_count": 500,
+        "scoring_status": "SCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "constructed_pag_fixture",
+            "result_status": "NOT_RUN",
+            "status": "SKIPPED"
+          },
+          "estimation": {
+            "estimator_invoked": true,
+            "reason": "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635].",
+            "result_status": "UNSUPPORTED",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": true,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": true,
+            "status": "PASSED"
+          }
+        },
+        "target_value": 38.0,
+        "track": "gate_isolation",
+        "treatment": "coolant_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          500
+        ],
+        "window_row_count": 500
+      },
+      {
+        "absolute_estimation_error": null,
+        "abstention_category": "stationarity",
+        "abstention_reason": [
+          "Single-regime stationarity was not explicitly confirmed."
+        ],
+        "adjustment_set": [
+          "coolant_flow"
+        ],
+        "baseline_value": null,
+        "bootstrap_method": "none",
+        "bootstrap_success_rate": null,
+        "case_id": "gate_stationarity_preflight_machine_load_to_temperature",
+        "case_status": "ABSTAINED",
+        "ci_contains_oracle": null,
+        "ci_lower": null,
+        "ci_test": "not_run",
+        "ci_upper": null,
+        "confidence_interval_width": null,
+        "constructed_pag_edges": [
+          {
+            "notation": "machine_load_setpoint --> machine_load",
+            "source": "machine_load_setpoint",
+            "source_endpoint": "TAIL",
+            "target": "machine_load",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "machine_load --> temperature",
+            "source": "machine_load",
+            "source_endpoint": "TAIL",
+            "target": "temperature",
+            "target_endpoint": "ARROW"
+          },
+          {
+            "notation": "coolant_flow o-> machine_load_setpoint",
+            "source": "coolant_flow",
+            "source_endpoint": "CIRCLE",
+            "target": "machine_load_setpoint",
+            "target_endpoint": "ARROW"
+          }
+        ],
+        "correct_abstention": true,
+        "data_quality_status": "PASS",
+        "discovery_algorithm": "constructed_pag_fixture",
+        "discovery_runtime_seconds": null,
+        "discovery_seed": null,
+        "estimand_alignment": "ALIGNED_DO_CONTRAST",
+        "estimand_note": "The observational estimator (baseline_value=None) and oracle target the contrast E[Y | do(X=target_value)] - E[Y | do(X=mean_observed_X)] over the same selected-window population and simulator regime configuration. This case uses graph source 'constructed_pag_fixture'; constructed PAG results are gate-isolation evidence, not evidence of discovery recovery. Oracle replicates use common stage-specific random streams; Monte Carlo uncertainty is separate from the estimator interval.",
+        "estimated_effect": null,
+        "estimation_status": "SKIPPED",
+        "estimator_invoked": false,
+        "estimator_name": null,
+        "estimator_result_status": null,
+        "estimator_seed": 42,
+        "expected_abstention_categories": [
+          "stationarity"
+        ],
+        "expected_abstention_category": "stationarity",
+        "failure_event_count": 75,
+        "first_blocking_reason": "Single-regime stationarity was not explicitly confirmed.",
+        "first_blocking_stage": "stationarity_preflight",
+        "fixture_description": "Hand-constructed amenable PAG; this is not evidence that FCI/KCI recovered the fixture graph.",
+        "graph_source": "constructed_pag_fixture",
+        "identification_rigour": "FORMAL",
+        "identification_status": "IDENTIFIED",
+        "incorrect_estimate": false,
+        "oracle_baseline_value": 0.6016484480892632,
+        "oracle_comparison_status": "ORACLE_REFERENCE_ONLY",
+        "oracle_effect": -22.857149125802106,
+        "oracle_repeat_std": 8.373826446313467e-15,
+        "oracle_repeats": 10,
+        "oracle_sample_count": 500,
+        "oracle_seed": 42,
+        "outcome": "temperature",
+        "outcomes": {
+          "estimator_eligibility": {
+            "reason": null,
+            "status": "NOT_REACHED"
+          },
+          "estimator_execution": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "NOT_REACHED"
+          },
+          "final_case_outcome": {
+            "estimated_effect": null,
+            "first_stopping_stage": "stationarity_preflight",
+            "reason": "Single-regime stationarity was not explicitly confirmed.",
+            "status": "ABSTAINED"
+          },
+          "identification": {
+            "adjustment_set": [
+              "coolant_flow"
+            ],
+            "reason": null,
+            "reasoning": [
+              "Constructive PAG adjustment set ['coolant_flow'] verified via formal GAC (amenability, forbidden set, and definite-status non-causal path blocking)."
+            ],
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "PASSED"
+          },
+          "possible_path_preflight": {
+            "possibly_directed_path_exists": true,
+            "reason": null,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "confirmation_input": false,
+            "reason": "Single-regime stationarity was not explicitly confirmed.",
+            "single_regime_confirmed": false,
+            "status": "FAILED"
+          }
+        },
+        "possibly_directed_path_exists": true,
+        "regime_label": "pre_shift",
+        "runtime_seconds": 0.0003477999707683921,
+        "sample_count": 500,
+        "scoring_status": "SCORED",
+        "signed_estimation_error": null,
+        "simulation_seed": 42,
+        "stages": {
+          "data_quality": {
+            "result_status": "PASS",
+            "status": "PASSED"
+          },
+          "discovery": {
+            "graph_source": "constructed_pag_fixture",
+            "result_status": "NOT_RUN",
+            "status": "SKIPPED"
+          },
+          "estimation": {
+            "estimator_invoked": false,
+            "reason": null,
+            "result_status": null,
+            "status": "SKIPPED"
+          },
+          "identification": {
+            "result_status": "IDENTIFIED",
+            "rigour": "FORMAL",
+            "status": "COMPLETED"
+          },
+          "partial_scm": {
+            "result_status": "ANCESTRAL_ONLY",
+            "status": "COMPLETED"
+          },
+          "path_preflight": {
+            "possibly_directed_path_exists": true,
+            "status": "PASSED"
+          },
+          "stationarity_preflight": {
+            "single_regime_confirmed": false,
+            "status": "ABSTAINED"
+          }
+        },
+        "target_value": 0.25,
+        "track": "gate_isolation",
+        "treatment": "machine_load_setpoint",
+        "unscored_reason": null,
+        "window_bounds": [
+          0,
+          500
+        ],
+        "window_row_count": 500
+      }
+    ],
+    "metadata": {
+      "discovery": "not run; supplied PAG fixtures are used directly",
+      "estimator_config": {
+        "allow_row_bootstrap_fallback": true,
+        "block_size": 50,
+        "irls_max_iter": 100,
+        "irls_tol": 1e-06,
+        "l2_reg": 0.0001,
+        "max_coef_norm": 25.0,
+        "max_condition_number": 1000000.0,
+        "max_extrapolation_fraction": 0.25,
+        "min_bootstrap_success_rate": 0.8,
+        "min_observations": 30,
+        "n_bootstrap": 200,
+        "seed": 42,
+        "warn_condition_number": 30.0
+      },
+      "limits": [
+        "Constructed-PAG cases test stage and estimator-gate behavior only.",
+        "They do not demonstrate graph recovery by FCI/KCI.",
+        "Only a numerical estimate with an aligned simulator do-contrast contributes accuracy metrics.",
+        "The stationarity confirmation is withheld by design; production preflight skips the estimator."
+      ],
+      "oracle_repeats": 10,
+      "oracle_seed": 42,
+      "sample_count": 500,
+      "simulation_seed": 42,
+      "window": "pre_shift",
+      "window_bounds": [
+        0,
+        500
+      ]
+    },
+    "summary": {
+      "abstained": 2,
+      "abstained_percentage": 66.66666666666667,
+      "abstention_reasons_by_category": {
+        "stationarity": {
+          "count": 1,
+          "reasons": [
+            "Single-regime stationarity was not explicitly confirmed."
+          ]
+        },
+        "support": {
+          "count": 1,
+          "reasons": [
+            "Target (38.0) or baseline (30.55914800837651) is outside observed treatment range [13.039893034568767, 33.526615707433635]."
+          ]
+        }
+      },
+      "attempted_evaluations": 3,
+      "comparable_estimate_count": 1,
+      "confidence_interval_coverage": 1.0,
+      "confidence_interval_coverage_count": 1,
+      "confidence_interval_width_count": 1,
+      "correct_abstention_count": 2,
+      "correct_abstention_rate": 1.0,
+      "estimated": 1,
+      "estimated_percentage": 33.333333333333336,
+      "expected_abstention_case_count": 2,
+      "first_blocking_stages": {
+        "estimator": 1,
+        "stationarity_preflight": 1
+      },
+      "incorrect_estimate_count": 0,
+      "incorrect_estimate_rate": 0.0,
+      "mean_absolute_error": 0.11897614142140966,
+      "mean_confidence_interval_width": 0.5145019103308996,
+      "mean_discovery_runtime_seconds": null,
+      "mean_evaluation_pipeline_runtime_seconds": 0.01716063330726077,
+      "not_reached_cases": 0,
+      "not_reached_estimations": 0,
+      "preflight_skipped_cases": 1,
+      "root_mean_squared_error": 0.11897614142140966,
+      "scored_expected_abstention_case_count": 2,
+      "skipped_cases": 0,
+      "skipped_estimations": 1,
+      "unscored_expected_abstention_case_count": 0,
+      "unscored_expected_cases": []
+    },
+    "track_type": "constructed_pag_gate_isolation"
+  }
+}

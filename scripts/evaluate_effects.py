@@ -58,6 +58,20 @@ def _print_summary(report: dict[str, Any], output_path: Path) -> None:
         f"abstained={gate['abstained']}, skipped estimations={gate['skipped_estimations']}, "
         f"MAE={_format(gate['mean_absolute_error'])}"
     )
+    print("End-to-end case gates:")
+    for case in end_to_end["cases"]:
+        gates = case["outcomes"]
+        print(
+            f"  {case['case_id']}: identification={gates['identification']['status']} "
+            f"({gates['identification']['result_status']}), "
+            f"path={gates['possible_path_preflight']['status']}, "
+            f"stationarity={gates['stationarity_preflight']['status']}, "
+            f"eligibility={gates['estimator_eligibility']['status']}, "
+            f"execution={gates['estimator_execution']['status']}"
+            f"/{gates['estimator_execution']['result_status']}, "
+            f"outcome={gates['final_case_outcome']['status']}, "
+            f"first_stop={gates['final_case_outcome']['first_stopping_stage']}"
+        )
     print(f"Saved strict JSON report to: {output_path}")
 
 

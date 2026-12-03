@@ -688,6 +688,122 @@ def evaluate_single_intervention(
         },
     }
 
+    # Keep the legacy result fields above for compatibility, while providing a
+    # single explicit gate summary whose statuses describe whether each gate
+    # actually ran. The ordered checks are: identification, formal/total-effect
+    # preflight, possible path, stationarity confirmation, then estimator.
+    identification_ok = (
+        identification.status == "IDENTIFIED"
+        and identification.rigour == "FORMAL"
+        and identification.effect_type == "total"
+        and identification.adjustment_set is not None
+    )
+    if identification.status != "IDENTIFIED":
+        identification_gate_status = "FAILED"
+        identification_gate_reason = "; ".join(identification.reasoning) or identification.status
+    elif not identification_ok:
+        identification_gate_status = "FAILED"
+        identification_gate_reason = (
+            "Formal total-effect identification with a valid adjustment set is required."
+        )
+    else:
+        identification_gate_status = "PASSED"
+        identification_gate_reason = None
+
+    if not identification_ok:
+        path_gate_status = "NOT_REACHED"
+        path_gate_reason = None
+    elif identification.possibly_directed_path_exists is False:
+        path_gate_status = "FAILED"
+        path_gate_reason = "The PAG has no possibly directed treatment-to-outcome path."
+    elif identification.possibly_directed_path_exists is True:
+        path_gate_status = "PASSED"
+        path_gate_reason = None
+    else:
+        path_gate_status = "NOT_APPLICABLE"
+        path_gate_reason = "The identifier did not report possible-path status."
+
+    if path_gate_status != "PASSED":
+        stationarity_gate_status = "NOT_REACHED"
+        stationarity_gate_reason = None
+    elif not single_regime_confirmed:
+        stationarity_gate_status = "FAILED"
+        stationarity_gate_reason = (
+            "Single-regime stationarity was not explicitly confirmed."
+        )
+    else:
+        stationarity_gate_status = "PASSED"
+        stationarity_gate_reason = None
+
+    if stationarity_gate_status != "PASSED":
+        eligibility_status = "NOT_REACHED"
+        eligibility_reason = None
+        execution_status = "NOT_REACHED"
+        execution_result = None
+        execution_reason = None
+    elif estimate is None:
+        eligibility_status = "FAILED"
+        eligibility_reason = "Estimator execution was eligible but no estimator result was returned."
+        execution_status = "FAILED"
+        execution_result = None
+        execution_reason = eligibility_reason
+    elif estimation_status == "ESTIMATED":
+        eligibility_status = "PASSED"
+        eligibility_reason = None
+        execution_status = "PASSED"
+        execution_result = "ESTIMATED"
+        execution_reason = None
+    else:
+        eligibility_status = "FAILED"
+        eligibility_reason = "; ".join(estimate.reasoning) or estimate.status
+        execution_status = "PASSED"
+        execution_result = "ABSTAINED"
+        execution_reason = eligibility_reason
+
+    explicit_outcomes = {
+        "identification": {
+            "status": identification_gate_status,
+            "result_status": identification.status,
+            "rigour": identification.rigour,
+            "reason": identification_gate_reason,
+            "reasoning": list(identification.reasoning),
+            "adjustment_set": (
+                list(identification.adjustment_set)
+                if identification.adjustment_set is not None
+                else None
+            ),
+        },
+        "possible_path_preflight": {
+            "status": path_gate_status,
+            "possibly_directed_path_exists": identification.possibly_directed_path_exists,
+            "reason": path_gate_reason,
+        },
+        "stationarity_preflight": {
+            "status": stationarity_gate_status,
+            "single_regime_confirmed": (
+                single_regime_confirmed if path_gate_status == "PASSED" else None
+            ),
+            "confirmation_input": single_regime_confirmed,
+            "reason": stationarity_gate_reason,
+        },
+        "estimator_eligibility": {
+            "status": eligibility_status,
+            "reason": eligibility_reason,
+        },
+        "estimator_execution": {
+            "status": execution_status,
+            "result_status": execution_result,
+            "estimator_invoked": estimate is not None,
+            "reason": execution_reason,
+        },
+        "final_case_outcome": {
+            "status": "ESTIMATED" if estimation_status == "ESTIMATED" else "ABSTAINED",
+            "first_stopping_stage": first_blocking_stage,
+            "reason": first_blocking_reason,
+            "estimated_effect": est_effect,
+        },
+    }
+
     return {
         "case_id": None,
         "track": "end_to_end" if graph_source == "discovered_from_telemetry" else "gate_isolation",
@@ -695,6 +811,7 @@ def evaluate_single_intervention(
         "first_blocking_stage": first_blocking_stage,
         "first_blocking_reason": first_blocking_reason,
         "stages": stages,
+        "outcomes": explicit_outcomes,
         "graph_source": graph_source,
         "regime_label": regime_label,
         "window_bounds": [
@@ -934,7 +1051,7 @@ def _data_quality_abstention(
     quality_reason: str,
     runtime_seconds: float,
 ) -> dict[str, Any]:
-    return {
+    row = {
         "case_id": None,
         "track": "end_to_end",
         "case_status": "ABSTAINED",
@@ -1000,6 +1117,15 @@ def _data_quality_abstention(
         "estimand_alignment": "NOT_COMPUTED",
         "estimand_note": "Oracle comparison was skipped because telemetry quality failed.",
     }
+    row["outcomes"] = {
+        "identification": {"status": "NOT_REACHED", "result_status": "NOT_REACHED", "reason": None, "adjustment_set": None},
+        "possible_path_preflight": {"status": "NOT_REACHED", "possibly_directed_path_exists": None, "reason": None},
+        "stationarity_preflight": {"status": "NOT_REACHED", "single_regime_confirmed": None, "confirmation_input": None, "reason": None},
+        "estimator_eligibility": {"status": "NOT_REACHED", "reason": None},
+        "estimator_execution": {"status": "NOT_REACHED", "result_status": None, "estimator_invoked": False, "reason": None},
+        "final_case_outcome": {"status": "ABSTAINED", "first_stopping_stage": "data_quality", "reason": quality_reason, "estimated_effect": None},
+    }
+    return row
 
 
 def _discovery_or_scm_abstention(
@@ -1091,6 +1217,14 @@ def _discovery_or_scm_abstention(
             "estimation_status": "SKIPPED",
             "estimator_result_status": None,
             "estimator_invoked": False,
+            "outcomes": {
+                "identification": {"status": "NOT_REACHED", "result_status": "NOT_REACHED", "reason": None, "adjustment_set": None},
+                "possible_path_preflight": {"status": "NOT_REACHED", "possibly_directed_path_exists": None, "reason": None},
+                "stationarity_preflight": {"status": "NOT_REACHED", "single_regime_confirmed": None, "confirmation_input": None, "reason": None},
+                "estimator_eligibility": {"status": "NOT_REACHED", "reason": None},
+                "estimator_execution": {"status": "NOT_REACHED", "result_status": None, "estimator_invoked": False, "reason": None},
+                "final_case_outcome": {"status": "ABSTAINED", "first_stopping_stage": first_stage, "reason": first_reason, "estimated_effect": None},
+            },
             "abstention_category": "discovery",
             "abstention_reason": [first_reason],
             "correct_abstention": False,
@@ -1106,6 +1240,12 @@ def _discovery_or_scm_abstention(
             "estimand_note": "Oracle comparison was skipped because discovery/SCM prerequisites failed.",
         }
     )
+    row["outcomes"]["final_case_outcome"] = {
+        "status": "ABSTAINED",
+        "first_stopping_stage": first_stage,
+        "reason": first_reason,
+        "estimated_effect": None,
+    }
     return row
 
 
@@ -1618,6 +1758,7 @@ def run_effect_evaluation(
     )
 
     payload: dict[str, Any] = {
+        "case_outcome_schema_version": 1,
         "evaluation_metadata": {
             "evaluation": "offline_synthetic_causal_effect_estimation",
             "simulator_config": sim_config.to_dict(),
