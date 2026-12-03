@@ -1,0 +1,159 @@
+{
+  "experiment": "Constrained vs unconstrained FCI/KCI discovery",
+  "configuration": {
+    "simulator_config": {
+      "n_observations": 10000,
+      "random_seed": 42,
+      "regime_shift_timestep": 5000,
+      "sensor_noise": {
+        "temperature_std": 0.75,
+        "vibration_std": 0.12,
+        "pressure_std": 0.5,
+        "coolant_flow_std": 0.25,
+        "machine_load_std": 0.03,
+        "internal_stress_std": 0.25
+      },
+      "operating_limits": {
+        "load_min": 0.1,
+        "load_max": 1.0,
+        "coolant_flow_min": 5.0,
+        "coolant_flow_max": 40.0,
+        "temperature_max": 115.0,
+        "vibration_max": 8.5,
+        "pressure_max": 180.0,
+        "temperature_min": 20.0,
+        "vibration_min": 0.1,
+        "pressure_min": 10.0
+      },
+      "coolant_coefficients": {
+        "initial": 0.85,
+        "degraded": 0.45
+      },
+      "failure_model": {
+        "stress_intercept": -2.8,
+        "stress_slope": 1.6,
+        "stress_reference": 4.8
+      },
+      "structural_equations": {
+        "load_setpoint_mean": 0.6,
+        "load_setpoint_std": 0.2,
+        "coolant_setpoint_min": 10.0,
+        "coolant_setpoint_max": 35.0,
+        "load_tracking_gain": 1.0,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0,
+        "vibration_base": 0.6,
+        "vibration_load_coeff": 5.5,
+        "pressure_base": 35.0,
+        "pressure_load_coeff": 110.0,
+        "stress_load_coeff": 2.5,
+        "stress_vibration_coeff": 0.55,
+        "stress_pressure_coeff": 1.0
+      },
+      "events": {
+        "shift_interval": 480,
+        "maintenance_interval": 2000,
+        "coolant_adjustment_prob": 0.015
+      }
+    },
+    "n_observations": 10000,
+    "regime_shift_timestep": 5000,
+    "seed": 42
+  },
+  "ground_truth": {
+    "key_path": "machine_load_setpoint -> machine_load -> temperature",
+    "hidden_variable": "internal_stress"
+  },
+  "discovery": {
+    "post_shift": {
+      "unconstrained": {
+        "status": "SUCCESS",
+        "edges": [
+          [
+            "coolant_flow",
+            "temperature",
+            "coolant_flow o-o temperature"
+          ],
+          [
+            "coolant_setpoint",
+            "coolant_flow",
+            "coolant_setpoint o-o coolant_flow"
+          ],
+          [
+            "coolant_setpoint",
+            "temperature",
+            "coolant_setpoint o-o temperature"
+          ],
+          [
+            "machine_load",
+            "pressure",
+            "machine_load o-o pressure"
+          ],
+          [
+            "machine_load",
+            "vibration",
+            "machine_load o-o vibration"
+          ]
+        ],
+        "n_edges": 5,
+        "n_variables": 8
+      },
+      "constrained": {
+        "status": "SUCCESS",
+        "variables": [
+          "machine_load_setpoint",
+          "machine_load",
+          "coolant_setpoint",
+          "coolant_flow",
+          "temperature",
+          "vibration",
+          "pressure",
+          "failure"
+        ],
+        "edges": [
+          [
+            "coolant_flow",
+            "temperature",
+            "coolant_flow o-o temperature"
+          ],
+          [
+            "coolant_setpoint",
+            "coolant_flow",
+            "coolant_setpoint --> coolant_flow"
+          ],
+          [
+            "coolant_setpoint",
+            "temperature",
+            "coolant_setpoint --> temperature"
+          ],
+          [
+            "machine_load",
+            "pressure",
+            "machine_load o-o pressure"
+          ],
+          [
+            "machine_load",
+            "vibration",
+            "machine_load o-o vibration"
+          ]
+        ],
+        "n_edges": 5,
+        "n_variables": 8
+      }
+    }
+  },
+  "summary": {
+    "unconstrained_fully_oriented": 0,
+    "constrained_fully_oriented": 0,
+    "unconstrained_o_o_edges": 5,
+    "constrained_o_o_edges": 3,
+    "unconstrained_circle_arrow": 0,
+    "constrained_circle_arrow": 0
+  },
+  "limitations": [
+    "Constrained discovery only works where background knowledge is properly specified",
+    "Constraints are about setpoint tier ordering, not ground-truth causal directions",
+    "Results are synthetic simulator evidence only"
+  ]
+}
