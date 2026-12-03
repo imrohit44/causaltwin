@@ -1,0 +1,3023 @@
+{
+  "experiment": "fixed_dataset_observational_fci_kci_resampling_stability",
+  "metadata": {
+    "algorithm": "fci",
+    "alpha": 0.05,
+    "ci_test": "kci",
+    "dataset_columns": [
+      "machine_load_setpoint",
+      "machine_load",
+      "coolant_setpoint",
+      "coolant_flow",
+      "temperature",
+      "vibration",
+      "pressure",
+      "failure"
+    ],
+    "dataset_rows": 10000,
+    "dataset_seed": 42,
+    "enforce_setpoint_tiers": false,
+    "limitations": [
+      "Rows are uniformly sampled without replacement within each fixed window; the procedure does not account for temporal dependence and is not a time-series bootstrap.",
+      "Recurrence frequencies are empirical under this resampling procedure, not probabilities that an edge is causal or correct.",
+      "The fixed synthetic realization and selected windows do not establish real-world validity or regime invariance.",
+      "No simulator ground truth or background constraints are used to orient or filter discovered graphs."
+    ],
+    "max_samples": 400,
+    "preprocessing": "Existing discovery validation and variable selection; all eight observable columns; no additional preprocessing.",
+    "regime_boundary_source": "Configured simulator regime_shift_timestep supplied as window metadata; not used to orient or filter edges.",
+    "repetitions_per_window": 5,
+    "resampling_seeds": [
+      100,
+      101,
+      102,
+      103,
+      104
+    ],
+    "simulator_config_path": "D:\\SpectoV\\configs\\simulator.yaml",
+    "software": {
+      "causal_learn": "0.1.4.8",
+      "platform": "Windows-11-10.0.26300-SP0",
+      "python": "3.13.2"
+    },
+    "subsampling_strategy": "uniform_random_without_replacement"
+  },
+  "regimes": {
+    "post_shift": {
+      "adjacencies": [
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "machine_load"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "coolant_setpoint"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-ARROW": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "coolant_setpoint"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-ARROW": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            },
+            "CIRCLE-CIRCLE": {
+              "count": 4,
+              "frequency_per_repetition": 0.8
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "CIRCLE": {
+                "count": 4,
+                "frequency_per_repetition": 0.8
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 5,
+              "frequency_per_repetition": 1.0
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 5,
+              "frequency_per_repetition": 1.0
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "vibration",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "vibration",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "pressure",
+            "failure"
+          ]
+        }
+      ],
+      "discovery_n_rows_used_per_run": 400,
+      "graph_level_stability": {
+        "empty_union_definition": "Jaccard is 1.0 when both compared skeletons are empty.",
+        "metric": "mean_pairwise_skeleton_jaccard",
+        "value": 0.755
+      },
+      "per_run": [
+        {
+          "edges": [
+            {
+              "notation": "coolant_flow o-o temperature",
+              "source": "coolant_flow",
+              "source_endpoint": "CIRCLE",
+              "target": "temperature",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "coolant_setpoint o-o temperature",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "temperature",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 100,
+          "runtime_seconds": 16.65187970001716,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-> vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "ARROW"
+            },
+            {
+              "notation": "machine_load_setpoint o-> vibration",
+              "source": "machine_load_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "ARROW"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 101,
+          "runtime_seconds": 15.726642900030129,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 102,
+          "runtime_seconds": 10.531390000018291,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 103,
+          "runtime_seconds": 15.286207699915394,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 104,
+          "runtime_seconds": 18.9601241000928,
+          "status": "SUCCESS",
+          "subsampled": true
+        }
+      ],
+      "runtime_seconds": {
+        "maximum": 18.9601241000928,
+        "mean": 15.431248880014754,
+        "median": 15.726642900030129,
+        "minimum": 10.531390000018291,
+        "per_run": [
+          16.65187970001716,
+          15.726642900030129,
+          10.531390000018291,
+          15.286207699915394,
+          18.9601241000928
+        ]
+      },
+      "window_bounds": [
+        5000,
+        10000
+      ],
+      "window_row_count": 5000
+    },
+    "pre_shift": {
+      "adjacencies": [
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "machine_load"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "coolant_setpoint"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load_setpoint",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "coolant_setpoint"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 5,
+              "frequency_per_repetition": 1.0
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 5,
+              "frequency_per_repetition": 1.0
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "machine_load": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "machine_load",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 5,
+          "adjacency_frequency": 1.0,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 5,
+              "frequency_per_repetition": 1.0
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 5,
+                "frequency_per_repetition": 1.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "coolant_flow"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_setpoint": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_setpoint",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "temperature"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "coolant_flow": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "coolant_flow",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "vibration"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "temperature": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "temperature",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 1,
+          "adjacency_frequency": 0.2,
+          "edge_state_frequency": {
+            "CIRCLE-CIRCLE": {
+              "count": 1,
+              "frequency_per_repetition": 0.2
+            }
+          },
+          "endpoint_frequency_by_canonical_side": {
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 1,
+                "frequency_per_repetition": 0.2
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "vibration",
+            "pressure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "vibration": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "vibration",
+            "failure"
+          ]
+        },
+        {
+          "adjacency_count": 0,
+          "adjacency_frequency": 0.0,
+          "edge_state_frequency": {},
+          "endpoint_frequency_by_canonical_side": {
+            "failure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            },
+            "pressure": {
+              "ARROW": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "CIRCLE": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              },
+              "TAIL": {
+                "count": 0,
+                "frequency_per_repetition": 0.0
+              }
+            }
+          },
+          "orientation_stability": {
+            "agreement": null,
+            "definitely_directed_repetitions": 0,
+            "definition": "Most frequent definite tail-arrow direction divided by repetitions with a definite directed edge; circles and tail-tail states are excluded."
+          },
+          "pair": [
+            "pressure",
+            "failure"
+          ]
+        }
+      ],
+      "discovery_n_rows_used_per_run": 400,
+      "graph_level_stability": {
+        "empty_union_definition": "Jaccard is 1.0 when both compared skeletons are empty.",
+        "metric": "mean_pairwise_skeleton_jaccard",
+        "value": 0.73
+      },
+      "per_run": [
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 100,
+          "runtime_seconds": 12.938671099953353,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "vibration o-o pressure",
+              "source": "vibration",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 101,
+          "runtime_seconds": 14.97556029993575,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_flow o-o temperature",
+              "source": "coolant_flow",
+              "source_endpoint": "CIRCLE",
+              "target": "temperature",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 102,
+          "runtime_seconds": 15.239294999977574,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load_setpoint o-o machine_load",
+              "source": "machine_load_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "machine_load",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 103,
+          "runtime_seconds": 16.081007599947043,
+          "status": "SUCCESS",
+          "subsampled": true
+        },
+        {
+          "edges": [
+            {
+              "notation": "coolant_setpoint o-o coolant_flow",
+              "source": "coolant_setpoint",
+              "source_endpoint": "CIRCLE",
+              "target": "coolant_flow",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o pressure",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "pressure",
+              "target_endpoint": "CIRCLE"
+            },
+            {
+              "notation": "machine_load o-o vibration",
+              "source": "machine_load",
+              "source_endpoint": "CIRCLE",
+              "target": "vibration",
+              "target_endpoint": "CIRCLE"
+            }
+          ],
+          "n_rows_used": 400,
+          "n_rows_window": 5000,
+          "resampling_seed": 104,
+          "runtime_seconds": 14.886885200045072,
+          "status": "SUCCESS",
+          "subsampled": true
+        }
+      ],
+      "runtime_seconds": {
+        "maximum": 16.081007599947043,
+        "mean": 14.82428383997176,
+        "median": 14.97556029993575,
+        "minimum": 12.938671099953353,
+        "per_run": [
+          12.938671099953353,
+          14.97556029993575,
+          15.239294999977574,
+          16.081007599947043,
+          14.886885200045072
+        ]
+      },
+      "window_bounds": [
+        0,
+        5000
+      ],
+      "window_row_count": 5000
+    }
+  },
+  "summary": {
+    "difference_post_minus_pre": 0.025000000000000022,
+    "interpretation": "Adjacency and endpoint frequencies describe recurrence across uniform subsamples of one fixed dataset. They do not estimate causal truth. Compare complete edge-state frequencies to see whether endpoint marks persist or vary; pre/post windows differ in data and operating regime, so their stability scores are descriptive rather than a causal comparison.",
+    "post_shift_mean_pairwise_jaccard": 0.755,
+    "pre_shift_mean_pairwise_jaccard": 0.73,
+    "recurrent_adjacencies": {
+      "post_shift": [
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ]
+      ],
+      "pre_shift": [
+        [
+          "machine_load",
+          "vibration"
+        ],
+        [
+          "machine_load",
+          "pressure"
+        ],
+        [
+          "coolant_setpoint",
+          "coolant_flow"
+        ]
+      ]
+    }
+  }
+}
