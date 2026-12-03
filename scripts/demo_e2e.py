@@ -1,5 +1,8 @@
 import sys
-sys.path.insert(0, 'src')
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / 'src'))
 import json
 import numpy as np
 import pandas as pd
@@ -11,7 +14,9 @@ from causaltwin.evaluation.effect_evaluation import (
 )
 from causaltwin.scm import SCMBuilder
 
-sim_config = SimulatorConfig.from_yaml('src/causaltwin/configs/simulator.yaml')
+sim_config = SimulatorConfig.from_yaml(
+    PROJECT_ROOT / 'src' / 'causaltwin' / 'configs' / 'simulator.yaml'
+)
 shift_t = sim_config.regime_shift_timestep
 sim = FactorySimulator(sim_config, seed=42)
 obs = sim.run()

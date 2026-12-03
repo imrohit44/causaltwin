@@ -2,11 +2,35 @@ __pycache__/
 *.pyc
 *.py[cod]
 *.tsbuildinfo
+
+# Local Python environments and generated test data
 .venv/
 .pytest_cache/
 .ruff_cache/
+.mypy_cache/
+.hypothesis/
+.tox/
 *.egg-info/
+
+# Frontend dependencies and generated builds
+node_modules/
 frontend/node_modules/
 frontend/dist/
+/build/
+
+# Test reports
 .coverage
+.coverage.*
 htmlcov/
+
+# Local settings, secrets, and editor/OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+*.swp
+*~
+*.log

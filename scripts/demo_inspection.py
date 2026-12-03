@@ -1,5 +1,8 @@
 import sys
-sys.path.insert(0, 'src')
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT / 'src'))
 
 # Quick inspection of the key components
 from causaltwin.engine.simulator import FactorySimulator, SimulatorConfig
@@ -10,7 +13,9 @@ import numpy as np
 import json
 
 # Load config
-sim_config = SimulatorConfig.from_yaml('src/causaltwin/configs/simulator.yaml')
+sim_config = SimulatorConfig.from_yaml(
+    PROJECT_ROOT / 'src' / 'causaltwin' / 'configs' / 'simulator.yaml'
+)
 print('=== Config ===')
 print(f'n_observations: {sim_config.n_observations}')
 print(f'regime_shift_timestep: {sim_config.regime_shift_timestep}')
