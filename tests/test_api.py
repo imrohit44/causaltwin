@@ -235,3 +235,73 @@ def test_post_investigations_returns_not_found_for_unknown_dataset(
 
     assert response.status_code == 404
     assert "Unknown dataset_id" in response.json()["detail"]
+
+
+def test_demo_dataset_returns_observable_synthetic_data_and_reproducibility_metadata(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/demo/dataset?sample_count=1000&seed=42")
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["synthetic"] is True
+    assert payload["row_count"] == 1000
+    assert payload["seed"] == 42
+    assert payload["regime_metadata"]["known_change_timestep"] == 500
+    assert "internal_stress" not in payload["columns"]
+    assert "internal_stress" not in payload["preview"][0]
+    assert len(payload["preview"]) == 12
+    assert app.state.session_registry.get_dataset(payload["dataset_id"]).shape[0] == 1000
+
+
+def test_demo_dataset_rejects_invalid_count(client: TestClient) -> None:
+    response = client.get("/api/demo/dataset?sample_count=10")
+    assert response.status_code == 422
+
+
+def test_simulate_intervention_uses_registered_simulator_context(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/demo/dataset?sample_count=1000&seed=42")
+    dataset_id = response.json()["dataset_id"]
+
+    result = client.post(
+        "/api/interventions/simulate",
+        json={
+            "dataset_id": dataset_id,
+            "control_variable": "machine_load_setpoint",
+            "intervention_value": 0.3,
+        },
+    )
+
+    assert result.status_code == 200
+    payload = result.json()
+    assert payload["simulation_only"] is True
+    assert payload["seed"] == 42
+    assert payload["n_observations"] == 1000
+    assert payload["intervention_value"] == 0.3
+    assert "ground_truth" not in payload
+    assert payload["metric_deltas"]["failure_rate"]["relative_change"] is not None
+
+
+def test_simulate_intervention_rejects_invalid_control_or_unknown_dataset(
+    client: TestClient,
+) -> None:
+    invalid = client.post(
+        "/api/interventions/simulate",
+        json={
+            "dataset_id": "ds_missing",
+            "control_variable": "temperature",
+            "intervention_value": 50.0,
+        },
+    )
+    missing = client.post(
+        "/api/interventions/simulate",
+        json={
+            "dataset_id": "ds_missing",
+            "control_variable": "coolant_setpoint",
+            "intervention_value": 35.0,
+        },
+    )
+    assert invalid.status_code == 422
+    assert missing.status_code == 404

@@ -6,7 +6,7 @@ import json
 import math
 from typing import Any, Literal
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 from starlette.responses import Response
 
@@ -14,6 +14,11 @@ from causaltwin._windows import assess_row_window_boundaries, normalize_row_wind
 from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
+
+_OBSERVABLE_COLUMNS = {
+    "machine_load_setpoint", "machine_load", "coolant_setpoint", "coolant_flow",
+    "temperature", "vibration", "pressure", "failure",
+}
 
 
 class InvestigationRequest(BaseModel):
@@ -88,6 +93,79 @@ class InvestigationRequest(BaseModel):
 
 app = FastAPI()
 app.state.session_registry = SessionRegistry()
+
+
+@app.get("/api/health")
+def health() -> dict[str, str]:
+    return {"status": "ok"}
+
+
+@app.get("/api/demo/dataset")
+def load_demo_dataset(request: Request, sample_count: int = Query(default=10000, ge=100, le=100000), seed: int | None = Query(default=None, ge=0)) -> dict[str, Any]:
+    """Create a reproducible local factory dataset and register its simulator context."""
+    from causaltwin.mcp.server import CausalTwinServer
+    from causaltwin.engine.simulator import FactorySimulator
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+
+    config = CausalTwinServer._load_simulator_config()
+    actual_seed = config.random_seed if seed is None else seed
+    try:
+        if sample_count != config.n_observations:
+            raw = config.to_dict()
+            raw["n_observations"] = sample_count
+            raw["regime_shift_timestep"] = min(config.regime_shift_timestep, sample_count // 2)
+            from causaltwin.engine.simulator import SimulatorConfig
+            config = SimulatorConfig.from_dict(raw)
+        data = FactorySimulator(config, seed=actual_seed).run(n_samples=sample_count)
+        data = data.loc[:, [c for c in data.columns if c in _OBSERVABLE_COLUMNS]]
+        registry: SessionRegistry = request.app.state.session_registry
+        dataset_id = registry.register_dataset(data)
+        registry.register_simulator_scenario(dataset_id, configuration=config.to_dict(), seed=actual_seed, n_observations=len(data))
+    except (TypeError, ValueError, RuntimeError) as exc:
+        raise HTTPException(status_code=500, detail=f"Unable to generate demo telemetry: {exc}") from exc
+    return {
+        "dataset_id": dataset_id, "synthetic": True, "evidence_source": "synthetic simulator measurement",
+        "row_count": len(data), "columns": list(data.columns),
+        "dtypes": {str(c): str(t) for c, t in data.dtypes.items()},
+        "preview": data.head(12).to_dict(orient="records"),
+        "dataset_fingerprint": compute_dataset_fingerprint(data), "seed": actual_seed,
+        "regime_metadata": {"known_change_timestep": config.regime_shift_timestep, "source": "simulator ground-truth metadata; not observational detection"},
+    }
+
+
+class SimulationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: StrictStr
+    control_variable: Literal["machine_load_setpoint", "coolant_setpoint"]
+    intervention_value: StrictFloat
+    seed: StrictInt | None = Field(default=None, ge=0)
+
+    @model_validator(mode="after")
+    def finite_intervention(self) -> SimulationRequest:
+        if not math.isfinite(self.intervention_value):
+            raise ValueError("intervention_value must be finite.")
+        return self
+
+
+@app.post("/api/interventions/simulate")
+def simulate_intervention(payload: SimulationRequest, request: Request) -> dict[str, Any]:
+    from causaltwin.engine.intervention_simulation import simulate_intervention_comparison
+    from causaltwin.engine.simulator import SimulatorConfig
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        scenario = registry.get_simulator_scenario(payload.dataset_id)
+        config = SimulatorConfig.from_dict(scenario["configuration"])
+        result = simulate_intervention_comparison(
+            config, scenario_id=str(scenario["scenario_id"]), control_variable=payload.control_variable,
+            intervention_value=payload.intervention_value,
+            seed=scenario["seed"] if payload.seed is None else payload.seed,
+            n_observations=scenario["n_observations"],
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    return result.to_dict()
 
 
 @app.post("/api/investigations")
