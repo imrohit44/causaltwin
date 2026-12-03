@@ -352,6 +352,12 @@ For a single-process judge/demo mode, build the frontend and start the API with:
 .\scripts\start_demo.ps1
 ```
 
+On Linux or macOS, use the equivalent launcher:
+
+```bash
+bash scripts/start_demo.sh
+```
+
 This runs the production build and starts FastAPI at `http://127.0.0.1:8000`. When `frontend/dist` exists, FastAPI serves it after API routes. Stop the server with Ctrl+C. Without a production build, use the two-terminal Vite workflow.
 
 Choose **Load Factory Demo** on Overview & Data to load the default 10,000 observations (seed 42), or choose **Upload your dataset** to select a CSV, preview it, map its columns, and confirm. The registered upload becomes the active dataset. Open Investigation and choose a treatment/outcome pair. Uploaded data uses all rows; no simulator regime boundary is assumed. Estimation still requires explicit single-regime confirmation and can skip or abstain.
