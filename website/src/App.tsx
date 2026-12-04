@@ -1,20 +1,16 @@
 import { useState } from 'react';
 import {
-  Activity,
   ArrowDownRight,
   ArrowRight,
   BookOpen,
   Boxes,
-  Check,
-  CircleDot,
-  Database,
   GitBranch,
   Menu,
-  Network,
-  ShieldCheck,
-  Waypoints,
   X,
 } from 'lucide-react';
+import ProblemSection from './sections/ProblemSection';
+import HowItWorksSection from './sections/HowItWorksSection';
+import CoreConceptsSection from './sections/CoreConceptsSection';
 
 const sections = [
   ['overview', 'Overview'],
@@ -30,14 +26,6 @@ const sections = [
   ['roadmap', 'Roadmap'],
   ['getting-started', 'Getting Started'],
 ] as const;
-
-const workflow = [
-  { icon: Database, title: 'Ingest', text: 'Load telemetry measurements and, when specified, separate timestamped event records.' },
-  { icon: Network, title: 'Discover', text: 'Run a supported discovery method and preserve directed, undirected, and unresolved graph marks.' },
-  { icon: ShieldCheck, title: 'Identify and estimate', text: 'Check whether the graph supports an effect query before attempting a guarded observational estimate.' },
-  { icon: Activity, title: 'Simulate', text: 'Compare supported model-based what-if scenarios or execute the factory simulator’s measured interventions.' },
-  { icon: Check, title: 'Constrain recommendations', text: 'Rank explicitly supplied candidates against an outcome goal under a stated numeric distance cost.' },
-];
 
 function Brand() {
   return <a className="brand" href="#overview" aria-label="CausalTwin project guide home">
@@ -89,29 +77,11 @@ export default function App() {
           <div className="hero-index" aria-hidden="true"><span>CT</span><span>01 / GUIDE</span></div>
         </section>
 
-        <section id="problem" className="content-section problem-section" aria-labelledby="problem-title">
-          <div className="section-heading"><span className="section-number">01 — CONTEXT</span><h2 id="problem-title">A pattern is a starting point, not an explanation.</h2></div>
-          <div className="problem-grid">
-            <p className="lead">Industrial sensors often move together. When operating conditions change, a familiar relationship can shift—and unmeasured factors may influence both readings.</p>
-            <div className="distinction">
-              <div className="distinction-row"><span className="distinction-mark correlation"><CircleDot size={16} /></span><div><b>Observed association</b><p>Variables move together in the recorded data. That alone does not establish which variable caused a failure.</p></div></div>
-              <div className="distinction-divider"><span>KEEP EVIDENCE SEPARATE</span></div>
-              <div className="distinction-row"><span className="distinction-mark intervention"><Waypoints size={16} /></span><div><b>Intervention evidence</b><p>A controlled simulator change measures an outcome under that simulator. It is distinct from observational discovery and is not a real-world guarantee.</p></div></div>
-            </div>
-          </div>
-        </section>
-
-        <section id="how-it-works" className="content-section workflow-section" aria-labelledby="workflow-title">
-          <div className="section-heading"><span className="section-number">02 — WORKFLOW</span><h2 id="workflow-title">From telemetry to a bounded what-if.</h2></div>
-          <p className="section-intro">The application keeps each step explicit. Later stages depend on what the earlier evidence can support.</p>
-          <ol className="workflow-list">{workflow.map(({ icon: Icon, title, text }, index) => <li key={title}>
-            <span className="workflow-index">0{index + 1}</span><span className="workflow-icon"><Icon size={17} strokeWidth={1.7} /></span>
-            <div><h3>{title}</h3><p>{text}</p></div><ArrowRight className="workflow-arrow" size={16} />
-          </li>)}</ol>
-        </section>
+        <ProblemSection />
+        <HowItWorksSection />
 
         <section id="architecture" className="content-section architecture-section" aria-labelledby="architecture-title">
-          <div className="section-heading"><span className="section-number">03 — SYSTEM MAP</span><h2 id="architecture-title">A local stack with distinct evidence paths.</h2></div>
+          <div className="section-heading"><span className="section-number">04 — SYSTEM MAP</span><h2 id="architecture-title">A local stack with distinct evidence paths.</h2></div>
           <p className="section-intro">The web application, HTTP API, causal engine, simulator, and MCP server are separate interfaces around a local Python project.</p>
           <div className="architecture-map" role="img" aria-label="Architecture overview: React web application and MCP stdio client connect to FastAPI and MCP server interfaces; the Python engine provides monitoring, discovery, identification and estimation; the synthetic factory simulator provides measured interventions.">
             <div className="arch-column">
@@ -132,7 +102,7 @@ export default function App() {
           <div className="architecture-note"><Boxes size={16} /><p>Generic dataset routes support schema-driven ingestion, graph discovery, guarded observational effect analysis, model-based simulation/recommendation, event alignment, and graph snapshot history. Event records remain separate from discovery variables.</p></div>
         </section>
 
-        <section id="core-concepts" className="future-section" aria-labelledby="core-concepts-title"><div className="section-heading"><span className="section-number">REFERENCE</span><h2 id="core-concepts-title">Core Concepts</h2></div></section>
+        <CoreConceptsSection />
         {sections.slice(5).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
 
         <footer className="site-footer"><Brand /><p>Technical guide for an evidence-led research prototype.</p><a href="#overview">Back to top ↑</a></footer>
