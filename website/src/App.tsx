@@ -12,6 +12,8 @@ import HowItWorksSection from './sections/HowItWorksSection';
 import CoreConceptsSection from './sections/CoreConceptsSection';
 import ArchitectureSection from './sections/ArchitectureSection';
 import TechnologyChoicesSection from './sections/TechnologyChoicesSection';
+import FactoryDemonstrationSection from './sections/FactoryDemonstrationSection';
+import GenericDatasetWorkflowSection from './sections/GenericDatasetWorkflowSection';
 
 const sections = [
   ['overview', 'Overview'],
@@ -86,7 +88,9 @@ export default function App() {
         <CoreConceptsSection />
         <ArchitectureSection />
         <TechnologyChoicesSection />
-        {sections.slice(6).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
+        <FactoryDemonstrationSection />
+        <GenericDatasetWorkflowSection />
+        {sections.slice(8).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
 
         <footer className="site-footer"><Brand /><p>Technical guide for an evidence-led research prototype.</p><a href="#overview">Back to top ↑</a></footer>
       </main>
