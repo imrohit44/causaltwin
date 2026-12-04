@@ -79,6 +79,19 @@ class _EventStreamEntry:
     stream: object
 
 
+@dataclass(frozen=True)
+class _GraphSnapshotEntry:
+    snapshot_id: str
+    dataset_id: str
+    dataset_fingerprint: str
+    specification_identifier: str
+    specification_version: str
+    series_id: str | None
+    window_start_row: int
+    window_end_row: int
+    snapshot: dict[str, object]
+
+
 class SessionRegistry:
     """Isolated, in-memory registry storing exact CausalTwin Python artifacts and lineage."""
 
@@ -89,6 +102,7 @@ class SessionRegistry:
         self._scms: dict[str, _SCMEntry] = {}
         self._identifications: dict[str, _IdentificationEntry] = {}
         self._event_streams: dict[str, _EventStreamEntry] = {}
+        self._graph_snapshots: dict[str, _GraphSnapshotEntry] = {}
         self._current_dataset_id: str | None = None
 
     @property
@@ -194,6 +208,57 @@ class SessionRegistry:
         if spec is None or stream.specification_identifier != spec.identifier or stream.specification_version != spec.version:
             raise ValueError("Event stream specification provenance does not match the registered dataset.")
         return copy.deepcopy(stream.stream)
+
+    def register_graph_snapshot(self, dataset_id: str, snapshot: dict[str, object]) -> str:
+        """Append an immutable, provenance-bound graph snapshot."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        dataset = self._datasets.get(handle)
+        if dataset is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        specification = dataset.specification
+        if specification is None:
+            raise ValueError("Graph snapshots require a registered DatasetSpec.")
+        if snapshot.get("dataset_fingerprint") != dataset.fingerprint:
+            raise ValueError("Snapshot dataset fingerprint does not match the registered dataset.")
+        if snapshot.get("specification_identifier") != specification.identifier or snapshot.get("specification_version") != specification.version:
+            raise ValueError("Snapshot specification provenance does not match the registered dataset.")
+        snapshot_id = self._next_handle("snap", self._graph_snapshots)
+        frozen_payload = copy.deepcopy(snapshot)
+        frozen_payload["snapshot_id"] = snapshot_id
+        self._graph_snapshots[snapshot_id] = _GraphSnapshotEntry(
+            snapshot_id=snapshot_id, dataset_id=handle, dataset_fingerprint=dataset.fingerprint,
+            specification_identifier=specification.identifier,
+            specification_version=specification.version,
+            series_id=snapshot.get("series_id") if isinstance(snapshot.get("series_id"), str) else None,
+            window_start_row=int(snapshot.get("window_start_row", 0)),
+            window_end_row=int(snapshot.get("window_end_row", 0)),
+            snapshot=frozen_payload,
+        )
+        return snapshot_id
+
+    def get_graph_snapshot(self, dataset_id: str, snapshot_id: str) -> dict[str, object]:
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        snapshot_key = _validate_handle_id(snapshot_id, "snapshot_id")
+        dataset = self._datasets.get(handle)
+        entry = self._graph_snapshots.get(snapshot_key)
+        if dataset is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        if entry is None:
+            raise KeyError(f"Unknown snapshot_id {snapshot_key!r}.")
+        if entry.dataset_id != handle or entry.dataset_fingerprint != dataset.fingerprint:
+            raise ValueError("Snapshot does not belong to the current dataset fingerprint.")
+        specification = dataset.specification
+        if specification is None or entry.specification_identifier != specification.identifier or entry.specification_version != specification.version:
+            raise ValueError("Snapshot does not belong to the current dataset specification version.")
+        return copy.deepcopy(entry.snapshot)
+
+    def list_graph_snapshots(self, dataset_id: str, *, series_id: str | None = None) -> tuple[dict[str, object], ...]:
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        if handle not in self._datasets:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        entries = [entry for entry in self._graph_snapshots.values() if entry.dataset_id == handle and (series_id is None or entry.series_id == series_id)]
+        entries.sort(key=lambda entry: (entry.window_start_row, entry.window_end_row, entry.snapshot_id))
+        return tuple(copy.deepcopy(entry.snapshot) for entry in entries)
 
     def register_simulator_scenario(
         self,

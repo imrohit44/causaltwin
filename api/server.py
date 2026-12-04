@@ -8,6 +8,7 @@ import io
 import math
 import logging
 from dataclasses import replace
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -109,6 +110,47 @@ class EventAlignmentRequest(BaseModel):
             raise ValueError("start_row and end_row must be provided together.")
         if self.start_row is not None and (self.start_row < 0 or self.end_row <= self.start_row):
             raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        return self
+
+
+class GraphSnapshotWindow(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    start_row: StrictInt
+    end_row: StrictInt
+
+
+class GraphSnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    windows: list[GraphSnapshotWindow] = Field(min_length=1, max_length=50)
+    method: Literal["fci_kci", "pc_fisherz"] = "fci_kci"
+    selected_variables: list[StrictStr] | None = None
+    alpha: StrictFloat = 0.05
+    max_samples: StrictInt = 400
+    seed: StrictInt = 42
+    series_id: StrictStr | None = None
+
+    @model_validator(mode="after")
+    def validate_snapshot_config(self) -> "GraphSnapshotRequest":
+        if not math.isfinite(self.alpha) or not 0 < self.alpha < 1:
+            raise ValueError("alpha must be finite and strictly between 0 and 1.")
+        if self.max_samples < 10 or self.seed < 0:
+            raise ValueError("max_samples must be at least 10 and seed must be non-negative.")
+        if self.series_id is not None and (not self.series_id.strip() or self.series_id.strip() != self.series_id):
+            raise ValueError("series_id must be a non-empty string without surrounding whitespace.")
+        return self
+
+
+class GraphSnapshotCompareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    earlier_snapshot_id: StrictStr
+    later_snapshot_id: StrictStr
+
+    @model_validator(mode="after")
+    def validate_ids(self) -> "GraphSnapshotCompareRequest":
+        if not self.earlier_snapshot_id.strip() or not self.later_snapshot_id.strip():
+            raise ValueError("Snapshot IDs must be non-empty.")
+        if self.earlier_snapshot_id == self.later_snapshot_id:
+            raise ValueError("Choose two distinct snapshots.")
         return self
 
 
@@ -916,6 +958,119 @@ def investigate_generic_dataset(
         },
         "discovery_report": report.to_dict(),
     }
+
+
+@app.post("/api/datasets/{dataset_id}/graph-snapshots")
+def create_graph_snapshots(dataset_id: str, payload: GraphSnapshotRequest, request: Request) -> dict[str, Any]:
+    """Create append-only graph snapshots by reusing generic discovery for each row window."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    if specification is None:
+        raise HTTPException(status_code=422, detail={"code": "dataset_specification_required", "message": "Graph snapshots require a registered DatasetSpec."})
+
+    config_summary = {
+        "algorithm": "fci" if payload.method == "fci_kci" else "pc",
+        "ci_test": "kci" if payload.method == "fci_kci" else "fisherz",
+        "alpha": payload.alpha, "max_samples": payload.max_samples, "seed": payload.seed,
+        "subsampling_strategy": "uniform_random", "background_constraints_enabled": False,
+    }
+    eligible = [variable.identifier for variable in specification.variables if variable.discovery_eligible and "ignored" not in variable.roles]
+    created: list[dict[str, Any]] = []
+    for window in payload.windows:
+        start, end = window.start_row, window.end_row
+        reasons: list[str] = []
+        if start < 0 or end <= start or end > len(data):
+            reasons.append(f"Window [{start}, {end}) must satisfy 0 <= start < end <= {len(data)}.")
+        elif end - start < 20:
+            reasons.append(f"Window [{start}, {end}) has {end-start} rows; generic discovery requires at least 20 observations.")
+        result: dict[str, Any] | None = None
+        if not reasons:
+            discovery_request = GenericDiscoveryRequest(
+                method=payload.method, selected_variables=payload.selected_variables,
+                alpha=payload.alpha, max_samples=payload.max_samples, seed=payload.seed,
+                start_row=start, end_row=end,
+            )
+            try:
+                result = investigate_generic_dataset(dataset_id, discovery_request, request)
+                if result.get("status") != "SUCCESS" or result.get("graph") is None:
+                    reasons.extend(result.get("capability_warnings", []))
+                    if not reasons:
+                        reasons.append(f"Discovery returned status {result.get('status')!r} without a successful graph.")
+            except HTTPException as exc:
+                reasons.append(str(exc.detail))
+            except (TypeError, ValueError) as exc:
+                reasons.append(str(exc))
+        selected = result.get("selected_variables", []) if result else payload.selected_variables or eligible
+        snapshot: dict[str, Any] = {
+            "status": "SUCCESS" if not reasons else "FAILED",
+            "series_id": payload.series_id,
+            "dataset_id": dataset_id,
+            "dataset_fingerprint": fingerprint,
+            "specification_identifier": specification.identifier,
+            "specification_version": specification.version,
+            "window_start_row": start,
+            "window_end_row": end,
+            "window": result.get("window") if result else {"start_row": start, "end_row": end},
+            "method": payload.method,
+            "selected_variables": [item["identifier"] if isinstance(item, dict) else item for item in selected],
+            "variable_metadata": result.get("selected_variables", []) if result else [],
+            "discovery_configuration": result.get("discovery_configuration", config_summary) if result else config_summary,
+            "assumptions": result.get("assumptions", []) if result else [],
+            "warnings": result.get("capability_warnings", []) if result else [],
+            "limitations": result.get("limitations", []) if result else [],
+            "failure_reasons": reasons,
+            "investigation_id": result.get("investigation_id") if result else None,
+            "report_reference": result.get("investigation_id") if result else None,
+            "graph": result.get("graph") if result and not reasons else None,
+            "discovery_report": result.get("discovery_report") if result else None,
+            "created_at": datetime.now(timezone.utc).isoformat(),
+        }
+        snapshot_id = registry.register_graph_snapshot(dataset_id, snapshot)
+        created.append(registry.get_graph_snapshot(dataset_id, snapshot_id))
+    created.sort(key=lambda item: (item["window_start_row"], item["window_end_row"], item["snapshot_id"]))
+    return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "specification_identifier": specification.identifier,
+            "specification_version": specification.version, "series_id": payload.series_id, "snapshot_count": len(created), "snapshots": created}
+
+
+@app.get("/api/datasets/{dataset_id}/graph-snapshots")
+def list_graph_snapshots(dataset_id: str, request: Request, series_id: str | None = Query(default=None)) -> dict[str, Any]:
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        snapshots = registry.list_graph_snapshots(dataset_id, series_id=series_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "series_id": series_id,
+            "snapshot_count": len(snapshots), "snapshots": list(snapshots)}
+
+
+@app.get("/api/datasets/{dataset_id}/graph-snapshots/{snapshot_id}")
+def get_graph_snapshot(dataset_id: str, snapshot_id: str, request: Request) -> dict[str, Any]:
+    try:
+        return request.app.state.session_registry.get_graph_snapshot(dataset_id, snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_snapshot_or_dataset", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
+
+
+@app.post("/api/datasets/{dataset_id}/graph-snapshots/compare")
+def compare_dataset_graph_snapshots(dataset_id: str, payload: GraphSnapshotCompareRequest, request: Request) -> dict[str, Any]:
+    from causaltwin.graph_snapshots import compare_graph_snapshots
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        earlier = registry.get_graph_snapshot(dataset_id, payload.earlier_snapshot_id)
+        later = registry.get_graph_snapshot(dataset_id, payload.later_snapshot_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_snapshot", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
+    return compare_graph_snapshots(earlier, later)
 
 
 @app.post("/api/datasets/{dataset_id}/effects")

@@ -96,6 +96,26 @@ export interface EventAlignmentResponse {
   input_event_count: number; aligned_event_count: number; causal_features_created: boolean; limitations: string[];
 }
 
+export interface GraphSnapshotResponse {
+  snapshot_id: string; status: string; series_id: string | null; dataset_id: string;
+  dataset_fingerprint: string; specification_identifier: string; specification_version: string;
+  window_start_row: number; window_end_row: number; window: { start_row: number; end_row: number; timestamps?: unknown };
+  method: 'fci_kci' | 'pc_fisherz'; selected_variables: string[];
+  variable_metadata: GenericInvestigationResponse['selected_variables'];
+  discovery_configuration: Record<string, unknown>; assumptions: string[]; warnings: string[]; limitations: string[];
+  failure_reasons: string[]; investigation_id: string | null; report_reference: string | null;
+  graph: null | { status: string; variables: string[]; edges: GraphEdge[]; endpoint_semantics?: Record<string, string> };
+  discovery_report: Record<string, unknown> | null; created_at: string;
+}
+
+export interface GraphSnapshotListResponse { dataset_id: string; series_id: string | null; snapshot_count: number; snapshots: GraphSnapshotResponse[] }
+export interface GraphSnapshotComparisonResponse {
+  status: 'COMPARABLE' | 'NOT_COMPARABLE' | string; comparable: boolean; reasons: string[];
+  shared_variables: string[]; shared_variable_count: number; variables_only_in_earlier: string[]; variables_only_in_later: string[];
+  edge_set_jaccard: number | null; edge_changes: Array<{ variables: string[]; category: 'PERSISTENT' | 'APPEARED' | 'DISAPPEARED' | 'ORIENTATION_CHANGED' | string; earlier: Record<string, unknown> | null; later: Record<string, unknown> | null; interpretation?: string | null }>;
+  edge_change_counts: Record<string, number>; background_knowledge_provenance: Record<string, unknown>;
+}
+
 export interface GraphEdge {
   source: string;
   target: string;
@@ -295,6 +315,23 @@ export async function ingestGenericEventCsv(datasetId: string, file: File, speci
 
 export function alignGenericEvents(datasetId: string, body: { event_stream_id: string; window_seconds: number; start_row?: number; end_row?: number }): Promise<EventAlignmentResponse> {
   return request(`/api/datasets/${encodeURIComponent(datasetId)}/events/align`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function createGraphSnapshots(datasetId: string, body: { windows: Array<{ start_row: number; end_row: number }>; method: 'fci_kci' | 'pc_fisherz'; selected_variables?: string[]; alpha: number; max_samples: number; seed: number; series_id?: string }): Promise<GraphSnapshotListResponse> {
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/graph-snapshots`, { method: 'POST', body: JSON.stringify(body) });
+}
+
+export function listGraphSnapshots(datasetId: string, seriesId?: string): Promise<GraphSnapshotListResponse> {
+  const query = seriesId ? `?series_id=${encodeURIComponent(seriesId)}` : '';
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/graph-snapshots${query}`);
+}
+
+export function getGraphSnapshot(datasetId: string, snapshotId: string): Promise<GraphSnapshotResponse> {
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/graph-snapshots/${encodeURIComponent(snapshotId)}`);
+}
+
+export function compareGraphSnapshots(datasetId: string, earlierSnapshotId: string, laterSnapshotId: string): Promise<GraphSnapshotComparisonResponse> {
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/graph-snapshots/compare`, { method: 'POST', body: JSON.stringify({ earlier_snapshot_id: earlierSnapshotId, later_snapshot_id: laterSnapshotId }) });
 }
 
 export function discoverGenericDataset(datasetId: string, body: {

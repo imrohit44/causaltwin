@@ -3,10 +3,14 @@ import { AlertTriangle, CheckCircle2, CircleHelp, Database, LoaderCircle, Upload
 import {
   apiErrorMessage,
   alignGenericEvents,
+  compareGraphSnapshots,
+  createGraphSnapshots,
   discoverGenericDataset,
   estimateGenericEffect,
   ingestGenericCsv,
   ingestGenericEventCsv,
+  getGraphSnapshot,
+  listGraphSnapshots,
   recommendGenericIntervention,
   simulateGenericIntervention,
   type DatasetSpecification,
@@ -17,6 +21,8 @@ import {
   type GenericSimulationResponse,
   type EventIngestionResponse,
   type EventAlignmentResponse,
+  type GraphSnapshotResponse,
+  type GraphSnapshotComparisonResponse,
   type GraphEdge,
   type VariableSpecification,
 } from './api/generic';
@@ -103,6 +109,13 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
   const [eventStream, setEventStream] = useState<EventIngestionResponse | null>(null);
   const [eventAlignment, setEventAlignment] = useState<EventAlignmentResponse | null>(null);
   const [eventWindowSeconds, setEventWindowSeconds] = useState('60');
+  const [snapshotWindowsText, setSnapshotWindowsText] = useState('');
+  const [snapshotSeriesId, setSnapshotSeriesId] = useState('');
+  const [snapshots, setSnapshots] = useState<GraphSnapshotResponse[]>([]);
+  const [activeSnapshot, setActiveSnapshot] = useState<GraphSnapshotResponse | null>(null);
+  const [earlierSnapshotId, setEarlierSnapshotId] = useState('');
+  const [laterSnapshotId, setLaterSnapshotId] = useState('');
+  const [snapshotComparison, setSnapshotComparison] = useState<GraphSnapshotComparisonResponse | null>(null);
   const [specText, setSpecText] = useState('');
   const [dataset, setDataset] = useState<GenericIngestionResponse | null>(null);
   const [selectedVariables, setSelectedVariables] = useState<string[]>([]);
@@ -212,6 +225,7 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
       });
       setDataset(result);
       setEventFile(null); setEventStream(null); setEventAlignment(null);
+      setSnapshots([]); setActiveSnapshot(null); setSnapshotComparison(null); setEarlierSnapshotId(''); setLaterSnapshotId('');
       setSelectedVariables(result.specification.variables.filter(variable => variable.discovery_eligible && !variable.roles.includes('ignored')).map(variable => variable.identifier));
       setTreatment(result.specification.variables.find(variable => variable.roles.includes('actionable') && variable.intervention_eligible)?.identifier ?? '');
       setOutcome(result.specification.variables.find(variable => variable.roles.includes('outcome'))?.identifier ?? '');
@@ -225,6 +239,7 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
 
   const selectFile = (fileValue: File | null) => {
     setEventFile(null); setEventHeaders([]); setEventTimestampField(''); setEventTypeField(''); setEventStream(null); setEventAlignment(null);
+    setSnapshots([]); setActiveSnapshot(null); setSnapshotComparison(null);
     setFile(fileValue); setDataset(null); setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
     setSpecText(''); setSelectedVariables([]); setTreatment(''); setOutcome(''); setSingleRegimeConfirmed(false); setTemporalContinuityConfirmed(false); setError(''); setNotice('');
   };
@@ -291,6 +306,52 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
       setInvestigation(result);
       if (!result.investigation_id) setNotice('Discovery returned an unsupported result; no investigation report was registered. Review the capability reasons below.');
     } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const loadSnapshots = async () => {
+    if (!dataset) return;
+    try {
+      const response = await listGraphSnapshots(dataset.dataset_id, snapshotSeriesId.trim() || undefined);
+      setSnapshots(response.snapshots);
+      if (response.snapshots.length && !earlierSnapshotId) setEarlierSnapshotId(response.snapshots[0].snapshot_id);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+  };
+
+  const createSnapshots = async () => {
+    if (!dataset) return;
+    setBusy('snapshots'); setError(''); setSnapshotComparison(null); setActiveSnapshot(null);
+    try {
+      const windows = snapshotWindowsText.split(/\r?\n/).map(line => line.trim()).filter(Boolean).map(line => {
+        const matched = /^(\d+)\s*[-:,]\s*(\d+)$/.exec(line);
+        if (!matched) throw new Error(`Invalid window ${JSON.stringify(line)}. Enter one half-open start-end pair per line, such as 0-500.`);
+        return { start_row: Number(matched[1]), end_row: Number(matched[2]) };
+      });
+      if (!windows.length) throw new Error('Enter at least one row window.');
+      const response = await createGraphSnapshots(dataset.dataset_id, {
+        windows, method, selected_variables: selectedVariables,
+        alpha: 0.05, max_samples: Number(maxSamples), seed: Number(seed),
+        ...(snapshotSeriesId.trim() ? { series_id: snapshotSeriesId.trim() } : {}),
+      });
+      setSnapshots(await listGraphSnapshots(dataset.dataset_id, snapshotSeriesId.trim() || undefined).then(value => value.snapshots));
+      if (response.snapshots[0]) setEarlierSnapshotId(response.snapshots[0].snapshot_id);
+      if (response.snapshots[1]) setLaterSnapshotId(response.snapshots[1].snapshot_id);
+      setNotice(`Stored ${response.snapshot_count} immutable graph snapshots, including any per-window failures.`);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const openSnapshot = async (snapshotId: string) => {
+    if (!dataset) return;
+    try { setActiveSnapshot(await getGraphSnapshot(dataset.dataset_id, snapshotId)); }
+    catch (reason) { setError(apiErrorMessage(reason)); }
+  };
+
+  const compareSnapshots = async () => {
+    if (!dataset || !earlierSnapshotId || !laterSnapshotId) return;
+    setBusy('snapshot-comparison'); setError('');
+    try { setSnapshotComparison(await compareGraphSnapshots(dataset.dataset_id, earlierSnapshotId, laterSnapshotId)); }
+    catch (reason) { setError(apiErrorMessage(reason)); }
     finally { setBusy(''); }
   };
 
@@ -436,6 +497,17 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
         {investigation.graph ? <><p className="muted">{investigation.method === 'fci_kci' ? 'FCI/KCI · latent confounding is allowed; the PAG may retain unresolved endpoints.' : 'PC/Fisher-Z · relies on causal sufficiency; returned CPDAG edges may remain undirected.'} The graph is observational and is not causal proof.</p><CausalGraph variables={investigation.graph.variables} edges={investigation.graph.edges} backgroundKnowledge={Boolean(investigation.discovery_configuration?.background_constraints_enabled)}/><div className="generic-subhead"><h3>Discovery setup</h3></div><p className="muted">Selected: {investigation.selected_variables.map(variable => `${variable.display_name} (${variable.data_type}${variable.unit ? `, ${variable.unit}` : ''})`).join(' · ')}. Window: rows {investigation.window.start_row}–{investigation.window.end_row}. Method: {investigation.method}.</p><ul className="generic-reasons">{[...(investigation.assumptions ?? []), ...(investigation.capability_warnings ?? []), ...(investigation.limitations ?? [])].map((item, index) => <li key={index}>{item}</li>)}</ul></> : <div className="generic-warning">No graph was returned. {investigation.capability_warnings?.join(' ') ?? 'The requested discovery configuration is unsupported.'}</div>}
         <details><summary>Full discovery report and endpoint provenance</summary><pre className="json">{JSON.stringify(investigation, null, 2)}</pre></details>
       </section>}
+
+      <section className="card generic-step snapshot-history">
+        <div className="card-head"><div><span className="section-kicker">GRAPH HISTORY</span><h2>Compare discovery across windows</h2></div></div>
+        <p className="muted">Each window runs the existing discovery workflow independently and stores a new immutable snapshot. Graph changes describe changes in the discovered representation, not confirmed causal changes.</p>
+        <div className="form-grid"><label>Row windows (half-open; one start-end pair per line)<textarea value={snapshotWindowsText} onChange={event => setSnapshotWindowsText(event.target.value)} placeholder="0-500&#10;500-1000" rows={3}/><small>Every window must be within the dataset and contain at least 20 rows. Up to 50 windows per request.</small></label><label>Snapshot series ID<input value={snapshotSeriesId} onChange={event => setSnapshotSeriesId(event.target.value)} placeholder="Optional series name"/><small>Series are filtered by exact dataset and specification provenance.</small></label></div>
+        <div className="generic-upload-row"><button className="primary" disabled={Boolean(busy) || !dataset || selectedVariables.length < 2 || !methodTypesSupported} onClick={createSnapshots}>{busy === 'snapshots' ? 'Discovering and storing snapshots…' : 'Create graph snapshots'}</button><button className="outline" disabled={Boolean(busy)} onClick={() => void loadSnapshots()}>Load graph history</button></div>
+        {snapshots.length === 0 ? <p className="muted">No snapshots are loaded. Create snapshots or load this dataset’s stored history.</p> : <div className="snapshot-list">{snapshots.map(snapshot => <article className={`snapshot-row ${snapshot.status === 'SUCCESS' ? 'good' : 'warn'}`} key={snapshot.snapshot_id}><div><b>Rows {snapshot.window_start_row}–{snapshot.window_end_row}</b><span className={`badge ${snapshot.status === 'SUCCESS' ? 'good' : 'warn'}`}>{snapshot.status}</span><small>{snapshot.method} · {snapshot.snapshot_id} · {snapshot.series_id ?? 'no series'}</small></div><div className="snapshot-actions"><button className="outline" disabled={snapshot.status !== 'SUCCESS'} onClick={() => void openSnapshot(snapshot.snapshot_id)}>Open graph</button><small>{snapshot.investigation_id ? `Report ${snapshot.investigation_id}` : snapshot.failure_reasons.join('; ')}</small></div></article>)}</div>}
+        {activeSnapshot && <div className="snapshot-detail"><div className="generic-subhead"><h3>Snapshot: rows {activeSnapshot.window_start_row}–{activeSnapshot.window_end_row}</h3><code>{activeSnapshot.snapshot_id}</code></div>{activeSnapshot.graph && <><p className="muted">{activeSnapshot.method} · dataset {activeSnapshot.dataset_fingerprint} · specification {activeSnapshot.specification_identifier} v{activeSnapshot.specification_version} · report {activeSnapshot.report_reference}</p><CausalGraph variables={activeSnapshot.graph.variables} edges={activeSnapshot.graph.edges} backgroundKnowledge={Boolean(activeSnapshot.discovery_configuration.background_constraints_enabled)}/></>}<ul className="generic-reasons">{[...activeSnapshot.assumptions, ...activeSnapshot.warnings, ...activeSnapshot.limitations, ...activeSnapshot.failure_reasons].map((reason, index) => <li key={index}>{reason}</li>)}</ul><details><summary>Snapshot provenance and original discovery report</summary><pre className="json">{JSON.stringify(activeSnapshot, null, 2)}</pre></details></div>}
+        {snapshots.length >= 2 && <><div className="form-grid snapshot-compare-controls"><label>Earlier snapshot<select value={earlierSnapshotId} onChange={event => { setEarlierSnapshotId(event.target.value); setSnapshotComparison(null); }}>{snapshots.map(snapshot => <option key={snapshot.snapshot_id} value={snapshot.snapshot_id}>{snapshot.window_start_row}–{snapshot.window_end_row} · {snapshot.status} · {snapshot.snapshot_id}</option>)}</select></label><label>Later snapshot<select value={laterSnapshotId} onChange={event => { setLaterSnapshotId(event.target.value); setSnapshotComparison(null); }}>{snapshots.map(snapshot => <option key={snapshot.snapshot_id} value={snapshot.snapshot_id}>{snapshot.window_start_row}–{snapshot.window_end_row} · {snapshot.status} · {snapshot.snapshot_id}</option>)}</select></label></div><button className="outline" disabled={Boolean(busy) || !earlierSnapshotId || !laterSnapshotId || earlierSnapshotId === laterSnapshotId} onClick={compareSnapshots}>{busy === 'snapshot-comparison' ? 'Comparing…' : 'Compare selected snapshots'}</button></>}
+        {snapshotComparison && <div className="snapshot-comparison"><div className={`generic-${snapshotComparison.comparable ? 'notice' : 'warning'}`}><b>{snapshotComparison.status}</b>{snapshotComparison.reasons.map((reason, index) => <p key={index}>{reason}</p>)}</div><div className="generic-summary"><span><b>{snapshotComparison.shared_variable_count}</b> shared variables</span><span><b>{snapshotComparison.edge_set_jaccard === null ? '—' : snapshotComparison.edge_set_jaccard.toFixed(3)}</b> edge Jaccard</span>{Object.entries(snapshotComparison.edge_change_counts).map(([name, count]) => <span key={name}><b>{count}</b> {label(name)} edges</span>)}</div><p className="muted">Variables only in earlier: {snapshotComparison.variables_only_in_earlier.join(', ') || 'none'} · only in later: {snapshotComparison.variables_only_in_later.join(', ') || 'none'}.</p>{snapshotComparison.comparable && <div className="table-wrap"><table><thead><tr><th>Relationship</th><th>Change</th><th>Earlier edge state / endpoints</th><th>Later edge state / endpoints</th></tr></thead><tbody>{snapshotComparison.edge_changes.map((change, index) => <tr key={`${change.variables.join('-')}-${index}`}><td>{change.variables.join(' — ')}</td><td>{label(change.category)}</td><td>{change.earlier ? `${label(String(change.earlier.edge_state))} · ${Array.isArray(change.earlier.endpoint_marks) ? (change.earlier.endpoint_marks as string[]).join(' / ') : ''}` : 'Absent'}</td><td>{change.later ? `${label(String(change.later.edge_state))} · ${Array.isArray(change.later.endpoint_marks) ? (change.later.endpoint_marks as string[]).join(' / ') : ''}` : 'Absent'}</td></tr>)}</tbody></table></div>}{snapshotComparison.edge_changes.some(change => change.category === 'ORIENTATION_CHANGED') && <p className="generic-caution">An orientation change is a change in graph representation. It does not prove that a causal relationship emerged or changed.</p>}<details><summary>Comparison and background-knowledge provenance</summary><pre className="json">{JSON.stringify(snapshotComparison, null, 2)}</pre></details></div>}
+      </section>
 
       {investigation?.investigation_id && <>
         <section className="card generic-step">
