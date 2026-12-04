@@ -345,6 +345,8 @@ class CausalEffectEstimator:
         single_regime_confirmed: bool = False,
         temporal_continuity_confirmed: bool = False,
         discovery_report: DiscoveryReport | None = None,
+        outcome_type: Literal["continuous", "binary"] | None = None,
+        treatment_type: Literal["continuous", "binary"] | None = None,
     ) -> CausalEffectEstimate:
         """Estimate total causal contrast Delta(target, baseline) under formal GAC."""
         if not isinstance(data, pd.DataFrame):
@@ -560,14 +562,32 @@ class CausalEffectEstimator:
             else np.empty((n_rows, 0), dtype=np.float64)
         )
 
-        # Determine outcome type
-        is_binary_outcome = outcome == "failure" or (
-            pd.api.types.is_integer_dtype(data[outcome].dtype)
-            and bool(np.all(np.isin(y_arr, [0.0, 1.0])))
+        # Generic callers may supply declared types. The historical inference
+        # remains only for callers that omit them, preserving factory behavior.
+        if outcome_type is not None and outcome_type not in {"continuous", "binary"}:
+            raise ValueError("outcome_type must be 'continuous' or 'binary' when supplied.")
+        if treatment_type is not None and treatment_type not in {"continuous", "binary"}:
+            raise ValueError("treatment_type must be 'continuous' or 'binary' when supplied.")
+        is_binary_outcome = (
+            outcome_type == "binary"
+            if outcome_type is not None
+            else outcome == "failure"
+            or (
+                pd.api.types.is_integer_dtype(data[outcome].dtype)
+                and bool(np.all(np.isin(y_arr, [0.0, 1.0])))
+            )
         )
         outcome_type: OutcomeType = "binary" if is_binary_outcome else "continuous"
         if outcome_type == "binary" and not np.all(np.isin(y_arr, [0.0, 1.0])):
             raise ValueError(f"Binary outcome {outcome!r} contains values outside {{0, 1}}.")
+
+        if treatment_type == "binary":
+            if not np.all(np.isin(x_arr, [0.0, 1.0])):
+                raise ValueError(f"Binary treatment {treatment!r} contains values outside {{0, 1}}.")
+            if t_val not in (0.0, 1.0) or b_val_arg not in (0.0, 1.0):
+                raise ValueError(
+                    "A binary treatment requires explicit target_value and baseline_value in {0, 1}."
+                )
 
         if float(np.std(x_arr, ddof=1)) <= 1e-12:
             return self._abstain(

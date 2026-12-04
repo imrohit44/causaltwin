@@ -24,6 +24,9 @@ from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.discovery.engine import CausalDiscoveryEngine
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
+from causaltwin.scm.builder import SCMBuilder
+from causaltwin.scm.estimator import CausalEffectEstimator
+from causaltwin.scm.identifier import InterventionIdentifier
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
 from causaltwin.generic_ingestion import (
     GenericIngestionError,
@@ -86,6 +89,41 @@ class GenericDiscoveryRequest(BaseModel):
         if self.start_row is not None and self.end_row is not None:
             if self.start_row < 0 or self.end_row <= self.start_row:
                 raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        return self
+
+
+class GenericEffectRequest(BaseModel):
+    """Explicit treatment/outcome and confirmation inputs for generic effect analysis."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    investigation_id: StrictStr
+    treatment: StrictStr
+    outcome: StrictStr
+    target_value: StrictFloat | StrictInt | None = None
+    baseline_value: StrictFloat | StrictInt | None = None
+    start_row: StrictInt | None = None
+    end_row: StrictInt | None = None
+    single_regime_confirmed: StrictBool = False
+    temporal_continuity_confirmed: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_effect_request(self) -> "GenericEffectRequest":
+        if not self.investigation_id.strip() or not self.treatment.strip() or not self.outcome.strip():
+            raise ValueError("investigation_id, treatment, and outcome must be non-empty.")
+        if self.treatment == self.outcome:
+            raise ValueError("Treatment and outcome must be distinct variables.")
+        if self.target_value is None and self.baseline_value is not None:
+            raise ValueError("baseline_value requires target_value.")
+        if (self.start_row is None) != (self.end_row is None):
+            raise ValueError("start_row and end_row must be provided together.")
+        if self.start_row is not None and self.end_row is not None:
+            if self.start_row < 0 or self.end_row <= self.start_row:
+                raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        for name in ("target_value", "baseline_value"):
+            value = getattr(self, name)
+            if value is not None and not math.isfinite(float(value)):
+                raise ValueError(f"{name} must be finite.")
         return self
 
 
@@ -701,6 +739,334 @@ def investigate_generic_dataset(
             },
         },
         "discovery_report": report.to_dict(),
+    }
+
+
+@app.post("/api/datasets/{dataset_id}/effects")
+def estimate_generic_effect(
+    dataset_id: str,
+    payload: GenericEffectRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Identify and, when requested and supported, estimate a generic total effect."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_dataset", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_dataset_id", "message": str(exc)},
+        ) from exc
+    if specification is None:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "dataset_specification_required", "message": "This dataset has no registered DatasetSpec."},
+        )
+
+    try:
+        report = registry.get_report(payload.investigation_id, dataset_id=dataset_id)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_investigation", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "investigation_dataset_mismatch", "message": str(exc)},
+        ) from exc
+    if (
+        report.dataset_specification_identifier != specification.identifier
+        or report.dataset_specification_version != specification.version
+        or report.source_dataset_fingerprint != fingerprint
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "investigation_specification_mismatch",
+                "message": "The investigation provenance does not match this dataset's current specification and fingerprint.",
+            },
+        )
+
+    report_start = report.window_start_row if report.window_start_row is not None else 0
+    report_end = report.window_end_row if report.window_end_row is not None else len(data)
+    if payload.start_row is not None and (payload.start_row, payload.end_row) != (report_start, report_end):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "incompatible_analysis_window",
+                "message": "Effect analysis must use the exact row window used to discover this graph.",
+                "discovery_window": {"start_row": report_start, "end_row": report_end},
+            },
+        )
+
+    declared = specification.variable_map
+    unknown = [name for name in (payload.treatment, payload.outcome) if name not in declared]
+    if unknown:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "undeclared_effect_variable", "message": f"Variables are not declared in DatasetSpec: {unknown}."},
+        )
+    treatment_spec = declared[payload.treatment]
+    outcome_spec = declared[payload.outcome]
+    selected_metadata = {
+        "treatment": {
+            "identifier": treatment_spec.identifier,
+            "display_name": treatment_spec.display_name,
+            "data_type": treatment_spec.data_type,
+            "unit": treatment_spec.unit,
+        },
+        "outcome": {
+            "identifier": outcome_spec.identifier,
+            "display_name": outcome_spec.display_name,
+            "data_type": outcome_spec.data_type,
+            "unit": outcome_spec.unit,
+        },
+    }
+    graph_payload = {
+        "status": report.status,
+        "variables": list(report.variables),
+        "edges": [edge.to_dict() for edge in report.edges],
+        "endpoint_semantics": {
+            "TAIL": "tail endpoint",
+            "ARROW": "arrow endpoint",
+            "CIRCLE": "unresolved endpoint",
+            "notation": "Original PAG/CPDAG endpoint marks are preserved; variable roles and names do not orient edges.",
+        },
+    }
+
+    def unsupported(reason: str) -> dict[str, Any]:
+        return {
+            "status": "UNSUPPORTED",
+            "dataset_id": dataset_id,
+            "investigation_id": payload.investigation_id,
+            "specification_identifier": specification.identifier,
+            "specification_version": specification.version,
+            "dataset_fingerprint": fingerprint,
+            **selected_metadata,
+            "identification": {"status": "NOT_RUN", "reason": reason},
+            "estimation": {"status": "SKIPPED", "reason": reason},
+            "graph": graph_payload,
+            "effect": None,
+            "evidence_classification": "observational_analysis_not_an_executed_intervention",
+            "limitations": [reason],
+        }
+
+    if "actionable" not in treatment_spec.roles or not treatment_spec.intervention_eligible:
+        return unsupported(
+            f"Treatment {payload.treatment!r} is not explicitly declared actionable and intervention-eligible."
+        )
+    if "outcome" not in outcome_spec.roles:
+        return unsupported(f"Outcome {payload.outcome!r} is not explicitly declared with the outcome role.")
+    if not treatment_spec.estimation_eligible or not outcome_spec.estimation_eligible:
+        return unsupported("Both treatment and outcome must be explicitly marked estimation_eligible in DatasetSpec.")
+
+    supported_types = {"continuous", "binary"}
+    if treatment_spec.data_type not in supported_types:
+        return unsupported(
+            f"Treatment type {treatment_spec.data_type!r} is unsupported by the existing numeric estimator."
+        )
+    if outcome_spec.data_type not in supported_types:
+        return unsupported(
+            f"Outcome type {outcome_spec.data_type!r} is unsupported; only explicitly declared continuous and binary outcomes are supported."
+        )
+    if payload.treatment not in report.variables or payload.outcome not in report.variables:
+        return unsupported("The selected treatment and outcome must both be present in the discovered graph.")
+    if report.status != "SUCCESS":
+        reason = report.reason or "Discovery did not produce a usable graph."
+        return {
+            "status": "DISCOVERY_INSUFFICIENT",
+            "dataset_id": dataset_id,
+            "investigation_id": payload.investigation_id,
+            "specification_identifier": specification.identifier,
+            "specification_version": specification.version,
+            "dataset_fingerprint": fingerprint,
+            **selected_metadata,
+            "identification": {"status": "NOT_RUN", "reason": reason},
+            "estimation": {"status": "SKIPPED", "reason": "Identification was not run because discovery was insufficient."},
+            "graph": graph_payload,
+            "effect": None,
+            "evidence_classification": "observational_analysis_not_an_executed_intervention",
+            "limitations": [reason],
+        }
+
+    if payload.target_value is not None:
+        if treatment_spec.data_type == "binary":
+            if payload.target_value not in (0, 1) or payload.baseline_value not in (0, 1):
+                raise HTTPException(
+                    status_code=422,
+                    detail={"code": "binary_contrast_required", "message": "Binary treatments require target_value and baseline_value, each exactly 0 or 1."},
+                )
+        constraints = treatment_spec.validation
+        for name, value in (("target_value", payload.target_value), ("baseline_value", payload.baseline_value)):
+            if value is None or constraints is None:
+                continue
+            if constraints.minimum is not None and float(value) < constraints.minimum:
+                raise HTTPException(status_code=422, detail={"code": "contrast_outside_declared_constraints", "message": f"{name} is below the DatasetSpec minimum {constraints.minimum}."})
+            if constraints.maximum is not None and float(value) > constraints.maximum:
+                raise HTTPException(status_code=422, detail={"code": "contrast_outside_declared_constraints", "message": f"{name} is above the DatasetSpec maximum {constraints.maximum}."})
+            if constraints.allowed_values is not None and value not in constraints.allowed_values:
+                raise HTTPException(status_code=422, detail={"code": "contrast_outside_declared_constraints", "message": f"{name} is not in the DatasetSpec allowed_values."})
+
+    try:
+        scm = SCMBuilder().fit(data, report, dataset_version=dataset_id)
+        try:
+            model_id = registry.register_scm(
+                scm, dataset_id=dataset_id, report_id=payload.investigation_id
+            )
+        except ValueError as exc:
+            if not str(exc).startswith("Duplicate model_id"):
+                raise
+            existing_scm = registry.get_scm(
+                scm.model_id, dataset_id=dataset_id, report_id=payload.investigation_id
+            )
+            if existing_scm.to_dict() != scm.to_dict():
+                raise
+            model_id = scm.model_id
+
+        identification = InterventionIdentifier().identify(
+            scm, report, payload.treatment, payload.outcome
+        )
+        identification_id = registry.register_identification(
+            identification,
+            model_id=model_id,
+            report_id=payload.investigation_id,
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        logger.exception("Generic effect identification failed for dataset %s", dataset_id)
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "generic_identification_failed", "message": str(exc)},
+        ) from exc
+
+    identification_payload = identification.to_dict()
+    estimate_payload: dict[str, Any]
+    estimate_obj = None
+    if identification.status != "IDENTIFIED":
+        estimation_status = {
+            "status": "SKIPPED",
+            "reason": f"Identification returned {identification.status}; estimation was not run.",
+        }
+    elif payload.target_value is None:
+        estimation_status = {
+            "status": "NOT_REQUESTED",
+            "reason": "Identification completed, but target_value was not supplied.",
+        }
+    elif treatment_spec.data_type == "binary" and payload.baseline_value is None:
+        estimation_status = {
+            "status": "SKIPPED",
+            "reason": "Binary treatment estimation requires an explicit baseline_value of 0 or 1.",
+        }
+    else:
+        try:
+            estimate_obj = CausalEffectEstimator().estimate(
+                data,
+                identification,
+                scm,
+                target_value=float(payload.target_value),
+                baseline_value=(float(payload.baseline_value) if payload.baseline_value is not None else None),
+                single_regime_confirmed=payload.single_regime_confirmed,
+                temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+                discovery_report=report,
+                treatment_type=treatment_spec.data_type,
+                outcome_type=outcome_spec.data_type,
+            )
+            estimate_payload = estimate_obj.to_dict()
+            estimate_payload["status"] = estimate_obj.status
+            estimation_status = estimate_payload
+        except (TypeError, ValueError) as exc:
+            logger.info("Generic effect estimation validation abstained: %s", exc)
+            estimation_status = {
+                "status": "ABSTAINED",
+                "reason": f"Estimator validation did not permit an estimate: {exc}",
+                "estimated_effect": None,
+            }
+
+    if identification.status != "IDENTIFIED":
+        overall_status = "IDENTIFICATION_NOT_SUPPORTED"
+    elif estimate_obj is None and estimation_status["status"] == "NOT_REQUESTED":
+        overall_status = "IDENTIFIED_ESTIMATION_NOT_REQUESTED"
+    elif estimate_obj is not None and estimate_obj.status == "ESTIMATED":
+        overall_status = "ESTIMATED"
+    else:
+        overall_status = "ESTIMATION_ABSTAINED"
+
+    effect = None
+    support_diagnostics: dict[str, Any] = {"status": "NOT_REACHED"}
+    if estimate_obj is not None:
+        support_diagnostics = {
+            "status": "REPORTED" if estimate_obj.diagnostics else "NOT_REACHED",
+            "diagnostics": dict(estimate_obj.diagnostics),
+            "reasoning": list(estimate_obj.reasoning),
+            "limitations": list(estimate_obj.limitations),
+            "interpretation": "These are the estimator's returned diagnostics; no extra pass/fail conclusions are inferred here.",
+        }
+        if estimate_obj.status == "ESTIMATED":
+            effect = {
+                "estimated_effect": estimate_obj.estimated_effect,
+                "estimated_target_mean": estimate_obj.estimated_target_mean,
+                "estimated_baseline_mean": estimate_obj.estimated_baseline_mean,
+                "ci_lower": estimate_obj.ci_lower,
+                "ci_upper": estimate_obj.ci_upper,
+                "outcome_unit": outcome_spec.unit,
+                "effect_unit": (
+                    "probability difference"
+                    if outcome_spec.data_type == "binary"
+                    else outcome_spec.unit
+                ),
+                "estimator_name": estimate_obj.estimator_name,
+                "bootstrap_method": estimate_obj.bootstrap_method,
+            }
+    elif identification.status != "IDENTIFIED":
+        estimation_status = {
+            "status": "SKIPPED",
+            "reason": f"Identification returned {identification.status}; estimation was not run.",
+        }
+
+    assumptions = list(identification.assumptions)
+    limitations = list(scm.limitations)
+    if estimate_obj is not None:
+        assumptions.extend(item for item in estimate_obj.assumptions if item not in assumptions)
+        limitations.extend(item for item in estimate_obj.limitations if item not in limitations)
+    if treatment_spec.data_type == "binary" and payload.target_value is not None:
+        limitations.append("Binary treatment contrasts are modeled numerically by the existing additive estimator; interpret only the declared 0/1 contrast.")
+
+    return {
+        "status": overall_status,
+        "dataset_id": dataset_id,
+        "investigation_id": payload.investigation_id,
+        "specification_identifier": specification.identifier,
+        "specification_version": specification.version,
+        "dataset_fingerprint": fingerprint,
+        **selected_metadata,
+        "graph": graph_payload,
+        "treatment_contrast": {
+            "target_value": float(payload.target_value) if payload.target_value is not None else None,
+            "baseline_value": (
+                estimate_obj.baseline_value if estimate_obj is not None
+                else (float(payload.baseline_value) if payload.baseline_value is not None else None)
+            ),
+            "treatment_unit": treatment_spec.unit,
+        },
+        "analysis_window": {"start_row": report_start, "end_row": report_end},
+        "identification": identification_payload,
+        "identification_id": identification_id,
+        "estimation": estimation_status,
+        "effect": effect,
+        "adjustment_set": list(identification.adjustment_set or ()),
+        "support_and_positivity": support_diagnostics,
+        "assumptions": assumptions,
+        "limitations": limitations,
+        "evidence_classification": "observationally_estimated_effect_not_an_executed_intervention",
+        "actual_intervention_executed": False,
+        "identification_and_estimation_are_separate": True,
     }
 
 

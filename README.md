@@ -8,7 +8,7 @@ Industrial failures are often investigated from sensor traces where several vari
 
 The project includes a configurable synthetic factory simulator, quality and regime monitors, causal discovery and partial-SCM components, an offline evaluation harness, and a local MCP server. The server accepts local CSV telemetry or synthetic simulator telemetry and returns structured reports and lineage-linked artifact IDs; it does not return raw telemetry.
 
-The local web app provides four pages for loading the synthetic demo or a validated factory-schema CSV, reviewing telemetry and operating-condition changes, investigating possible relationships, and comparing simulator-only interventions. The API also provides a separate specification-driven CSV path for generic numeric discovery; it does not make arbitrary data suitable for estimation or intervention prediction.
+The local web app provides four pages for loading the synthetic demo or a validated factory-schema CSV, reviewing telemetry and operating-condition changes, investigating possible relationships, and comparing simulator-only interventions. The API also provides separate specification-driven paths for generic numeric discovery and cautious observational effect estimation when the declared roles, types, graph, support, and regime safeguards permit; this does not provide generic simulator intervention prediction.
 
 ## 2. Why it matters
 
@@ -412,7 +412,7 @@ For example, a water-process dataset can declare `flow_rate` and `tank_level` wi
   "version": "1",
   "domain_identifier": "water_treatment",
   "variables": [
-    {"identifier": "flow_rate", "display_name": "Flow rate", "roles": ["observed"], "data_type": "continuous", "unit": "L/min", "discovery_eligible": true},
+    {"identifier": "flow_rate", "display_name": "Flow rate", "roles": ["observed", "actionable"], "data_type": "continuous", "unit": "L/min", "discovery_eligible": true, "estimation_eligible": true, "intervention_eligible": true},
     {"identifier": "tank_level", "display_name": "Tank level", "roles": ["observed", "outcome"], "data_type": "continuous", "unit": "%", "discovery_eligible": true, "estimation_eligible": true}
   ],
   "time": {"timestamp_column": "recorded_at", "timezone": "UTC", "ordering_policy": "require_monotonic", "duplicate_timestamp_policy": "reject", "gap_handling_policy": "warn"}
@@ -438,6 +438,16 @@ curl.exe -X POST http://127.0.0.1:8000/api/datasets/<dataset-id>/investigations 
 ```
 
 The sample contains at least 30 rows. A half-open row window can be supplied when the specification declares an ordered time axis, and its end row must not exceed the row count. `fci_kci` supports declared continuous and binary variables (binary values use numeric 0/1 encoding and may have limited calibration). `pc_fisherz` supports declared continuous variables only. Categorical and integer/count variables can be ingested but are explicitly unsupported for these discovery tracks; they are never silently encoded. The response retains graph endpoint marks, dataset fingerprint, specification version, selected-variable metadata, window, method, and discovery configuration. Passing validation or receiving a graph does not establish causal identifiability, estimator eligibility, or intervention prediction. Event records remain separate and are not ingested by this measurement endpoint.
+
+If the discovered graph formally identifies a total effect, the observational estimator can be requested separately:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/datasets/<dataset-id>/effects `
+  -H "Content-Type: application/json" `
+  -d '{"investigation_id":"<investigation-id>","treatment":"flow_rate","outcome":"tank_level","target_value":20,"baseline_value":15,"single_regime_confirmed":true}'
+```
+
+Only declare the selected treatment as actionable/intervention-eligible in the specification when that claim is justified, and confirm one consistent regime only when you have evidence for it. The endpoint may return an identification failure or estimation abstention; it does not execute an intervention, and an observational estimate is not a simulator measurement or proof of real-world causal validity.
 
 Benchmark results in `results/` are precomputed offline evidence, not live dashboard results. The default discovery report records FCI/KCI adjacency F1 of 0.532 pre-shift and 0.634 post-shift; PC/Fisher-Z records 0.800 and 0.800 on its seven-variable continuous track. The variable sets and assumptions differ, so these scores do not support a direct ranking. Both tracks report zero directed-edge F1 and zero false direct temperature-to-failure claims in the committed three-repeat report. The committed effect evaluation reports 0/12 end-to-end numeric estimates; its single numeric gate-isolation case uses a hand-constructed fixture and is not evidence of graph recovery. These results describe this synthetic simulator only.
 
