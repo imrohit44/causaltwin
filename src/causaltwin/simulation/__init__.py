@@ -5,9 +5,17 @@ from causaltwin.simulation.generic import (
     ModelBasedSimulationReport,
     SimulationProvider,
 )
+from causaltwin.simulation.recommendation import (
+    CandidateRecommendationResult,
+    FittedDAGRecommendationProvider,
+    InterventionRecommendationReport,
+)
 
 __all__ = [
     "FittedDAGSimulationProvider",
     "ModelBasedSimulationReport",
     "SimulationProvider",
+    "CandidateRecommendationResult",
+    "FittedDAGRecommendationProvider",
+    "InterventionRecommendationReport",
 ]

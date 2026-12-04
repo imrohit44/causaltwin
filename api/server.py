@@ -27,7 +27,7 @@ from causaltwin.mcp.session import SessionRegistry
 from causaltwin.scm.builder import SCMBuilder
 from causaltwin.scm.estimator import CausalEffectEstimator
 from causaltwin.scm.identifier import InterventionIdentifier
-from causaltwin.simulation import FittedDAGSimulationProvider
+from causaltwin.simulation import FittedDAGRecommendationProvider, FittedDAGSimulationProvider
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
 from causaltwin.generic_ingestion import (
     GenericIngestionError,
@@ -151,6 +151,44 @@ class GenericSimulationRequest(BaseModel):
             raise ValueError("Treatment and outcome must be distinct variables.")
         if not math.isfinite(float(self.target_value)) or not math.isfinite(float(self.baseline_value)):
             raise ValueError("Treatment values must be finite.")
+        if (self.start_row is None) != (self.end_row is None):
+            raise ValueError("start_row and end_row must be provided together.")
+        if self.start_row is not None and self.end_row is not None:
+            if self.start_row < 0 or self.end_row <= self.start_row:
+                raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        return self
+
+
+class GenericRecommendationRequest(BaseModel):
+    """Request limited to an explicit finite list of candidate interventions."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    investigation_id: StrictStr
+    treatment: StrictStr
+    outcome: StrictStr
+    baseline_value: StrictFloat | StrictInt
+    candidate_values: list[StrictFloat | StrictInt] = Field(min_length=1, max_length=25)
+    goal: Literal["AT_MOST", "AT_LEAST"]
+    outcome_threshold: StrictFloat | StrictInt
+    start_row: StrictInt | None = None
+    end_row: StrictInt | None = None
+    single_regime_confirmed: StrictBool = False
+    temporal_continuity_confirmed: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_recommendation_request(self) -> "GenericRecommendationRequest":
+        if not self.investigation_id.strip() or not self.treatment.strip() or not self.outcome.strip():
+            raise ValueError("investigation_id, treatment, and outcome must be non-empty.")
+        if self.treatment == self.outcome:
+            raise ValueError("Treatment and outcome must be distinct variables.")
+        numeric_values = [float(self.baseline_value), float(self.outcome_threshold)]
+        numeric_values.extend(float(value) for value in self.candidate_values)
+        if any(not math.isfinite(value) for value in numeric_values):
+            raise ValueError("Baseline, candidate, and threshold values must be finite.")
+        normalized_candidates = [float(value) for value in self.candidate_values]
+        if len(set(normalized_candidates)) != len(normalized_candidates):
+            raise ValueError("candidate_values must not contain duplicates.")
         if (self.start_row is None) != (self.end_row is None):
             raise ValueError("start_row and end_row must be provided together.")
         if self.start_row is not None and self.end_row is not None:
@@ -1254,6 +1292,161 @@ def simulate_generic_intervention(
     except (TypeError, ValueError) as exc:
         logger.exception("Generic simulation report was not strict-JSON serializable")
         raise HTTPException(status_code=500, detail={"code": "simulation_serialization_failed", "message": "The simulation report could not be serialized safely."}) from exc
+    return result
+
+
+@app.post("/api/datasets/{dataset_id}/interventions/recommend")
+def recommend_generic_intervention(
+    dataset_id: str,
+    payload: GenericRecommendationRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Rank only explicitly supplied candidates using the generic simulation provider."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_dataset_id", "message": str(exc)}) from exc
+    if specification is None:
+        raise HTTPException(status_code=422, detail={"code": "dataset_specification_required", "message": "This dataset has no registered DatasetSpec."})
+    try:
+        report = registry.get_report(payload.investigation_id, dataset_id=dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_investigation", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "investigation_dataset_mismatch", "message": str(exc)}) from exc
+    if (
+        report.dataset_specification_identifier != specification.identifier
+        or report.dataset_specification_version != specification.version
+        or report.source_dataset_fingerprint != fingerprint
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "investigation_specification_mismatch", "message": "The investigation fingerprint or specification version does not match this dataset."},
+        )
+
+    report_start = report.window_start_row if report.window_start_row is not None else 0
+    report_end = report.window_end_row if report.window_end_row is not None else len(data)
+    if payload.start_row is not None and (payload.start_row, payload.end_row) != (report_start, report_end):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "incompatible_analysis_window",
+                "message": "Recommendation must use the exact row window used to discover the graph.",
+                "discovery_window": {"start_row": report_start, "end_row": report_end},
+            },
+        )
+    declared = specification.variable_map
+    unknown = [name for name in (payload.treatment, payload.outcome) if name not in declared]
+    if unknown:
+        raise HTTPException(status_code=422, detail={"code": "undeclared_recommendation_variable", "message": f"Variables are not declared in DatasetSpec: {unknown}."})
+    treatment_spec = declared[payload.treatment]
+    if "actionable" not in treatment_spec.roles or not treatment_spec.intervention_eligible:
+        raise HTTPException(status_code=422, detail={"code": "treatment_not_actionable", "message": "Treatment must be explicitly declared actionable and intervention-eligible."})
+    if treatment_spec.data_type == "binary":
+        if float(payload.baseline_value) not in (0.0, 1.0) or any(float(value) not in (0.0, 1.0) for value in payload.candidate_values):
+            raise HTTPException(status_code=422, detail={"code": "invalid_binary_candidate", "message": "Binary treatment candidates and baseline must each be exactly 0 or 1; interpolation is not allowed."})
+    value_constraints = treatment_spec.validation
+    values_to_check = [("baseline_value", float(payload.baseline_value))] + [
+        (f"candidate_values[{index}]", float(value))
+        for index, value in enumerate(payload.candidate_values)
+    ]
+    if value_constraints is not None:
+        for label, value in values_to_check:
+            if value_constraints.minimum is not None and value < value_constraints.minimum:
+                raise HTTPException(status_code=422, detail={"code": "candidate_outside_declared_constraints", "message": f"{label} is below the declared minimum {value_constraints.minimum}."})
+            if value_constraints.maximum is not None and value > value_constraints.maximum:
+                raise HTTPException(status_code=422, detail={"code": "candidate_outside_declared_constraints", "message": f"{label} is above the declared maximum {value_constraints.maximum}."})
+            if value_constraints.allowed_values is not None and value not in value_constraints.allowed_values:
+                raise HTTPException(status_code=422, detail={"code": "candidate_outside_declared_constraints", "message": f"{label} is not in the declared allowed_values."})
+
+    recommendation = FittedDAGRecommendationProvider().recommend(
+        data,
+        report,
+        specification,
+        dataset_id=dataset_id,
+        investigation_id=payload.investigation_id,
+        treatment=payload.treatment,
+        outcome=payload.outcome,
+        baseline_value=float(payload.baseline_value),
+        candidate_values=tuple(float(value) for value in payload.candidate_values),
+        goal=payload.goal,
+        outcome_threshold=float(payload.outcome_threshold),
+        start_row=report_start,
+        end_row=report_end,
+        single_regime_confirmed=payload.single_regime_confirmed,
+        temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+    )
+    model_id = None
+    identification_id = None
+    artifact = next(
+        (
+            item for item in recommendation.simulation_artifacts
+            if item.partial_scm is not None and item.identification_result is not None
+        ),
+        None,
+    )
+    if artifact is not None:
+        try:
+            try:
+                model_id = registry.register_scm(
+                    artifact.partial_scm,
+                    dataset_id=dataset_id,
+                    report_id=payload.investigation_id,
+                )
+            except ValueError as exc:
+                if not str(exc).startswith("Duplicate model_id"):
+                    raise
+                existing = registry.get_scm(
+                    artifact.partial_scm.model_id,
+                    dataset_id=dataset_id,
+                    report_id=payload.investigation_id,
+                )
+                if existing.to_dict() != artifact.partial_scm.to_dict():
+                    raise
+                model_id = artifact.partial_scm.model_id
+            identification_id = registry.register_identification(
+                artifact.identification_result,
+                model_id=model_id,
+                report_id=payload.investigation_id,
+            )
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.exception("Could not retain generic recommendation lineage")
+            raise HTTPException(status_code=500, detail={"code": "recommendation_lineage_failed", "message": "The recommendation artifacts could not be linked to the registered dataset."}) from exc
+
+    result = recommendation.to_dict()
+    result.update(
+        {
+            "dataset_id": dataset_id,
+            "dataset_fingerprint": fingerprint,
+            "investigation_id": payload.investigation_id,
+            "specification_identifier": specification.identifier,
+            "specification_version": specification.version,
+            "model_id": model_id,
+            "identification_id": identification_id,
+            "treatment_metadata": {
+                "display_name": treatment_spec.display_name,
+                "data_type": treatment_spec.data_type,
+                "unit": treatment_spec.unit,
+            },
+            "outcome_metadata": {
+                "display_name": declared[payload.outcome].display_name,
+                "data_type": declared[payload.outcome].data_type,
+                "unit": declared[payload.outcome].unit,
+            },
+            "treatment_unit": treatment_spec.unit,
+            "outcome_unit": "probability" if declared[payload.outcome].data_type == "binary" else declared[payload.outcome].unit,
+        }
+    )
+    try:
+        json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        logger.exception("Generic recommendation report was not strict-JSON serializable")
+        raise HTTPException(status_code=500, detail={"code": "recommendation_serialization_failed", "message": "The recommendation report could not be serialized safely."}) from exc
     return result
 
 
