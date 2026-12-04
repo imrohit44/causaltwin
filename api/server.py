@@ -7,6 +7,7 @@ import csv
 import io
 import math
 import logging
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,6 +39,7 @@ from causaltwin.generic_ingestion import (
 )
 from causaltwin.event_data import align_event_stream, ingest_event_csv
 from causaltwin.specification import DatasetSpecification, assess_dataset_capabilities
+from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
 
 logger = logging.getLogger(__name__)
 
@@ -413,7 +415,20 @@ class InvestigationRequest(BaseModel):
         return self
 
 
-app = FastAPI()
+@asynccontextmanager
+async def application_lifespan(application: FastAPI):
+    """Initialize durable graph snapshot storage once for each API process."""
+    store = SQLiteGraphSnapshotStore()
+    registry: SessionRegistry = application.state.session_registry
+    registry.set_graph_snapshot_store(store)
+    application.state.graph_snapshot_store = store
+    try:
+        yield
+    finally:
+        application.state.graph_snapshot_store = None
+
+
+app = FastAPI(lifespan=application_lifespan)
 app.state.session_registry = SessionRegistry()
 
 
@@ -1030,8 +1045,12 @@ def create_graph_snapshots(dataset_id: str, payload: GraphSnapshotRequest, reque
             "discovery_report": result.get("discovery_report") if result else None,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
-        snapshot_id = registry.register_graph_snapshot(dataset_id, snapshot)
-        created.append(registry.get_graph_snapshot(dataset_id, snapshot_id))
+        try:
+            snapshot_id = registry.register_graph_snapshot(dataset_id, snapshot)
+            created.append(registry.get_graph_snapshot(dataset_id, snapshot_id))
+        except SnapshotStoreError as exc:
+            logger.exception("Could not persist graph snapshot for dataset %s", dataset_id)
+            raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
     created.sort(key=lambda item: (item["window_start_row"], item["window_end_row"], item["snapshot_id"]))
     return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "specification_identifier": specification.identifier,
             "specification_version": specification.version, "series_id": payload.series_id, "snapshot_count": len(created), "snapshots": created}
@@ -1042,9 +1061,21 @@ def list_graph_snapshots(dataset_id: str, request: Request, series_id: str | Non
     registry: SessionRegistry = request.app.state.session_registry
     try:
         snapshots = registry.list_graph_snapshots(dataset_id, series_id=series_id)
-        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+        if snapshots:
+            fingerprint = snapshots[0]["dataset_fingerprint"]
+        else:
+            stored_for_dataset = registry.list_graph_snapshots(dataset_id) if series_id is not None else ()
+            if stored_for_dataset:
+                fingerprint = stored_for_dataset[0]["dataset_fingerprint"]
+            else:
+                try:
+                    fingerprint = registry.get_dataset_fingerprint(dataset_id)
+                except KeyError as exc:
+                    raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    except SnapshotStoreError as exc:
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
     return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "series_id": series_id,
             "snapshot_count": len(snapshots), "snapshots": list(snapshots)}
 
@@ -1057,6 +1088,8 @@ def get_graph_snapshot(dataset_id: str, snapshot_id: str, request: Request) -> d
         raise HTTPException(status_code=404, detail={"code": "unknown_snapshot_or_dataset", "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
+    except SnapshotStoreError as exc:
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
 
 
 @app.post("/api/datasets/{dataset_id}/graph-snapshots/compare")
@@ -1070,6 +1103,8 @@ def compare_dataset_graph_snapshots(dataset_id: str, payload: GraphSnapshotCompa
         raise HTTPException(status_code=404, detail={"code": "unknown_snapshot", "message": str(exc)}) from exc
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
+    except SnapshotStoreError as exc:
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
     return compare_graph_snapshots(earlier, later)
 
 

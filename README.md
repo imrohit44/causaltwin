@@ -402,7 +402,7 @@ The supported variables are `machine_load_setpoint`, `machine_load`, `coolant_se
 
 ### Specification-driven CSV ingestion
 
-`POST /api/datasets/ingest` accepts a UTF-8 CSV plus a JSON `specification_json` multipart field. It validates declared continuous, binary, categorical, and integer/count variables; retains the declared timestamp and all extra columns; and registers the dataset in the local session. Files are limited to 10 MB, 100,000 data rows, 256 columns, and at least 30 observations. Event streams remain separate: if an event specification is supplied, the response explicitly marks event ingestion `UNSUPPORTED`; event records are not mixed into measurement rows.
+`POST /api/datasets/ingest` accepts a UTF-8 CSV plus a JSON `specification_json` multipart field. It validates declared continuous, binary, categorical, and integer/count variables; retains the declared timestamp and all extra columns; and registers the dataset in the local session. Files are limited to 10 MB, 100,000 data rows, 256 columns, and at least 30 observations. A declared event schema can be uploaded separately to `POST /api/datasets/{dataset_id}/events/ingest`; events remain outside the measurement table and are not automatically included in causal discovery.
 
 For example, a water-process dataset can declare `flow_rate` and `tank_level` without factory columns. Save this as `water-spec.json`:
 
@@ -452,3 +452,17 @@ Only declare the selected treatment as actionable/intervention-eligible in the s
 Benchmark results in `results/` are precomputed offline evidence, not live dashboard results. The default discovery report records FCI/KCI adjacency F1 of 0.532 pre-shift and 0.634 post-shift; PC/Fisher-Z records 0.800 and 0.800 on its seven-variable continuous track. The variable sets and assumptions differ, so these scores do not support a direct ranking. Both tracks report zero directed-edge F1 and zero false direct temperature-to-failure claims in the committed three-repeat report. The committed effect evaluation reports 0/12 end-to-end numeric estimates; its single numeric gate-isolation case uses a hand-constructed fixture and is not evidence of graph recovery. These results describe this synthetic simulator only.
 
 Judge demonstration: (1) start backend and frontend with the commands above; (2) load the factory demo; (3) inspect the preview and navigate to Monitoring; (4) run an Investigation for `temperature` → `failure` using FCI/KCI; (5) inspect edge marks and the identification/estimation status without treating abstention as a null effect; (6) open Intervention Simulator and run coolant at 35 L/min, then machine load at 0.30; (7) compare measured failure rates and temperature; (8) navigate among all four pages and confirm the active dataset remains selected. Simulator outcomes are measured experiments, distinct from observational diagnostics and offline ground-truth oracle evaluation.
+
+### Graph snapshot history
+
+Generic graph snapshots are stored in a local SQLite database. By default, CausalTwin uses the per-user application data directory:
+
+- Windows: `%LOCALAPPDATA%\CausalTwin\graph-snapshots.sqlite3`
+- macOS: `~/Library/Application Support/CausalTwin/graph-snapshots.sqlite3`
+- Linux: `${XDG_DATA_HOME:-~/.local/share}/causaltwin/graph-snapshots.sqlite3`
+
+Set `CAUSALTWIN_GRAPH_SNAPSHOT_DB` before starting FastAPI to select another filesystem path. The database and schema are initialized at application startup. Writes are transactional; snapshots are append-only, and failed window records are retained. Snapshot retrieval and comparison continue to work after restart without the original in-memory investigation report. Creating new snapshots still requires the source dataset in the current session.
+
+The four snapshot routes are `POST /api/datasets/{dataset_id}/graph-snapshots`, `GET /api/datasets/{dataset_id}/graph-snapshots`, `GET /api/datasets/{dataset_id}/graph-snapshots/{snapshot_id}`, and `POST /api/datasets/{dataset_id}/graph-snapshots/compare`. Comparison requires matching dataset fingerprint, specification version, method, selected variables, and discovery configuration. It reports graph representation changes and does not establish causal changes.
+
+Back up the configured database like other local SQLite data. For a consistent copy while the API is running, use SQLite's online backup API; alternatively stop FastAPI cleanly before copying the database file. Do not remove the database to clear snapshots: no automatic deletion or reset operation is provided. If a still-running process has in-memory snapshots when storage is attached during startup, the registry migrates those records into SQLite and fails explicitly on conflicting IDs rather than dropping them.

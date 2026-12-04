@@ -18,6 +18,7 @@ from causaltwin.scm.estimator import FORBIDDEN_HIDDEN_COLUMNS
 from causaltwin.scm.identifier import InterventionIdentificationResult
 from causaltwin.scm.models import PartialSCM
 from causaltwin.specification import DatasetSpecification
+from causaltwin.snapshot_store import DuplicateSnapshotIdError, SQLiteGraphSnapshotStore
 
 
 def _validate_handle_id(handle_id: object, label: str) -> str:
@@ -95,7 +96,7 @@ class _GraphSnapshotEntry:
 class SessionRegistry:
     """Isolated, in-memory registry storing exact CausalTwin Python artifacts and lineage."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, graph_snapshot_store: SQLiteGraphSnapshotStore | None = None) -> None:
         self._datasets: dict[str, _DatasetEntry] = {}
         self._simulator_scenarios: dict[str, _SimulatorScenarioEntry] = {}
         self._reports: dict[str, _ReportEntry] = {}
@@ -103,7 +104,27 @@ class SessionRegistry:
         self._identifications: dict[str, _IdentificationEntry] = {}
         self._event_streams: dict[str, _EventStreamEntry] = {}
         self._graph_snapshots: dict[str, _GraphSnapshotEntry] = {}
+        self._graph_snapshot_store: SQLiteGraphSnapshotStore | None = None
         self._current_dataset_id: str | None = None
+        if graph_snapshot_store is not None:
+            self.set_graph_snapshot_store(graph_snapshot_store)
+
+    @property
+    def graph_snapshot_store(self) -> SQLiteGraphSnapshotStore | None:
+        """Return the configured local snapshot store, if persistence is enabled."""
+        return self._graph_snapshot_store
+
+    def set_graph_snapshot_store(self, store: SQLiteGraphSnapshotStore) -> None:
+        """Attach persistent storage and migrate any snapshots already in this session."""
+        if not isinstance(store, SQLiteGraphSnapshotStore):
+            raise TypeError("store must be a SQLiteGraphSnapshotStore.")
+        if self._graph_snapshot_store is store:
+            return
+        # Preserve records created before storage was attached. A conflicting ID
+        # aborts attachment explicitly; no in-memory record is silently dropped.
+        for snapshot_id, entry in self._graph_snapshots.items():
+            store.migrate_existing(snapshot_id, entry.snapshot)
+        self._graph_snapshot_store = store
 
     @property
     def current_dataset_id(self) -> str | None:
@@ -222,8 +243,18 @@ class SessionRegistry:
             raise ValueError("Snapshot dataset fingerprint does not match the registered dataset.")
         if snapshot.get("specification_identifier") != specification.identifier or snapshot.get("specification_version") != specification.version:
             raise ValueError("Snapshot specification provenance does not match the registered dataset.")
-        snapshot_id = self._next_handle("snap", self._graph_snapshots)
         frozen_payload = copy.deepcopy(snapshot)
+        if self._graph_snapshot_store is None:
+            snapshot_id = self._next_handle("snap", self._graph_snapshots)
+        else:
+            while True:
+                snapshot_id = self._next_handle("snap", self._graph_snapshots)
+                frozen_payload["snapshot_id"] = snapshot_id
+                try:
+                    self._graph_snapshot_store.insert(snapshot_id, frozen_payload)
+                    break
+                except DuplicateSnapshotIdError:
+                    continue
         frozen_payload["snapshot_id"] = snapshot_id
         self._graph_snapshots[snapshot_id] = _GraphSnapshotEntry(
             snapshot_id=snapshot_id, dataset_id=handle, dataset_fingerprint=dataset.fingerprint,
@@ -239,6 +270,11 @@ class SessionRegistry:
     def get_graph_snapshot(self, dataset_id: str, snapshot_id: str) -> dict[str, object]:
         handle = _validate_handle_id(dataset_id, "dataset_id")
         snapshot_key = _validate_handle_id(snapshot_id, "snapshot_id")
+        if self._graph_snapshot_store is not None:
+            stored = self._graph_snapshot_store.get(handle, snapshot_key)
+            if stored is None:
+                raise KeyError(f"Unknown snapshot_id {snapshot_key!r} for dataset_id {handle!r}.")
+            return stored
         dataset = self._datasets.get(handle)
         entry = self._graph_snapshots.get(snapshot_key)
         if dataset is None:
@@ -254,6 +290,8 @@ class SessionRegistry:
 
     def list_graph_snapshots(self, dataset_id: str, *, series_id: str | None = None) -> tuple[dict[str, object], ...]:
         handle = _validate_handle_id(dataset_id, "dataset_id")
+        if self._graph_snapshot_store is not None:
+            return self._graph_snapshot_store.list(handle, series_id=series_id)
         if handle not in self._datasets:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
         entries = [entry for entry in self._graph_snapshots.values() if entry.dataset_id == handle and (series_id is None or entry.series_id == series_id)]
