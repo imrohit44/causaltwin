@@ -35,6 +35,7 @@ from causaltwin.generic_ingestion import (
     json_safe_preview,
     validate_generic_csv,
 )
+from causaltwin.event_data import align_event_stream, ingest_event_csv
 from causaltwin.specification import DatasetSpecification, assess_dataset_capabilities
 
 logger = logging.getLogger(__name__)
@@ -90,6 +91,24 @@ class GenericDiscoveryRequest(BaseModel):
         if self.start_row is not None and self.end_row is not None:
             if self.start_row < 0 or self.end_row <= self.start_row:
                 raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        return self
+
+
+class EventAlignmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    event_stream_id: StrictStr
+    window_seconds: StrictFloat | StrictInt
+    start_row: StrictInt | None = None
+    end_row: StrictInt | None = None
+
+    @model_validator(mode="after")
+    def validate_alignment(self) -> "EventAlignmentRequest":
+        if not math.isfinite(float(self.window_seconds)) or self.window_seconds <= 0:
+            raise ValueError("window_seconds must be finite and positive.")
+        if (self.start_row is None) != (self.end_row is None):
+            raise ValueError("start_row and end_row must be provided together.")
+        if self.start_row is not None and (self.start_row < 0 or self.end_row <= self.start_row):
+            raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
         return self
 
 
@@ -498,7 +517,7 @@ async def ingest_specified_dataset(
             requested_operations=(
                 requested_operations
                 if requested_operations is not None
-                else ("discovery", "estimation", "intervention", "temporal_analysis", "event_analysis", "recommendation")
+                else ("discovery", "estimation", "intervention", "temporal_analysis", "event_ingestion", "event_alignment", "event_analysis", "recommendation")
             ),
             discovery_method=discovery_method,  # type: ignore[arg-type]
         )
@@ -560,6 +579,93 @@ async def ingest_specified_dataset(
             "Generic dataset registration does not make the current factory-specific investigation pipeline generic.",
             *([result.event_ingestion["reason"]] if result.event_ingestion["status"] == "UNSUPPORTED" else []),
         ],
+    }
+
+
+@app.post("/api/datasets/{dataset_id}/events/ingest")
+async def ingest_dataset_events(
+    dataset_id: str,
+    request: Request,
+    file: UploadFile = File(...),
+    event_schema_json: str = Form(...),
+) -> dict[str, Any]:
+    """Ingest a distinct event stream against the registered dataset's declared event schema."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose an event .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "Event CSV files must be 10 MB or smaller."})
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except (KeyError, ValueError) as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    if specification is None or specification.events is None:
+        raise HTTPException(status_code=422, detail={"code": "event_schema_not_declared", "message": "This dataset has no explicit event schema. Upload its measurements with an EventSpecification first."})
+    try:
+        supplied_schema = json.loads(event_schema_json, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(value)))
+    except (json.JSONDecodeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_event_schema", "message": "Event schema must be valid JSON.", "issues": []}) from exc
+    try:
+        candidate_spec = dataset_specification_from_json(json.dumps({**specification.to_dict(), "events": supplied_schema}))
+    except (TypeError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_event_schema", "message": str(exc), "issues": []}) from exc
+    if candidate_spec.events != specification.events:
+        raise HTTPException(status_code=409, detail={"code": "event_schema_mismatch", "message": "The supplied event schema must exactly match the registered dataset specification."})
+    try:
+        stream = ingest_event_csv(content, specification.events)
+        stream_id = registry.register_event_stream(dataset_id, stream)
+    except GenericIngestionError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "event_ingestion_failed", "message": str(exc), "issues": []}) from exc
+    return {
+        "status": "VALIDATED", "dataset_id": dataset_id, "event_stream_id": stream_id,
+        "dataset_fingerprint": fingerprint, "specification_identifier": specification.identifier,
+        "specification_version": specification.version, "event_stream_fingerprint": stream.fingerprint,
+        "filename": Path(file.filename or "events.csv").name, "record_count": len(stream.records),
+        "columns": list(stream.columns), "timezone": stream.timezone, "ordering_policy": stream.ordering,
+        "duplicate_policy": "preserve_all_records", "preview": list(stream.records[:8]),
+        "measurement_data_modified": False,
+        "limitations": ["Raw events remain separate and are not included in causal discovery variables.", "Event occurrence and temporal precedence do not establish causal effects."],
+    }
+
+
+@app.post("/api/datasets/{dataset_id}/events/align")
+def align_dataset_events(dataset_id: str, payload: EventAlignmentRequest, request: Request) -> dict[str, Any]:
+    """Align event timestamps into explicit fixed-duration windows over selected measurements."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+        stream = registry.get_event_stream(dataset_id, payload.event_stream_id)
+        data = registry.get_dataset(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset_or_event_stream", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "event_provenance_mismatch", "message": str(exc)}) from exc
+    if specification is None or specification.time is None or specification.time.timestamp_column is None or not specification.time.timezone:
+        raise HTTPException(status_code=422, detail={"code": "measurement_time_required", "message": "Alignment requires a declared measurement timestamp column and timezone."})
+    if specification.events is None or not specification.events.timezone:
+        raise HTTPException(status_code=422, detail={"code": "event_time_required", "message": "Alignment requires a declared event timestamp timezone."})
+    start = payload.start_row if payload.start_row is not None else 0
+    end = payload.end_row if payload.end_row is not None else len(data)
+    if start < 0 or end > len(data) or end <= start:
+        raise HTTPException(status_code=422, detail={"code": "invalid_window", "message": "The measurement row window must be valid and half-open."})
+    try:
+        summary = align_event_stream(stream, data[specification.time.timestamp_column].iloc[start:end], window_seconds=float(payload.window_seconds), start_row=start)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "event_alignment_failed", "message": str(exc)}) from exc
+    return {
+        "status": "ALIGNED", "dataset_id": dataset_id, "event_stream_id": payload.event_stream_id,
+        "dataset_fingerprint": fingerprint, "specification_identifier": specification.identifier,
+        "specification_version": specification.version, "event_stream_fingerprint": stream.fingerprint,
+        "measurement_timezone": specification.time.timezone, "event_timezone": specification.events.timezone,
+        "provenance": {"method": summary["method"], "window_seconds": summary["window_seconds"], "start_row": start, "end_row": end},
+        **summary,
+        "causal_features_created": False,
+        "limitations": ["Alignment groups events by timestamps only; it does not imply causal direction or create event-derived discovery variables."],
     }
 
 

@@ -2,9 +2,11 @@ import { useMemo, useState, type ComponentType } from 'react';
 import { AlertTriangle, CheckCircle2, CircleHelp, Database, LoaderCircle, Upload } from 'lucide-react';
 import {
   apiErrorMessage,
+  alignGenericEvents,
   discoverGenericDataset,
   estimateGenericEffect,
   ingestGenericCsv,
+  ingestGenericEventCsv,
   recommendGenericIntervention,
   simulateGenericIntervention,
   type DatasetSpecification,
@@ -13,6 +15,8 @@ import {
   type GenericInvestigationResponse,
   type GenericRecommendationResponse,
   type GenericSimulationResponse,
+  type EventIngestionResponse,
+  type EventAlignmentResponse,
   type GraphEdge,
   type VariableSpecification,
 } from './api/generic';
@@ -91,6 +95,14 @@ function currentEffectKey(
 
 export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphComponent }) {
   const [file, setFile] = useState<File | null>(null);
+  const [eventFile, setEventFile] = useState<File | null>(null);
+  const [eventHeaders, setEventHeaders] = useState<string[]>([]);
+  const [eventTimestampField, setEventTimestampField] = useState('');
+  const [eventTypeField, setEventTypeField] = useState('');
+  const [eventTimezone, setEventTimezone] = useState('UTC');
+  const [eventStream, setEventStream] = useState<EventIngestionResponse | null>(null);
+  const [eventAlignment, setEventAlignment] = useState<EventAlignmentResponse | null>(null);
+  const [eventWindowSeconds, setEventWindowSeconds] = useState('60');
   const [specText, setSpecText] = useState('');
   const [dataset, setDataset] = useState<GenericIngestionResponse | null>(null);
   const [selectedVariables, setSelectedVariables] = useState<string[]>([]);
@@ -173,14 +185,33 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
     } catch (reason) { setError(reason instanceof SyntaxError ? 'DatasetSpec must be valid JSON.' : apiErrorMessage(reason)); return; }
     setBusy('upload'); setError(''); setNotice('');
     try {
+      if (eventFile) {
+        const chosenTimestamp = eventTimestampField || parsed.events?.event_timestamp_field || '';
+        const chosenType = eventTypeField || parsed.events?.event_type_field || '';
+        const chosenTimezone = eventTimezone || parsed.events?.timezone || 'UTC';
+        if (!chosenTimestamp || !chosenType || chosenTimestamp === chosenType) throw new Error('Choose distinct timestamp and event-type columns from the event CSV.');
+        if (parsed.events && (parsed.events.event_timestamp_field !== chosenTimestamp || parsed.events.event_type_field !== chosenType || parsed.events.timezone !== chosenTimezone)) {
+          throw new Error('The selected event columns/timezone differ from DatasetSpec.events. Update the schema selection or clear the event CSV.');
+        }
+        if (!parsed.events) {
+          parsed.events = {
+            event_timestamp_field: chosenTimestamp, event_type_field: chosenType, timezone: chosenTimezone,
+            ordering_policy: 'preserve',
+            schema: eventHeaders.map(identifier => ({ identifier, data_type: identifier === chosenTimestamp ? 'timestamp' : identifier === chosenType ? 'categorical' : 'string', required: identifier === chosenTimestamp || identifier === chosenType })),
+          };
+        }
+      }
+      const effectiveSpecText = JSON.stringify(parsed);
+      setSpecText(JSON.stringify(parsed, null, 2));
       const treatmentChoice = parsed.variables.find(variable => variable.roles?.includes('actionable') && variable.intervention_eligible)?.identifier;
       const outcomeChoice = parsed.variables.find(variable => variable.roles?.includes('outcome'))?.identifier;
-      const result = await ingestGenericCsv(file, specText, {
+      const result = await ingestGenericCsv(file, effectiveSpecText, {
         selectedTreatment: treatmentChoice,
         selectedOutcome: outcomeChoice,
         discoveryMethod: method,
       });
       setDataset(result);
+      setEventFile(null); setEventStream(null); setEventAlignment(null);
       setSelectedVariables(result.specification.variables.filter(variable => variable.discovery_eligible && !variable.roles.includes('ignored')).map(variable => variable.identifier));
       setTreatment(result.specification.variables.find(variable => variable.roles.includes('actionable') && variable.intervention_eligible)?.identifier ?? '');
       setOutcome(result.specification.variables.find(variable => variable.roles.includes('outcome'))?.identifier ?? '');
@@ -193,8 +224,51 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
   };
 
   const selectFile = (fileValue: File | null) => {
+    setEventFile(null); setEventHeaders([]); setEventTimestampField(''); setEventTypeField(''); setEventStream(null); setEventAlignment(null);
     setFile(fileValue); setDataset(null); setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
     setSpecText(''); setSelectedVariables([]); setTreatment(''); setOutcome(''); setSingleRegimeConfirmed(false); setTemporalContinuityConfirmed(false); setError(''); setNotice('');
+  };
+
+  const selectEventFile = async (fileValue: File | null) => {
+    setEventFile(fileValue); setEventStream(null); setEventAlignment(null);
+    if (!fileValue) { setEventHeaders([]); setEventTimestampField(''); setEventTypeField(''); return; }
+    try {
+      const headers = await csvHeaders(fileValue);
+      if (headers.some(header => !header.trim())) throw new Error('Every event CSV header must have a name.');
+      setEventHeaders(headers);
+      let existing = dataset?.specification.events;
+      if (!existing && specText.trim()) {
+        try { existing = (JSON.parse(specText) as DatasetSpecification).events ?? undefined; } catch { /* The DatasetSpec editor reports malformed JSON on submit. */ }
+      }
+      const timestampGuess = headers.find(name => /time|date/i.test(name)) ?? headers[0] ?? '';
+      setEventTimestampField(existing?.event_timestamp_field ?? timestampGuess);
+      setEventTypeField(existing?.event_type_field ?? headers.find(name => name !== timestampGuess && /type|event|name/i.test(name)) ?? headers.find(name => name !== timestampGuess) ?? '');
+      if (existing?.timezone) setEventTimezone(existing.timezone);
+    } catch (reason) { setEventFile(null); setError(apiErrorMessage(reason)); }
+  };
+
+  const ingestEvents = async () => {
+    if (!dataset || !eventFile || !dataset.specification.events) return;
+    setBusy('events'); setError(''); setEventAlignment(null);
+    try {
+      const result = await ingestGenericEventCsv(dataset.dataset_id, eventFile, dataset.specification.events);
+      setEventStream(result); setNotice(`Validated ${result.record_count} separate event records.`);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const alignEvents = async () => {
+    if (!dataset || !eventStream || !dataset.specification.time?.timestamp_column) return;
+    setBusy('event-alignment'); setError('');
+    try {
+      const seconds = num(eventWindowSeconds, 'Window length in seconds');
+      const result = await alignGenericEvents(dataset.dataset_id, {
+        event_stream_id: eventStream.event_stream_id, window_seconds: seconds,
+        ...(windowEnabled ? { start_row: num(windowStart, 'Window start row'), end_row: num(windowEnd, 'Window end row') } : {}),
+      });
+      setEventAlignment(result);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
   };
 
   const discover = async () => {
@@ -298,6 +372,8 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
         {file && <span className="muted">{file.name} · {(file.size / 1024).toFixed(1)} KB</span>}
         <button className="outline" onClick={makeTemplate} disabled={!file || Boolean(busy)}>Create a blank schema template</button>
       </div>
+      <div className="generic-upload-row event-file-setup"><label className="outline upload-select"><Upload size={15}/>{eventFile ? 'Change separate event CSV' : 'Optional: choose separate event CSV'}<input type="file" accept=".csv,text/csv" onChange={event => void selectEventFile(event.target.files?.[0] ?? null)}/></label>{eventFile && <span className="muted">{eventFile.name} · {(eventFile.size / 1024).toFixed(1)} KB</span>}</div>
+      {eventFile && <div className="form-grid event-file-setup"><label>Event timestamp column<select value={eventTimestampField} onChange={event => setEventTimestampField(event.target.value)}>{eventHeaders.map(header => <option key={header} value={header}>{header}</option>)}</select></label><label>Event type/name column<select value={eventTypeField} onChange={event => setEventTypeField(event.target.value)}>{eventHeaders.map(header => <option key={header} value={header}>{header}</option>)}</select></label><label>Event timezone<input value={eventTimezone} onChange={event => setEventTimezone(event.target.value)} placeholder="UTC or IANA timezone"/><small>Required to interpret event timestamps.</small></label></div>}
       <p className="muted">The server accepts CSVs up to 10 MB and 100,000 rows, and requires at least 30 observations. CSV headers must be stable identifiers. No file is sent outside this local application.</p>
       <label className="generic-spec-label">DatasetSpec JSON<textarea className="generic-spec-editor" value={specText} onChange={event => setSpecText(event.target.value)} placeholder="Paste or generate an explicit DatasetSpec JSON object." spellCheck={false}/></label>
       <p className="generic-caution"><CircleHelp size={14}/>The blank template includes CSV headers as measured variables, marks them observed, and uses continuous as a placeholder type. Review every type. Discovery eligibility, outcome role, actionability, and intervention eligibility remain disabled until explicitly declared. If a header is a timestamp, remove it from variables and declare it under time.timestamp_column.</p>
@@ -323,6 +399,19 @@ export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphCo
         <p className="muted">Timestamp availability: {JSON.stringify(dataset.timestamp_availability)}. Event ingestion: {dataset.event_ingestion.status}{dataset.event_ingestion.reason ? ` · ${dataset.event_ingestion.reason}` : ''}. Upload validation checks structure and values; it does not establish causal identifiability, sufficient sample support, or model validity.</p>
         <div className="table-wrap"><table><thead><tr><th>Row</th>{dataset.columns.map(column => <th key={column}>{label(column)}</th>)}</tr></thead><tbody>{dataset.preview.slice(0, 8).map((row, index) => <tr key={index}><td>{index}</td>{dataset.columns.map(column => <td key={column}>{String(row[column] ?? '—')}</td>)}</tr>)}</tbody></table></div>
         <details><summary>Full ingestion response and provenance</summary><pre className="json">{JSON.stringify(dataset, null, 2)}</pre></details>
+      </section>
+
+      <section className="card generic-step event-workflow">
+        <div className="card-head"><div><span className="section-kicker">SEPARATE EVENT STREAM</span><h2>Upload and align event records</h2></div></div>
+        {!dataset.specification.events ? <div className="generic-warning">This DatasetSpec has no event schema. Add an explicit <code>events</code> object and reload the measurement dataset to enable event ingestion.</div> : <>
+          <p className="muted">Events stay separate from measurements and discovery variables. The declared event schema uses timestamp <b>{dataset.specification.events.event_timestamp_field}</b>, type <b>{dataset.specification.events.event_type_field}</b>, timezone <b>{dataset.specification.events.timezone ?? 'not declared'}</b>, ordering <b>{dataset.specification.events.ordering_policy ?? 'preserve'}</b>. Edit these declarations in DatasetSpec JSON and reload measurements to change them.</p>
+          <div className="generic-upload-row">{eventFile && <span className="muted">Separate event file: {eventFile.name}</span>}<button className="primary" disabled={!eventFile || Boolean(busy)} onClick={ingestEvents}>{busy === 'events' ? 'Validating events…' : 'Validate event records'}</button></div>
+          <p className="muted">Event CSVs are limited to 10 MB and 100,000 rows. Duplicate records are preserved; no event names or attributes are converted into measurements.</p>
+          {eventStream && <><div className="generic-summary"><span><b>{eventStream.record_count}</b> events</span><span><b>{eventStream.status}</b> validation</span><span><b>{eventStream.timezone}</b> timezone</span><span><b>{eventStream.duplicate_policy}</b></span></div><div className="table-wrap"><table><thead><tr>{eventStream.columns.map(column => <th key={column}>{label(column)}</th>)}<th>Source row</th></tr></thead><tbody>{eventStream.preview.map((item, index) => <tr key={`${String(item.source_row)}-${index}`}>{eventStream.columns.map(column => <td key={column}>{String((item.record as Record<string, unknown>)?.[column] ?? '—')}</td>)}<td>{String(item.source_row)}</td></tr>)}</tbody></table></div>
+            {!dataset.specification.time?.timestamp_column || !dataset.specification.time.timezone ? <div className="generic-warning">Alignment is unavailable until the measurement DatasetSpec declares a timestamp column and timezone.</div> : <div className="generic-window"><div className="form-grid"><label>Alignment window (seconds)<input type="number" min="0.001" step="any" value={eventWindowSeconds} onChange={event => setEventWindowSeconds(event.target.value)}/></label><div><small>Events are assigned to explicit fixed-duration UTC windows anchored at the selected measurement window start. Events outside the measurement time range are reported.</small></div></div><button className="outline" disabled={Boolean(busy)} onClick={alignEvents}>{busy === 'event-alignment' ? 'Aligning timestamps…' : 'Align events to measurement windows'}</button></div>}
+          </>}
+          {eventAlignment && <><div className="generic-summary"><span><b>{eventAlignment.aligned_event_count}</b> aligned</span><span><b>{eventAlignment.outside_measurement_range_count}</b> outside range</span><span><b>{eventAlignment.windows.length}</b> occupied windows</span></div><div className="table-wrap"><table><thead><tr><th>Window start (UTC)</th><th>Window end (UTC)</th><th>Events</th><th>Counts by event type</th></tr></thead><tbody>{eventAlignment.windows.map((window, index) => <tr key={`${window.window_start}-${index}`}><td>{window.window_start}</td><td>{window.window_end}</td><td>{window.event_count}</td><td>{Object.entries(window.event_counts_by_type).map(([name, count]) => `${name}: ${count}`).join(' · ')}</td></tr>)}</tbody></table></div><p className="generic-caution">Timestamp alignment only. Event precedence does not create causal edges, features, or intervention records.</p><details><summary>Alignment provenance and outside-range events</summary><pre className="json">{JSON.stringify(eventAlignment, null, 2)}</pre></details></>}
+        </>}
       </section>
 
       <section className="card generic-step">

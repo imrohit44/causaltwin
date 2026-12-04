@@ -72,4 +72,7 @@
 .mechanism-summary li small{display:block;margin-top:2px;color:#89958d}
 .generic-page .causal-graph{height:auto;min-width:0;max-height:none}
 .generic-page .graph-scroll{max-height:650px}
+.event-workflow{border-left:3px solid #80978a}
+.event-workflow .table-wrap{margin:12px 0}
+.event-workflow .table-wrap table{min-width:680px}
 @media(max-width:700px){.generic-summary.simulation-summary{grid-template-columns:1fr}.generic-confirmations{grid-template-columns:1fr}.generic-subhead{align-items:flex-start;flex-direction:column}.generic-upload-row .primary,.generic-upload-row .outline{max-width:100%}}

@@ -35,7 +35,12 @@ export interface DatasetSpecification {
     duplicate_timestamp_policy?: 'reject' | 'allow' | 'aggregate';
     gap_handling_policy?: 'allow' | 'warn' | 'reject' | 'resample';
   } | null;
-  events?: Record<string, unknown> | null;
+  events?: {
+    event_timestamp_field: string; event_type_field: string; affected_variable_field?: string | null;
+    entity_field?: string | null; event_id_field?: string | null; attributes_field?: string | null;
+    timezone?: string | null; ordering_policy?: 'preserve' | 'require_monotonic' | 'sort';
+    schema: Array<{ identifier: string; data_type: string; required: boolean; description?: string | null }>;
+  } | null;
   metadata?: Record<string, unknown>;
   domain_config?: Record<string, unknown>;
 }
@@ -74,6 +79,21 @@ export interface GenericIngestionResponse {
   event_ingestion: { status: string; reason?: string };
   simulator_context_available: boolean;
   limitations: string[];
+}
+
+export interface EventIngestionResponse {
+  status: string; dataset_id: string; event_stream_id: string; dataset_fingerprint: string;
+  specification_identifier: string; specification_version: string; event_stream_fingerprint: string;
+  filename: string; record_count: number; columns: string[]; timezone: string;
+  ordering_policy: string; duplicate_policy: string; preview: Array<Record<string, unknown>>;
+  measurement_data_modified: boolean; limitations: string[];
+}
+
+export interface EventAlignmentResponse {
+  status: string; dataset_id: string; event_stream_id: string; provenance: Record<string, unknown>;
+  measurement_window: Record<string, unknown>; windows: Array<{ window_start: string; window_end: string; event_count: number; event_counts_by_type: Record<string, number>; source_rows: number[] }>;
+  outside_measurement_range_count: number; outside_measurement_range_events: Array<Record<string, unknown>>;
+  input_event_count: number; aligned_event_count: number; causal_features_created: boolean; limitations: string[];
 }
 
 export interface GraphEdge {
@@ -263,9 +283,18 @@ export async function ingestGenericCsv(
   form.append('specification_json', specificationJson);
   if (options.selectedOutcome) form.append('selected_outcome', options.selectedOutcome);
   if (options.selectedTreatment) form.append('selected_treatment', options.selectedTreatment);
-  form.append('requested_operations_json', JSON.stringify(['discovery', 'estimation', 'intervention', 'temporal_analysis', 'event_analysis', 'recommendation']));
+  form.append('requested_operations_json', JSON.stringify(['discovery', 'estimation', 'intervention', 'temporal_analysis', 'event_ingestion', 'event_alignment', 'event_analysis', 'recommendation']));
   form.append('discovery_method', options.discoveryMethod ?? 'fci_kci');
   return request('/api/datasets/ingest', { method: 'POST', body: form });
+}
+
+export async function ingestGenericEventCsv(datasetId: string, file: File, specification: NonNullable<DatasetSpecification['events']>): Promise<EventIngestionResponse> {
+  const form = new FormData(); form.append('file', file); form.append('event_schema_json', JSON.stringify(specification));
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/events/ingest`, { method: 'POST', body: form });
+}
+
+export function alignGenericEvents(datasetId: string, body: { event_stream_id: string; window_seconds: number; start_row?: number; end_row?: number }): Promise<EventAlignmentResponse> {
+  return request(`/api/datasets/${encodeURIComponent(datasetId)}/events/align`, { method: 'POST', body: JSON.stringify(body) });
 }
 
 export function discoverGenericDataset(datasetId: string, body: {

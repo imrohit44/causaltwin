@@ -142,7 +142,7 @@ def dataset_specification_from_json(payload: str) -> DatasetSpecification:
     if events_raw is not None:
         if not isinstance(events_raw, dict):
             raise ValueError("events must be an object or null.")
-        fields(events_raw, {"event_timestamp_field", "event_type_field", "affected_variable_field", "schema"}, "events")
+        fields(events_raw, {"event_timestamp_field", "event_type_field", "affected_variable_field", "entity_field", "event_id_field", "attributes_field", "timezone", "ordering_policy", "schema"}, "events")
         event_fields_raw = events_raw.get("schema")
         if not isinstance(event_fields_raw, list):
             raise ValueError("events.schema must be a JSON array.")
@@ -399,8 +399,12 @@ def validate_generic_csv(content: bytes, specification: DatasetSpecification) ->
                 issues=[{"columns": overlapping, "code": "separate_event_stream_required"}],
             )
         event_status = {
-            "status": "UNSUPPORTED",
-            "reason": "An event schema is declared, but this endpoint does not ingest event records. Event data was not included or inferred.",
+            "status": "AVAILABLE" if specification.events.timezone else "UNSUPPORTED",
+            "reason": (
+                "A separate event-stream endpoint accepts records against this declared schema; measurement rows remain separate."
+                if specification.events.timezone else
+                "Event ingestion requires an explicit timezone in the event schema."
+            ),
         }
     else:
         event_status = {"status": "NOT_REQUESTED", "reason": None}

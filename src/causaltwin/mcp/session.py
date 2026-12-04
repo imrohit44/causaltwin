@@ -69,6 +69,16 @@ class _IdentificationEntry:
     result: InterventionIdentificationResult
 
 
+@dataclass(frozen=True)
+class _EventStreamEntry:
+    stream_id: str
+    dataset_id: str
+    dataset_fingerprint: str
+    specification_identifier: str
+    specification_version: str
+    stream: object
+
+
 class SessionRegistry:
     """Isolated, in-memory registry storing exact CausalTwin Python artifacts and lineage."""
 
@@ -78,6 +88,7 @@ class SessionRegistry:
         self._reports: dict[str, _ReportEntry] = {}
         self._scms: dict[str, _SCMEntry] = {}
         self._identifications: dict[str, _IdentificationEntry] = {}
+        self._event_streams: dict[str, _EventStreamEntry] = {}
         self._current_dataset_id: str | None = None
 
     @property
@@ -151,6 +162,38 @@ class SessionRegistry:
         if entry is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
         return entry.fingerprint
+
+    def register_event_stream(self, dataset_id: str, stream: object) -> str:
+        """Store event records separately and bind them to the exact dataset contract."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        entry = self._datasets.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        if entry.specification is None or entry.specification.events is None:
+            raise ValueError("Dataset has no declared event specification.")
+        stream_id = self._next_handle("evt", self._event_streams)
+        self._event_streams[stream_id] = _EventStreamEntry(
+            stream_id, handle, entry.fingerprint, entry.specification.identifier,
+            entry.specification.version, copy.deepcopy(stream),
+        )
+        return stream_id
+
+    def get_event_stream(self, dataset_id: str, stream_id: str) -> object:
+        """Retrieve a separately stored stream after verifying dataset/spec provenance."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        stream_key = _validate_handle_id(stream_id, "event_stream_id")
+        dataset = self._datasets.get(handle)
+        stream = self._event_streams.get(stream_key)
+        if dataset is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        if stream is None:
+            raise KeyError(f"Unknown event_stream_id {stream_key!r}.")
+        if stream.dataset_id != handle or stream.dataset_fingerprint != dataset.fingerprint:
+            raise ValueError("Event stream provenance does not match the dataset.")
+        spec = dataset.specification
+        if spec is None or stream.specification_identifier != spec.identifier or stream.specification_version != spec.version:
+            raise ValueError("Event stream specification provenance does not match the registered dataset.")
+        return copy.deepcopy(stream.stream)
 
     def register_simulator_scenario(
         self,

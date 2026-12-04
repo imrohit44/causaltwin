@@ -13,6 +13,7 @@ import math
 import re
 from types import MappingProxyType
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 VariableRole = Literal["observed", "actionable", "outcome", "ignored"]
 VariableDataType = Literal["continuous", "binary", "categorical", "integer_count"]
@@ -27,7 +28,7 @@ CapabilityStatus = Literal[
 ]
 CapabilityOperation = Literal[
     "discovery", "estimation", "intervention", "temporal_analysis",
-    "event_analysis", "recommendation",
+    "event_ingestion", "event_alignment", "event_analysis", "recommendation",
 ]
 DiscoveryMethod = Literal["fci_kci", "pc_fisherz"]
 
@@ -37,7 +38,7 @@ _ROLES = {"observed", "actionable", "outcome", "ignored"}
 _DISCOVERY_METHODS = {"fci_kci", "pc_fisherz"}
 _OPERATIONS = {
     "discovery", "estimation", "intervention", "temporal_analysis",
-    "event_analysis", "recommendation",
+    "event_ingestion", "event_alignment", "event_analysis", "recommendation",
 }
 
 
@@ -201,6 +202,11 @@ class TimeSpecification:
             raise ValueError("Specify timestamp_column or use_index, not both.")
         if self.timezone is not None and not self.timezone.strip():
             raise ValueError("timezone must be a non-empty string or None.")
+        if self.timezone is not None:
+            try:
+                ZoneInfo(self.timezone)
+            except (ZoneInfoNotFoundError, ValueError) as exc:
+                raise ValueError(f"Unknown event timezone {self.timezone!r}.") from exc
         if self.expected_cadence is not None and (
             isinstance(self.expected_cadence, bool)
             or not isinstance(self.expected_cadence, (int, float))
@@ -251,12 +257,23 @@ class EventSpecification:
     event_type_field: str
     schema: tuple[EventFieldSpecification, ...]
     affected_variable_field: str | None = None
+    entity_field: str | None = None
+    event_id_field: str | None = None
+    attributes_field: str | None = None
+    timezone: str | None = None
+    ordering_policy: Literal["preserve", "require_monotonic", "sort"] = "preserve"
 
     def __post_init__(self) -> None:
         _identifier(self.event_timestamp_field, "event_timestamp_field")
         _identifier(self.event_type_field, "event_type_field")
-        if self.affected_variable_field is not None:
-            _identifier(self.affected_variable_field, "affected_variable_field")
+        for name in ("affected_variable_field", "entity_field", "event_id_field", "attributes_field"):
+            value = getattr(self, name)
+            if value is not None:
+                _identifier(value, name)
+        if self.timezone is not None and not self.timezone.strip():
+            raise ValueError("timezone must be a non-empty string or None.")
+        if self.ordering_policy not in {"preserve", "require_monotonic", "sort"}:
+            raise ValueError("Invalid event ordering_policy.")
         fields = tuple(self.schema)
         if any(not isinstance(item, EventFieldSpecification) for item in fields):
             raise ValueError("schema must contain EventFieldSpecification instances.")
@@ -272,6 +289,14 @@ class EventSpecification:
             field_spec = by_name.get(self.affected_variable_field)
             if field_spec is None or field_spec.data_type not in {"categorical", "string"}:
                 raise ValueError("affected_variable_field must refer to a categorical or string schema field.")
+        for name in ("entity_field", "event_id_field"):
+            value = getattr(self, name)
+            if value is not None and (value not in by_name or by_name[value].data_type not in {"categorical", "string"}):
+                raise ValueError(f"{name} must refer to a categorical or string schema field.")
+        if self.attributes_field is not None and (
+            self.attributes_field not in by_name or by_name[self.attributes_field].data_type != "json"
+        ):
+            raise ValueError("attributes_field must refer to a json schema field.")
         object.__setattr__(self, "schema", fields)
 
 
@@ -506,19 +531,31 @@ def assess_dataset_capabilities(
 
     if specification.events is None:
         event_result = result("UNSUPPORTED", "No separate event schema is declared.")
+        event_ingestion_result = event_alignment_result = event_result
     else:
         event_fields = set(available_event_fields or ())
         missing_event_fields = tuple(
             item.identifier for item in specification.events.schema
             if item.required and item.identifier not in event_fields
         )
+        event_ingestion_result = result(
+            "SUPPORTED" if specification.events.timezone else "UNSUPPORTED",
+            "Separate event records can be ingested using the declared event schema; records remain outside the measurement table."
+            if specification.events.timezone else "Event ingestion requires an explicit timezone interpretation in the event schema.",
+        )
+        if not schema_valid or not specification.time or not (
+            specification.time.timestamp_column is not None
+            and specification.time.timestamp_column in available
+        ):
+            event_alignment_result = result("UNSUPPORTED", "Alignment requires a valid measurement schema and an available declared timestamp column.")
+        elif not specification.time or not specification.time.timezone or not specification.events.timezone:
+            event_alignment_result = result("UNSUPPORTED", "Alignment requires explicit timezones for both measurement and event timestamps.")
+        else:
+            event_alignment_result = result("REQUIRES_EVIDENCE", "Timestamp alignment is available after a validated event stream is ingested; alignment does not create causal variables.")
         event_result = result(
             "REQUIRES_EVIDENCE",
-            (
-                f"Required event fields are not present in the supplied event metadata: {list(missing_event_fields)}."
-                if missing_event_fields
-                else "The event schema and fields are declared; event/measurement alignment and causal interpretation still require validation."
-            ),
+            "Raw event analysis requires validated event records and a separately defined analysis; event-derived features are not currently included in causal discovery."
+            if not missing_event_fields else f"Required event fields are not present in supplied event metadata: {list(missing_event_fields)}.",
         )
 
     recommendation_result = (
@@ -531,6 +568,8 @@ def assess_dataset_capabilities(
         "intervention": intervention_result,
         "temporal_analysis": temporal_result,
         "event_analysis": event_result,
+        "event_ingestion": event_ingestion_result,
+        "event_alignment": event_alignment_result,
         "recommendation": recommendation_result,
     }
     for operation in operations_requested:
