@@ -1,9 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   ArrowDownRight,
   ArrowRight,
   BookOpen,
   GitBranch,
+  Github,
+  Linkedin,
   Menu,
   X,
 } from 'lucide-react';
@@ -43,12 +45,57 @@ function Brand() {
 
 export default function App() {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [activeSection, setActiveSection] = useState<(typeof sections)[number][0]>('overview');
   const closeMenu = () => setMobileOpen(false);
+
+  useEffect(() => {
+    let frame = 0;
+    const updateActiveSection = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const atPageEnd = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 4;
+        if (atPageEnd) {
+          setActiveSection(sections[sections.length - 1][0]);
+          return;
+        }
+        const activationLine = window.scrollY + 118;
+        let current: (typeof sections)[number][0] = sections[0][0];
+        for (const [id] of sections) {
+          const section = document.getElementById(id);
+          if (section && section.getBoundingClientRect().top + window.scrollY <= activationLine) current = id;
+        }
+        setActiveSection(current);
+      });
+    };
+    updateActiveSection();
+    window.addEventListener('scroll', updateActiveSection, { passive: true });
+    window.addEventListener('resize', updateActiveSection);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', updateActiveSection);
+      window.removeEventListener('resize', updateActiveSection);
+    };
+  }, []);
+
+  useEffect(() => {
+    const targetId = decodeURIComponent(window.location.hash.slice(1));
+    if (!targetId) return;
+    const target = document.getElementById(targetId);
+    if (!target) return;
+    target.scrollIntoView({ block: 'start', behavior: 'instant' });
+    if (sections.some(([id]) => id === targetId)) {
+      setActiveSection(targetId as (typeof sections)[number][0]);
+    }
+  }, []);
 
   return <div className="site-shell">
     <header className="topbar">
       <Brand />
       <span className="topbar-note">Local-first causal investigation</span>
+      <nav className="header-links" aria-label="External project links">
+        <a href="https://github.com/imrohit44/causaltwin" target="_blank" rel="noopener noreferrer" aria-label="CausalTwin on GitHub" title="GitHub"><Github size={17} aria-hidden="true" /></a>
+        <a href="https://www.linkedin.com/in/rohitmohan-dev/" target="_blank" rel="noopener noreferrer" aria-label="Rohit Mohan on LinkedIn" title="LinkedIn"><Linkedin size={17} aria-hidden="true" /></a>
+      </nav>
       <button className="menu-toggle" type="button" aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'} aria-expanded={mobileOpen} onClick={() => setMobileOpen(value => !value)}>
         {mobileOpen ? <X size={19} /> : <Menu size={19} />}
       </button>
@@ -58,7 +105,7 @@ export default function App() {
       <aside className={`sidebar ${mobileOpen ? 'sidebar-open' : ''}`} aria-label="Project guide sections">
         <div className="sidebar-heading"><BookOpen size={15} /><span>IN THIS GUIDE</span></div>
         <nav>
-          {sections.map(([id, title], index) => <a key={id} href={`#${id}`} className={index === 0 ? 'current' : ''} onClick={closeMenu}>
+          {sections.map(([id, title], index) => <a key={id} href={`#${id}`} className={activeSection === id ? 'current' : ''} aria-current={activeSection === id ? 'location' : undefined} onClick={() => { setActiveSection(id); closeMenu(); }}>
             <span className="nav-index">{String(index + 1).padStart(2, '0')}</span>{title}
           </a>)}
         </nav>
