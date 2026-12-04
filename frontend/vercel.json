@@ -1,8 +1,8 @@
 {
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "https://causaltwin-api-mhmp.onrender.com/api/$1"
+      "source": "/api/:path*",
+      "destination": "https://causaltwin-api-mhmp.onrender.com/api/:path*"
     },
     {
       "source": "/(.*)",
@@ -11,7 +11,7 @@
   ],
   "headers": [
     {
-      "source": "/api/(.*)",
+      "source": "/api/:path*",
       "headers": [
         {
           "key": "Cache-Control",
