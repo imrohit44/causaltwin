@@ -46,7 +46,7 @@ const observableVariables = [
 
 export default function FactoryDemonstrationSection() {
   return <section id="factory-demonstration" className="content-section documentation-section factory-documentation" aria-labelledby="factory-title">
-    <SectionHeader number="06 — FACTORY DEMONSTRATION" title="A controlled example with separate truth and observations." intro="The built-in scenario is a configurable synthetic factory unit. It makes the causal assumptions inspectable for a demonstration; it does not validate them against industrial equipment." />
+    <SectionHeader number="06 — FACTORY DEMONSTRATION" title="A controlled example with separate truth and observations." intro="The built-in factory is simulated, not measured at a real plant. Its known data-generating rules make it possible to compare simulator truth with what discovery returns from observed telemetry." />
     <nav className="workflow-toc factory-toc" aria-label="Factory demonstration contents"><b>ON THIS PAGE</b><a href="#factory-scenario"><span>01</span>Scenario and variables</a><a href="#factory-ground-truth"><span>02</span>Simulator ground truth</a><a href="#factory-evidence"><span>03</span>Evidence paths</a><a href="#factory-learning"><span>04</span>What the demo teaches</a></nav>
 
     <section id="factory-scenario" className="factory-subsection">

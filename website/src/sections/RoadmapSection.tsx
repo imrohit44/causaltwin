@@ -42,7 +42,7 @@ function CapabilityList({ items, status }: { items: Item[]; status: 'Implemented
 
 export default function RoadmapSection() {
   return <section id="roadmap" className="documentation-section roadmap-documentation" aria-labelledby="roadmap-title">
-    <SectionHeader number="REFERENCE" title="Roadmap" intro="A capability-based view of what is implemented and what could be improved. Proposed and exploratory items are directions for evaluation, not delivery commitments or scheduled work." />
+    <SectionHeader number="REFERENCE" title="Roadmap" intro="Here is what the project supports today, followed by improvements worth evaluating. Planned and exploratory items are proposals, not scheduled work or delivery promises." />
     <nav className="workflow-toc roadmap-toc" aria-label="Roadmap section contents"><b>ON THIS PAGE</b>{[['roadmap-current','Implemented capabilities'],['roadmap-planned','Proposed improvements'],['roadmap-exploratory','Exploratory directions'],['roadmap-dependencies','Priorities and dependencies']].map(([id,label],i)=><a href={`#${id}`} key={id}><span>{String(i+1).padStart(2,'0')}</span>{label}</a>)}</nav>
 
     <section id="roadmap-current" className="roadmap-group"><div className="roadmap-group-heading"><Layers3 size={15}/><div><span>AVAILABLE IN THE CURRENT PROJECT</span><h3>Implemented capabilities</h3></div></div><p className="roadmap-group-intro">These capabilities are integrated in the current code paths. Their limits and prerequisites still apply.</p><CapabilityList items={current} status="Implemented"/></section>

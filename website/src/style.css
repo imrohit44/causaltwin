@@ -95,6 +95,7 @@ button{font:inherit}
 @media(max-width:720px){.topbar-note{display:none}}
 @media(max-width:720px){.topbar{gap:8px}.header-links{flex:none;gap:2px}.menu-toggle{flex:none;margin-left:0}}
 @media(max-width:420px){.topbar{padding-right:14px;padding-left:14px}.brand{flex:none}.hero h1{font-size:36px}}
+
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}*,*:before,*:after{transition:none!important}}
 
 /* Architecture and technology reference */
@@ -486,3 +487,66 @@ code{padding:1px 4px;border:1px solid #E1E7E4;border-radius:3px;background:#EAF0
 .start-crosslinks a:hover{border-color:#C9D9D2;color:var(--green)}
 @media(max-width:1000px){.start-toc,.start-group,.start-crosslinks{margin-left:0}}
 @media(max-width:720px){.start-platform-commands{grid-template-columns:1fr}.start-table{min-width:640px}.start-group{margin-top:22px}.start-journey article{grid-template-columns:26px minmax(0,1fr)}}
+
+/* Reading rhythm across the documentation pages */
+.documentation-section p,
+.documentation-section li,
+.documentation-section dd,
+.documentation-section td{font-size:13px;line-height:1.75}
+.documentation-section p{max-width:78ch}
+.documentation-section .section-intro{max-width:72ch;font-size:14px;line-height:1.75}
+.documentation-section h3{font-size:clamp(15px,1.35vw,18px)}
+.documentation-section h4{font-size:14px}
+.documentation-section code{font-size:11px}
+.documentation-section .start-code{font-size:11px;line-height:1.75}
+.documentation-section .start-small,
+.documentation-section .start-steps p,
+.documentation-section .start-run-card>p,
+.documentation-section .start-mcp-check p{font-size:13px!important;line-height:1.75!important}
+.documentation-section .start-table,
+.documentation-section .technology-table{font-size:12px;line-height:1.7}
+.documentation-section .start-table thead th,
+.documentation-section .technology-table thead th{font-size:9px}
+.documentation-section .start-steps{font-size:13px}
+.documentation-section .start-steps>li>b{font-size:14px}
+.documentation-section .factory-small-note,
+.documentation-section .generic-small-note,
+.documentation-section .mcp-footnote{font-size:12px!important;line-height:1.7!important}
+.documentation-section .generic-code,
+.documentation-section .mcp-code-grid pre,
+.documentation-section .mcp-config{font-size:11px;line-height:1.7}
+.documentation-section .system-node small,
+.documentation-section .mcp-client small{font-size:8px}
+.documentation-section .system-node>b{font-size:11px}
+.documentation-section .system-node>span,
+.documentation-section .flow-source span,
+.documentation-section .flow-track span,
+.documentation-section .flow-side-branches span{font-size:10px;line-height:1.6}
+.documentation-section .flow-source b,
+.documentation-section .flow-track b,
+.documentation-section .flow-side-branches b{font-size:11px}
+.documentation-section .mcp-flow span{font-size:10px;line-height:1.6}
+.documentation-section .mcp-flow b{font-size:11px}
+
+.repo-tree{overflow:auto;margin-top:13px;padding:15px 16px;border:1px solid var(--line);background:var(--pale-blue);color:var(--ink);font:12px/1.85 var(--mono);tab-size:2;overscroll-behavior-x:contain}
+.repo-tree:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.repo-tree-line{display:flex;min-width:max-content;white-space:pre}
+.repo-tree-branch{flex:none;color:var(--muted)}
+.repo-tree-name{flex:none}
+.repo-tree-name.folder{color:var(--teal-strong);font-weight:700}
+.repo-tree-name.file{color:var(--navy)}
+.repo-tree-description{margin-left:18px;color:var(--muted);font-family:Inter,ui-sans-serif,system-ui,sans-serif;font-size:11px}
+.repo-tree-key{margin:8px 0 0!important;color:var(--muted);font-size:12px!important}
+
+@media(max-width:720px){
+  .documentation-section p,.documentation-section li,.documentation-section dd,.documentation-section td{font-size:13px}
+  .hero h1{font-size:clamp(34px,9vw,54px)}
+  .repo-tree{padding:12px;font-size:11px}
+  .repo-tree-description{font-size:10px}
+}
+@media(max-width:420px){
+  .hero h1{font-size:32px}
+  .header-links{flex:none}
+  .header-links a{width:29px;height:30px}
+  .menu-toggle{flex:none}
+}

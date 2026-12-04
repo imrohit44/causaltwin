@@ -90,7 +90,7 @@ const variableTypes = [
 
 export default function GenericDatasetWorkflowSection() {
   return <section id="generic-dataset-workflow" className="content-section documentation-section generic-workflow-documentation" aria-labelledby="generic-workflow-title">
-    <SectionHeader number="07 — GENERIC DATASETS" title="Bring a schema; let the evidence gates decide what follows." intro="The generic workflow accepts declared, domain-specific measurements and a separate event stream. Passing upload validation establishes format compatibility—not causal identifiability or a usable intervention model." />
+    <SectionHeader number="07 — GENERIC DATASETS" title="Describe your data before analysis." intro="The generic workflow accepts measurements described by a dataset specification and an optional, separate event stream. A successful upload means the file matches that description; it does not mean a causal effect is identifiable or a simulation is supported." />
     <nav className="workflow-toc generic-workflow-toc" aria-label="Generic dataset workflow contents"><b>ON THIS PAGE</b><a href="#generic-preparation"><span>01</span>Prepare files and schema</a><a href="#generic-roles"><span>02</span>Types and roles</a><a href="#generic-journey"><span>03</span>Analysis journey</a><a href="#generic-restrictions"><span>04</span>Analysis limits</a></nav>
 
     <section id="generic-preparation" className="generic-subsection">

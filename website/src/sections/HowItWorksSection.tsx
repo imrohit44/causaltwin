@@ -78,7 +78,7 @@ const stages: WorkflowStageData[] = [
 
 export default function HowItWorksSection() {
   return <section id="how-it-works" className="content-section documentation-section workflow-documentation" aria-labelledby="how-title">
-    <SectionHeader number="02 — WORKFLOW" title="Each stage adds a different kind of evidence." intro="CausalTwin’s routes share provenance, but they do not collapse observation, formal identification, model-based prediction, and simulator experiments into one result." />
+    <SectionHeader number="02 — WORKFLOW" title="Each stage adds a different kind of evidence." intro="A dataset can move through several analysis steps, but each answers a different question. CausalTwin keeps observations, identification, model-based predictions, and simulator experiments separate in its reports." />
     <nav className="workflow-toc" aria-label="How it works table of contents"><b>ON THIS PAGE</b>{stages.map((stage, index) => <a key={stage.id} href={`#${stage.id}`}><span>{String(index + 1).padStart(2, '0')}</span>{stage.title}</a>)}</nav>
     <div className="workflow-sequence" aria-label="Data and analysis workflow"><span><Database size={15}/> Measurements</span><ArrowRight size={14}/><span><Network size={15}/> Discovery graph</span><ArrowRight size={14}/><span><ShieldCheck size={15}/> Supported next step</span><ArrowDown className="sequence-down" size={14}/><span className="sequence-parallel">Events remain a separate timestamped stream</span></div>
     <InfoCallout label="One API boundary, distinct data path" >
