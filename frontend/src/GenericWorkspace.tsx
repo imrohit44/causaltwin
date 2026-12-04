@@ -1,0 +1,461 @@
+import { useMemo, useState, type ComponentType } from 'react';
+import { AlertTriangle, CheckCircle2, CircleHelp, Database, LoaderCircle, Upload } from 'lucide-react';
+import {
+  apiErrorMessage,
+  discoverGenericDataset,
+  estimateGenericEffect,
+  ingestGenericCsv,
+  recommendGenericIntervention,
+  simulateGenericIntervention,
+  type DatasetSpecification,
+  type GenericEffectResponse,
+  type GenericIngestionResponse,
+  type GenericInvestigationResponse,
+  type GenericRecommendationResponse,
+  type GenericSimulationResponse,
+  type GraphEdge,
+  type VariableSpecification,
+} from './api/generic';
+
+type GraphComponent = ComponentType<{ variables: string[]; edges: GraphEdge[]; backgroundKnowledge: boolean }>;
+
+const label = (value: string) => value.replace(/_/g, ' ').replace(/\b\w/g, letter => letter.toUpperCase());
+const num = (value: string, name: string): number => {
+  if (value.trim() === '') throw new Error(`${name} is required.`);
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed)) throw new Error(`${name} must be a finite number.`);
+  return parsed;
+};
+const display = (value: unknown) => typeof value === 'number' ? value.toFixed(4) : '—';
+
+async function csvHeaders(file: File): Promise<string[]> {
+  const text = (await file.slice(0, 128 * 1024).text()).replace(/^\uFEFF/, '');
+  const fields: string[] = [];
+  let field = '';
+  let quoted = false;
+  for (let index = 0; index < text.length; index += 1) {
+    const char = text[index];
+    if (char === '"') {
+      if (quoted && text[index + 1] === '"') { field += '"'; index += 1; }
+      else quoted = !quoted;
+    } else if (char === ',' && !quoted) {
+      fields.push(field); field = '';
+    } else if ((char === '\n' || char === '\r') && !quoted) {
+      fields.push(field); return fields;
+    } else field += char;
+  }
+  if (quoted) throw new Error('The CSV header has an unclosed quoted field.');
+  fields.push(field);
+  return fields;
+}
+
+function blankSpecification(headers: string[]): DatasetSpecification {
+  return {
+    identifier: 'uploaded_dataset',
+    version: '1.0',
+    domain_identifier: 'custom_domain',
+    variables: headers.filter(Boolean).map(identifier => ({
+      identifier,
+      display_name: label(identifier),
+      roles: ['observed'],
+      data_type: 'continuous',
+      required: true,
+      discovery_eligible: false,
+      estimation_eligible: false,
+      intervention_eligible: false,
+    })),
+    time: null,
+    events: null,
+    metadata: {},
+    domain_config: {},
+  } as DatasetSpecification;
+}
+
+function orderedTime(specification: DatasetSpecification | undefined): boolean {
+  const time = specification?.time;
+  return Boolean(time && (time.use_index || time.timestamp_column) && time.ordering_policy !== 'unordered');
+}
+
+function currentEffectKey(
+  investigationId: string | undefined,
+  treatment: string,
+  outcome: string,
+  target: string,
+  baseline: string,
+  singleRegime: boolean,
+  temporal: boolean,
+  window: { start_row: number; end_row: number } | undefined,
+): string {
+  return JSON.stringify([investigationId, treatment, outcome, target, baseline, singleRegime, temporal, window]);
+}
+
+export default function GenericWorkspace({ CausalGraph }: { CausalGraph: GraphComponent }) {
+  const [file, setFile] = useState<File | null>(null);
+  const [specText, setSpecText] = useState('');
+  const [dataset, setDataset] = useState<GenericIngestionResponse | null>(null);
+  const [selectedVariables, setSelectedVariables] = useState<string[]>([]);
+  const [method, setMethod] = useState<'fci_kci' | 'pc_fisherz'>('fci_kci');
+  const [treatment, setTreatment] = useState('');
+  const [outcome, setOutcome] = useState('');
+  const [windowEnabled, setWindowEnabled] = useState(false);
+  const [windowStart, setWindowStart] = useState('0');
+  const [windowEnd, setWindowEnd] = useState('');
+  const [seed, setSeed] = useState('42');
+  const [maxSamples, setMaxSamples] = useState('400');
+  const [investigation, setInvestigation] = useState<GenericInvestigationResponse | null>(null);
+  const [effect, setEffect] = useState<GenericEffectResponse | null>(null);
+  const [effectKey, setEffectKey] = useState('');
+  const [targetValue, setTargetValue] = useState('');
+  const [baselineValue, setBaselineValue] = useState('');
+  const [singleRegimeConfirmed, setSingleRegimeConfirmed] = useState(false);
+  const [temporalContinuityConfirmed, setTemporalContinuityConfirmed] = useState(false);
+  const [simulation, setSimulation] = useState<GenericSimulationResponse | null>(null);
+  const [recommendation, setRecommendation] = useState<GenericRecommendationResponse | null>(null);
+  const [candidateText, setCandidateText] = useState('');
+  const [goal, setGoal] = useState<'AT_MOST' | 'AT_LEAST'>('AT_MOST');
+  const [threshold, setThreshold] = useState('');
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+
+  const spec = dataset?.specification;
+  const variableMap = useMemo(() => new Map((spec?.variables ?? []).map(variable => [variable.identifier, variable])), [spec]);
+  const eligibleVariables = (spec?.variables ?? []).filter(variable => variable.discovery_eligible && !variable.roles.includes('ignored'));
+  const outcomeVariables = (spec?.variables ?? []).filter(variable => variable.roles.includes('outcome'));
+  const treatmentVariables = (spec?.variables ?? []).filter(variable => variable.roles.includes('actionable') && variable.intervention_eligible);
+  const temporalAvailable = orderedTime(spec);
+  const validSelected = selectedVariables.map(name => variableMap.get(name)).filter((value): value is VariableSpecification => Boolean(value));
+  const methodTypesSupported = validSelected.every(variable => method === 'fci_kci'
+    ? ['continuous', 'binary'].includes(variable.data_type)
+    : variable.data_type === 'continuous');
+  const activeWindow = investigation?.window;
+  const effectiveWindow = activeWindow && (activeWindow.start_row !== 0 || activeWindow.end_row !== dataset?.row_count)
+    ? { start_row: activeWindow.start_row, end_row: activeWindow.end_row }
+    : undefined;
+  const formKey = currentEffectKey(
+    investigation?.investigation_id ?? undefined, treatment, outcome, targetValue, baselineValue,
+    singleRegimeConfirmed, temporalContinuityConfirmed, effectiveWindow,
+  );
+  const effectIsCurrent = Boolean(effect && effectKey === formKey);
+  const graphEdges = investigation?.graph?.edges ?? effect?.graph?.edges ?? [];
+  const graphFullyDirected = graphEdges.every(edge => edge.source_endpoint === 'TAIL' && edge.target_endpoint === 'ARROW');
+  const graphHasBackgroundRules = Boolean(investigation?.discovery_configuration?.background_constraints_enabled);
+  const graphTypesSupported = (investigation?.selected_variables ?? []).every(variable =>
+    ['continuous', 'binary'].includes(variable.data_type) && variableMap.get(variable.identifier)?.estimation_eligible,
+  );
+  const simulationPrecheck = effectIsCurrent
+    && effect?.identification?.status === 'IDENTIFIED'
+    && effect?.estimation?.status === 'ESTIMATED'
+    && graphEdges.length > 0
+    && graphFullyDirected
+    && !graphHasBackgroundRules
+    && graphTypesSupported;
+  const simulationsEnabled = simulationPrecheck && singleRegimeConfirmed
+    && Number.isFinite(Number(targetValue)) && targetValue.trim() !== ''
+    && Number.isFinite(Number(baselineValue)) && baselineValue.trim() !== '';
+  const makeTemplate = async () => {
+    if (!file) { setError('Choose a CSV file first.'); return; }
+    try {
+      const headers = await csvHeaders(file);
+      if (headers.length === 0 || headers.some(header => !header.trim())) throw new Error('Every CSV header must have a name.');
+      setSpecText(JSON.stringify(blankSpecification(headers), null, 2));
+      setNotice('Blank schema created from the CSV headers. Data types are placeholders; verify each type and explicitly enable discovery, outcome, and intervention roles before upload.');
+      setError('');
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+  };
+
+  const upload = async () => {
+    if (!file) { setError('Choose a CSV file.'); return; }
+    let parsed: DatasetSpecification;
+    try {
+      parsed = JSON.parse(specText) as DatasetSpecification;
+      if (!parsed || !Array.isArray(parsed.variables)) throw new Error('DatasetSpec JSON must include a variables array.');
+    } catch (reason) { setError(reason instanceof SyntaxError ? 'DatasetSpec must be valid JSON.' : apiErrorMessage(reason)); return; }
+    setBusy('upload'); setError(''); setNotice('');
+    try {
+      const treatmentChoice = parsed.variables.find(variable => variable.roles?.includes('actionable') && variable.intervention_eligible)?.identifier;
+      const outcomeChoice = parsed.variables.find(variable => variable.roles?.includes('outcome'))?.identifier;
+      const result = await ingestGenericCsv(file, specText, {
+        selectedTreatment: treatmentChoice,
+        selectedOutcome: outcomeChoice,
+        discoveryMethod: method,
+      });
+      setDataset(result);
+      setSelectedVariables(result.specification.variables.filter(variable => variable.discovery_eligible && !variable.roles.includes('ignored')).map(variable => variable.identifier));
+      setTreatment(result.specification.variables.find(variable => variable.roles.includes('actionable') && variable.intervention_eligible)?.identifier ?? '');
+      setOutcome(result.specification.variables.find(variable => variable.roles.includes('outcome'))?.identifier ?? '');
+      setWindowEnabled(false); setWindowStart('0'); setWindowEnd(String(result.row_count));
+      setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
+      setSingleRegimeConfirmed(false); setTemporalContinuityConfirmed(false);
+      setNotice(`Registered ${result.filename} as dataset ${result.dataset_id}.`);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const selectFile = (fileValue: File | null) => {
+    setFile(fileValue); setDataset(null); setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
+    setSpecText(''); setSelectedVariables([]); setTreatment(''); setOutcome(''); setSingleRegimeConfirmed(false); setTemporalContinuityConfirmed(false); setError(''); setNotice('');
+  };
+
+  const discover = async () => {
+    if (!dataset) return;
+    setBusy('discovery'); setError(''); setNotice(''); setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
+    try {
+      const start = windowEnabled ? num(windowStart, 'Window start row') : undefined;
+      const end = windowEnabled ? num(windowEnd, 'Window end row') : undefined;
+      if (windowEnabled && (!Number.isInteger(start) || !Number.isInteger(end) || start! < 0 || end! <= start! || end! > dataset.row_count)) {
+        throw new Error(`Choose a half-open row window within 0–${dataset.row_count}.`);
+      }
+      const result = await discoverGenericDataset(dataset.dataset_id, {
+        method,
+        selected_variables: selectedVariables,
+        alpha: 0.05,
+        max_samples: Number(maxSamples),
+        seed: Number(seed),
+        ...(windowEnabled ? { start_row: start, end_row: end } : {}),
+      });
+      setInvestigation(result);
+      if (!result.investigation_id) setNotice('Discovery returned an unsupported result; no investigation report was registered. Review the capability reasons below.');
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const windowBody = activeWindow && effectiveWindow
+    ? { start_row: effectiveWindow.start_row, end_row: effectiveWindow.end_row }
+    : {};
+  const estimate = async () => {
+    if (!dataset || !investigation?.investigation_id) return;
+    setBusy('effect'); setError(''); setNotice(''); setSimulation(null); setRecommendation(null);
+    try {
+      const target = targetValue.trim() ? num(targetValue, 'Target value') : undefined;
+      const baseline = baselineValue.trim() ? num(baselineValue, 'Baseline value') : undefined;
+      const result = await estimateGenericEffect(dataset.dataset_id, {
+        investigation_id: investigation.investigation_id,
+        treatment,
+        outcome,
+        ...(target !== undefined ? { target_value: target } : {}),
+        ...(baseline !== undefined ? { baseline_value: baseline } : {}),
+        ...windowBody,
+        single_regime_confirmed: singleRegimeConfirmed,
+        temporal_continuity_confirmed: temporalContinuityConfirmed,
+      });
+      setEffect(result); setEffectKey(formKey);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const simulate = async () => {
+    if (!dataset || !investigation?.investigation_id || !simulationsEnabled) return;
+    setBusy('simulation'); setError(''); setNotice('');
+    try {
+      const result = await simulateGenericIntervention(dataset.dataset_id, {
+        investigation_id: investigation.investigation_id, treatment, outcome,
+        target_value: num(targetValue, 'Target value'), baseline_value: num(baselineValue, 'Baseline value'),
+        ...windowBody, single_regime_confirmed: singleRegimeConfirmed, temporal_continuity_confirmed: temporalContinuityConfirmed,
+      });
+      setSimulation(result);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const recommend = async () => {
+    if (!dataset || !investigation?.investigation_id || !simulationsEnabled) return;
+    setBusy('recommendation'); setError(''); setNotice('');
+    try {
+      const candidates = candidateText.split(/[\s,;]+/).filter(Boolean).map(value => Number(value));
+      if (!candidates.length || candidates.length > 25 || candidates.some(value => !Number.isFinite(value))) {
+        throw new Error('Enter 1–25 finite candidate values, separated by commas or spaces.');
+      }
+      if (new Set(candidates).size !== candidates.length) throw new Error('Candidate values must not contain duplicates.');
+      const result = await recommendGenericIntervention(dataset.dataset_id, {
+        investigation_id: investigation.investigation_id, treatment, outcome,
+        baseline_value: num(baselineValue, 'Baseline value'), candidate_values: candidates,
+        goal, outcome_threshold: num(threshold, 'Outcome threshold'),
+        ...windowBody, single_regime_confirmed: singleRegimeConfirmed, temporal_continuity_confirmed: temporalContinuityConfirmed,
+      });
+      setRecommendation(result);
+    } catch (reason) { setError(apiErrorMessage(reason)); }
+    finally { setBusy(''); }
+  };
+
+  const changeAnalysis = (change: () => void) => {
+    change(); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
+  };
+  const changeDiscovery = (change: () => void) => {
+    change(); setInvestigation(null); setEffect(null); setEffectKey(''); setSimulation(null); setRecommendation(null);
+    setSingleRegimeConfirmed(false); setTemporalContinuityConfirmed(false);
+  };
+
+  return <section className="generic-workspace">
+    <div className="source-strip"><b>Generic dataset workflow</b> · uploaded observations stay separate from the built-in factory simulator.</div>
+    {error && <div className="error" role="alert"><AlertTriangle size={16}/><span>{error}</span><button onClick={() => setError('')}>Dismiss</button></div>}
+    {notice && <div className="generic-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
+
+    <section className="card generic-step">
+      <div className="card-head"><div><span className="section-kicker">1 · DATASET</span><h2>Upload a CSV and describe its schema</h2></div><Database size={18}/></div>
+      <div className="generic-upload-row">
+        <label className="primary upload-select"><Upload size={15}/>{file ? 'Choose another CSV' : 'Choose CSV'}<input type="file" accept=".csv,text/csv" onChange={event => selectFile(event.target.files?.[0] ?? null)}/></label>
+        {file && <span className="muted">{file.name} · {(file.size / 1024).toFixed(1)} KB</span>}
+        <button className="outline" onClick={makeTemplate} disabled={!file || Boolean(busy)}>Create a blank schema template</button>
+      </div>
+      <p className="muted">The server accepts CSVs up to 10 MB and 100,000 rows, and requires at least 30 observations. CSV headers must be stable identifiers. No file is sent outside this local application.</p>
+      <label className="generic-spec-label">DatasetSpec JSON<textarea className="generic-spec-editor" value={specText} onChange={event => setSpecText(event.target.value)} placeholder="Paste or generate an explicit DatasetSpec JSON object." spellCheck={false}/></label>
+      <p className="generic-caution"><CircleHelp size={14}/>The blank template includes CSV headers as measured variables, marks them observed, and uses continuous as a placeholder type. Review every type. Discovery eligibility, outcome role, actionability, and intervention eligibility remain disabled until explicitly declared. If a header is a timestamp, remove it from variables and declare it under time.timestamp_column.</p>
+      <button className="primary" onClick={upload} disabled={!file || !specText.trim() || Boolean(busy)}>{busy === 'upload' ? <><LoaderCircle size={15} className="spin"/> Validating and registering…</> : 'Validate and load generic dataset'}</button>
+    </section>
+
+    {dataset && <>
+      <section className="card generic-step">
+        <div className="card-head"><div><span className="section-kicker">REGISTERED DATASET · USER UPLOAD</span><h2>{dataset.filename}</h2></div><span className="badge neutral">{dataset.dataset_id}</span></div>
+        <div className="generic-summary"><span><b>{dataset.row_count.toLocaleString()}</b> rows</span><span><b>{dataset.column_count}</b> columns</span><span><b>{dataset.validation.status}</b> validation</span><span><b>{dataset.specification.identifier}</b> spec v{dataset.specification.version}</span></div>
+        <p className="fingerprint">Dataset fingerprint <code>{dataset.dataset_fingerprint}</code></p>
+        {dataset.validation.warnings.length > 0 && <div className="generic-warning"><b>Validation warnings</b><ul>{dataset.validation.warnings.map((warning, index) => <li key={index}>{String(warning.message ?? warning.code ?? JSON.stringify(warning))}</li>)}</ul></div>}
+        {dataset.validation.unmapped_columns.length > 0 && <p className="muted">Unmapped CSV columns are preserved in the uploaded dataset: {dataset.validation.unmapped_columns.map(label).join(', ')}.</p>}
+        <div className="generic-subhead"><h3>Declared variables and roles</h3><span>Eligibility comes from the DatasetSpec you supplied.</span></div>
+        <div className="table-wrap"><table><thead><tr><th>Variable</th><th>Type</th><th>Roles</th><th>Unit / validation</th><th>Eligible operations</th></tr></thead><tbody>
+          {dataset.declared_variables.map(variable => <tr key={variable.identifier}><td><b>{variable.display_name}</b><small>{variable.identifier}</small></td><td>{variable.data_type}</td><td>{variable.roles.map(label).join(', ')}</td><td>{variable.unit ?? '—'}{variable.validation && <small>{variable.validation.minimum !== undefined ? `min ${variable.validation.minimum}` : ''}{variable.validation.maximum !== undefined ? ` · max ${variable.validation.maximum}` : ''}{variable.validation.allowed_values ? ` · allowed ${variable.validation.allowed_values.join(', ')}` : ''}</small>}</td><td>{[
+            variable.discovery_eligible && 'discovery', variable.estimation_eligible && 'estimation', variable.intervention_eligible && 'intervention',
+          ].filter(Boolean).join(', ') || 'none declared'}</td></tr>)}
+        </tbody></table></div>
+        <div className="generic-subhead"><h3>Capability assessment</h3><span>{dataset.capability_assessment.scope_note}</span></div>
+        <div className="capability-grid">{Object.entries(dataset.capability_assessment.operations).map(([operation, capability]) => <article key={operation} className={`capability ${capability.status.toLowerCase()}`}><b>{label(operation)}</b><span>{label(capability.status)}</span>{capability.reasons.map((reason, index) => <small key={index}>{reason}</small>)}</article>)}</div>
+        {dataset.unsupported_operations_or_missing_evidence.length > 0 && <details><summary>Unsupported operations and missing evidence</summary><ul>{dataset.unsupported_operations_or_missing_evidence.map((item, index) => <li key={index}><b>{label(item.operation)} · {label(item.status)}</b> — {item.reasons.join('; ')}</li>)}</ul></details>}
+        <p className="muted">Timestamp availability: {JSON.stringify(dataset.timestamp_availability)}. Event ingestion: {dataset.event_ingestion.status}{dataset.event_ingestion.reason ? ` · ${dataset.event_ingestion.reason}` : ''}. Upload validation checks structure and values; it does not establish causal identifiability, sufficient sample support, or model validity.</p>
+        <div className="table-wrap"><table><thead><tr><th>Row</th>{dataset.columns.map(column => <th key={column}>{label(column)}</th>)}</tr></thead><tbody>{dataset.preview.slice(0, 8).map((row, index) => <tr key={index}><td>{index}</td>{dataset.columns.map(column => <td key={column}>{String(row[column] ?? '—')}</td>)}</tr>)}</tbody></table></div>
+        <details><summary>Full ingestion response and provenance</summary><pre className="json">{JSON.stringify(dataset, null, 2)}</pre></details>
+      </section>
+
+      <section className="card generic-step">
+        <div className="card-head"><div><span className="section-kicker">2 · ANALYSIS SETUP</span><h2>Choose variables and a discovery method</h2></div></div>
+        <div className="form-grid">
+          <label>Discovery method<select value={method} onChange={event => changeDiscovery(() => setMethod(event.target.value as typeof method))}><option value="fci_kci">FCI / KCI · allows latent confounding; directions may remain unresolved</option><option value="pc_fisherz">PC / Fisher-Z · assumes causal sufficiency</option></select></label>
+          <label>Outcome role<select value={outcome} onChange={event => changeAnalysis(() => setOutcome(event.target.value))}><option value="">Select declared outcome</option>{outcomeVariables.map(variable => <option key={variable.identifier} value={variable.identifier}>{variable.display_name}</option>)}</select></label>
+          <label>Actionable treatment<select value={treatment} onChange={event => changeAnalysis(() => setTreatment(event.target.value))}><option value="">Select eligible treatment</option>{treatmentVariables.map(variable => <option key={variable.identifier} value={variable.identifier}>{variable.display_name}</option>)}</select></label>
+          <label>Discovery sample cap<input type="number" min={10} step={1} value={maxSamples} onChange={event => changeDiscovery(() => setMaxSamples(event.target.value))}/><small>Backend minimum: 10. The configured cap applies to discovery.</small></label>
+          <label>Sampling seed<input type="number" min={0} step={1} value={seed} onChange={event => changeDiscovery(() => setSeed(event.target.value))}/></label>
+          <label>Analysis alpha<input type="number" value="0.05" readOnly/><small>Current generic API uses α = 0.05.</small></label>
+        </div>
+        {eligibleVariables.length === 0 ? <div className="generic-warning">No variables are currently discovery-eligible. Edit the DatasetSpec and upload the dataset again; eligibility is never inferred from column names.</div> : <div className="generic-variable-picker"><b>Variables included in discovery</b>{eligibleVariables.map(variable => <label key={variable.identifier}><input type="checkbox" checked={selectedVariables.includes(variable.identifier)} onChange={event => changeDiscovery(() => setSelectedVariables(current => event.target.checked ? [...current, variable.identifier] : current.filter(name => name !== variable.identifier)))}/><span>{variable.display_name} <small>{variable.data_type} · {variable.roles.join(', ')}</small></span></label>)}</div>}
+        {selectedVariables.length > 0 && !methodTypesSupported && <div className="generic-warning">{method === 'fci_kci' ? 'FCI/KCI accepts declared continuous and binary variables only.' : 'PC/Fisher-Z accepts declared continuous variables only.'} Change the method or selected variables; categories and counts are not encoded automatically.</div>}
+        {temporalAvailable && <div className="generic-window"><label><input type="checkbox" checked={windowEnabled} onChange={event => changeDiscovery(() => setWindowEnabled(event.target.checked))}/> Limit discovery to a row window</label>{windowEnabled && <div className="form-grid"><label>Start row (inclusive)<input type="number" min={0} max={dataset.row_count - 1} value={windowStart} onChange={event => changeDiscovery(() => setWindowStart(event.target.value))}/></label><label>End row (exclusive)<input type="number" min={1} max={dataset.row_count} value={windowEnd} onChange={event => changeDiscovery(() => setWindowEnd(event.target.value))}/></label></div>}<small>The DatasetSpec declares ordered time metadata. Window selection does not itself establish temporal causal direction.</small></div>}
+        <button className="primary" disabled={Boolean(busy) || selectedVariables.length < 2 || !methodTypesSupported || !Number.isInteger(Number(maxSamples)) || Number(maxSamples) < 10 || !Number.isInteger(Number(seed)) || Number(seed) < 0} onClick={discover}>{busy === 'discovery' ? <><LoaderCircle size={15} className="spin"/> Discovering…</> : 'Discover possible relationships'}</button>
+      </section>
+
+      {investigation && <section className="card generic-step">
+        <div className="card-head"><div><span className="section-kicker">3 · DISCOVERY RESULT</span><h2>Discovered graph</h2></div><span className={`badge ${investigation.status === 'SUCCESS' ? 'good' : 'warn'}`}>{label(investigation.status)}</span></div>
+        {investigation.investigation_id && <p className="fingerprint">Investigation <code>{investigation.investigation_id}</code> · dataset <code>{investigation.dataset_id}</code> · spec v{investigation.specification_version}</p>}
+        {investigation.graph ? <><p className="muted">{investigation.method === 'fci_kci' ? 'FCI/KCI · latent confounding is allowed; the PAG may retain unresolved endpoints.' : 'PC/Fisher-Z · relies on causal sufficiency; returned CPDAG edges may remain undirected.'} The graph is observational and is not causal proof.</p><CausalGraph variables={investigation.graph.variables} edges={investigation.graph.edges} backgroundKnowledge={Boolean(investigation.discovery_configuration?.background_constraints_enabled)}/><div className="generic-subhead"><h3>Discovery setup</h3></div><p className="muted">Selected: {investigation.selected_variables.map(variable => `${variable.display_name} (${variable.data_type}${variable.unit ? `, ${variable.unit}` : ''})`).join(' · ')}. Window: rows {investigation.window.start_row}–{investigation.window.end_row}. Method: {investigation.method}.</p><ul className="generic-reasons">{[...(investigation.assumptions ?? []), ...(investigation.capability_warnings ?? []), ...(investigation.limitations ?? [])].map((item, index) => <li key={index}>{item}</li>)}</ul></> : <div className="generic-warning">No graph was returned. {investigation.capability_warnings?.join(' ') ?? 'The requested discovery configuration is unsupported.'}</div>}
+        <details><summary>Full discovery report and endpoint provenance</summary><pre className="json">{JSON.stringify(investigation, null, 2)}</pre></details>
+      </section>}
+
+      {investigation?.investigation_id && <>
+        <section className="card generic-step">
+          <div className="card-head"><div><span className="section-kicker">4 · OBSERVATIONAL EFFECT ANALYSIS</span><h2>Can the effect be identified and estimated?</h2></div></div>
+          {(!outcome || !treatment) && <div className="generic-warning">Select a variable explicitly declared as an outcome and an intervention-eligible actionable treatment.</div>}
+          <VariableSummary variable={variableMap.get(treatment)} title="Treatment"/>
+          <VariableSummary variable={variableMap.get(outcome)} title="Outcome"/>
+          <div className="form-grid">
+            <label>Target treatment value<input type="number" step="any" value={targetValue} onChange={event => changeAnalysis(() => setTargetValue(event.target.value))} placeholder="Leave blank to run identification only"/></label>
+            <label>Baseline treatment value<input type="number" step="any" value={baselineValue} onChange={event => changeAnalysis(() => setBaselineValue(event.target.value))} placeholder="Optional for continuous treatments"/></label>
+          </div>
+          {targetValue.trim() !== '' && <ConfirmationControls singleRegime={singleRegimeConfirmed} setSingleRegime={value => changeAnalysis(() => setSingleRegimeConfirmed(value))} temporalAvailable={temporalAvailable} temporal={temporalContinuityConfirmed} setTemporal={value => changeAnalysis(() => setTemporalContinuityConfirmed(value))}/ >}
+          <p className="muted">This endpoint separates graph-based identification from estimation using observed data. A returned estimate is observational and depends on the stated graph and assumptions.</p>
+          <button className="primary" disabled={Boolean(busy) || !treatment || !outcome || treatment === outcome} onClick={estimate}>{busy === 'effect' ? <><LoaderCircle size={15} className="spin"/> Checking identification and estimation…</> : 'Analyze selected effect'}</button>
+          {effect && <EffectResult result={effect} current={effectIsCurrent}/>}
+        </section>
+
+        <section className="card generic-step">
+          <div className="card-head"><div><span className="section-kicker">5 · MODEL-BASED WHAT-IF</span><h2>Simulate a treatment value</h2></div></div>
+          <p className="generic-caution"><CircleHelp size={14}/>Model-based simulation from observationally fitted mechanisms. This is not an executed intervention or a verified real-world causal effect. The provider does not estimate parameter or graph uncertainty.</p>
+          {!simulationPrecheck && <p className="muted">Simulation is enabled only after the backend reports an identified effect and a supported estimate, with a fully directed graph and supported declared mechanisms. The simulation provider performs its own final checks and may still abstain.</p>}
+          {simulationPrecheck && !singleRegimeConfirmed && <p className="generic-warning">Confirm that this analysis window represents one consistent operating regime before running the model-based simulation.</p>}
+          <button className="primary" disabled={Boolean(busy) || !simulationsEnabled} onClick={simulate}>{busy === 'simulation' ? <><LoaderCircle size={15} className="spin"/> Fitting and simulating…</> : 'Run what-if simulation'}</button>
+          {simulation && <SimulationResult result={simulation}/>}
+        </section>
+
+        <section className="card generic-step">
+          <div className="card-head"><div><span className="section-kicker">6 · CONSTRAINED CANDIDATE SEARCH</span><h2>Recommend among supplied candidates</h2></div></div>
+          <p className="generic-caution"><CircleHelp size={14}/>Investigative model output only; never treat this result as an operational command. “Lowest cost” means the lowest numeric distance among the values you provide, not a financial or operating cost and not a global optimum.</p>
+          <div className="form-grid">
+            <label>Candidate treatment values<input value={candidateText} onChange={event => setCandidateText(event.target.value)} placeholder="e.g. 0.2, 0.5, 0.8"/><small>Provide 1–25 explicit finite values. No values are generated automatically.{variableMap.get(treatment)?.data_type === 'binary' ? ' Binary treatments accept only the declared 0/1 values; no interpolation.' : ''}</small></label>
+            <label>Outcome goal<select value={goal} onChange={event => setGoal(event.target.value as typeof goal)}><option value="AT_MOST">At most threshold</option><option value="AT_LEAST">At least threshold</option></select></label>
+            <label>Outcome threshold<input type="number" step="any" value={threshold} onChange={event => setThreshold(event.target.value)}/></label>
+          </div>
+          <button className="outline" disabled={Boolean(busy) || !simulationsEnabled || !candidateText.trim() || !threshold.trim()} onClick={recommend}>{busy === 'recommendation' ? <><LoaderCircle size={15} className="spin"/> Evaluating supplied candidates…</> : 'Evaluate and rank candidates'}</button>
+          {recommendation && <RecommendationResult result={recommendation}/>}
+        </section>
+      </>}
+    </>}
+  </section>;
+}
+
+function VariableSummary({ variable, title }: { variable?: VariableSpecification; title: string }) {
+  if (!variable) return null;
+  return <div className="variable-summary"><b>{title}: {variable.display_name}</b><span>{variable.identifier} · {variable.data_type}{variable.unit ? ` · ${variable.unit}` : ''}</span><small>Roles: {variable.roles.join(', ')} · intervention eligible: {variable.intervention_eligible ? 'yes' : 'no'}{variable.validation?.minimum !== undefined ? ` · min ${variable.validation.minimum}` : ''}{variable.validation?.maximum !== undefined ? ` · max ${variable.validation.maximum}` : ''}</small></div>;
+}
+
+function ConfirmationControls({ singleRegime, setSingleRegime, temporalAvailable, temporal, setTemporal }: { singleRegime: boolean; setSingleRegime: (value: boolean) => void; temporalAvailable: boolean; temporal: boolean; setTemporal: (value: boolean) => void }) {
+  return <div className="generic-confirmations"><label><input type="checkbox" checked={singleRegime} onChange={event => setSingleRegime(event.target.checked)}/><span><b>Confirm one consistent operating regime</b><small>This records your assumption; it does not verify that the selected window is stationary.</small></span></label>{temporalAvailable && <label><input type="checkbox" checked={temporal} onChange={event => setTemporal(event.target.checked)}/><span><b>Confirm temporal continuity</b><small>Use only if the selected ordered observations support this assumption.</small></span></label>}</div>;
+}
+
+function EffectResult({ result, current }: { result: GenericEffectResponse; current: boolean }) {
+  const interval = result.effect?.ci_lower != null && result.effect?.ci_upper != null
+    ? ` · interval ${display(result.effect.ci_lower)} to ${display(result.effect.ci_upper)}` : '';
+  return <div className="generic-result">
+    {!current && <div className="generic-warning">Analysis inputs changed after this result. Run the effect analysis again before using it to enable simulation.</div>}
+    <div className="generic-result-head"><b>Identification</b><span className={`badge ${result.identification.status === 'IDENTIFIED' ? 'good' : 'warn'}`}>{result.identification.status}</span><b>Estimation</b><span className={`badge ${result.estimation.status === 'ESTIMATED' ? 'good' : 'warn'}`}>{result.estimation.status}</span></div>
+    {result.effect && <div className="generic-estimate"><b>Observational estimate: {display(result.effect.estimated_effect)} {result.effect.effect_unit ?? ''}{interval}</b><small>Estimated using observed data under the returned graph and assumptions; no intervention was executed.</small></div>}
+    {result.identification.reasoning?.length ? <ReasonList title="Identification explanation" items={result.identification.reasoning}/> : null}
+    {result.estimation.reason && <p className="generic-warning">Estimation: {result.estimation.reason}</p>}
+    {result.adjustment_set?.length > 0 && <p className="muted">Adjustment set: {result.adjustment_set.map(label).join(', ')}</p>}
+    {result.support_and_positivity && <details><summary>Support and positivity diagnostics</summary><pre className="json">{JSON.stringify(result.support_and_positivity, null, 2)}</pre></details>}
+    <ReasonList title="Assumptions and limitations" items={[...result.assumptions, ...result.limitations]}/>
+    <details><summary>Full effect report and provenance</summary><pre className="json">{JSON.stringify(result, null, 2)}</pre></details>
+  </div>;
+}
+
+function SimulationResult({ result }: { result: GenericSimulationResponse }) {
+  return <div className={`generic-result ${result.status === 'SIMULATED' ? 'result-ok' : 'result-warn'}`}>
+    <div className="generic-result-head"><b>Simulation status</b><span className={`badge ${result.status === 'SIMULATED' ? 'good' : 'warn'}`}>{result.status}</span></div>
+    {result.status === 'SIMULATED' && result.baseline_outcome && result.intervention_outcome && <div className="generic-summary simulation-summary"><span>Baseline outcome mean <b>{display(result.baseline_outcome.mean)} {result.outcome_unit ?? ''}</b></span><span>Intervention outcome mean <b>{display(result.intervention_outcome.mean)} {result.outcome_unit ?? ''}</b></span><span>Difference <b>{display(result.estimated_difference)} {result.estimated_difference_unit ?? ''}</b></span></div>}
+    {result.reasons?.length > 0 && <ReasonList title="Why simulation did not run" items={result.reasons}/>}
+    <p className="muted">Model-based simulation from observationally fitted mechanisms; no intervention was executed. The paired simulation spread is not a confidence interval.</p>
+    {result.mechanisms?.length > 0 && <MechanismSummary mechanisms={result.mechanisms}/>}
+    <ReasonList title="Assumptions and limitations" items={[...(result.assumptions ?? []), ...(result.limitations ?? [])]}/>
+    <details><summary>Full simulation report and provenance</summary><pre className="json">{JSON.stringify(result, null, 2)}</pre></details>
+  </div>;
+}
+
+function RecommendationResult({ result }: { result: GenericRecommendationResponse }) {
+  return <div className={`generic-result ${result.status === 'RECOMMENDED' ? 'result-ok' : 'result-warn'}`}>
+    <div className="generic-result-head"><b>Recommendation status</b><span className={`badge ${result.status === 'RECOMMENDED' ? 'good' : 'warn'}`}>{result.status}</span></div>
+    <p className="muted">Requested goal: {result.goal === 'AT_MOST' ? 'at most' : 'at least'} {display(result.outcome_threshold)} {result.outcome_unit ?? ''}.</p>
+    {result.status === 'RECOMMENDED' && result.selected_candidate && <div className="generic-recommended"><b>Selected supplied candidate: {display(result.selected_candidate.candidate_value)} {result.treatment_unit ?? ''}</b><span>Predicted outcome mean {display(result.selected_candidate.predicted_outcome.mean)} {result.outcome_unit ?? ''} · numeric-distance cost {display(result.selected_candidate.cost)} (rank {result.selected_candidate.cost_rank})</span></div>}
+    {result.status === 'NO_FEASIBLE_CANDIDATE' && <div className="generic-warning"><b>No supplied candidate met the requested goal.</b>{result.closest_candidate && <p>Closest evaluated candidate: {display(result.closest_candidate.candidate_value)} · {String(result.closest_candidate.reason ?? '')}</p>}</div>}
+    {result.status === 'ABSTAINED' && <ReasonList title="Why the recommendation abstained" items={result.abstention_reasons}/>}
+    <div className="table-wrap"><table><thead><tr><th>Value</th><th>Simulation</th><th>Goal met</th><th>Predicted outcome mean</th><th>Difference vs baseline</th><th>Distance cost / rank</th><th>Reason</th></tr></thead><tbody>{result.candidate_results.map(candidate => <tr key={candidate.candidate_value}><td>{display(candidate.candidate_value)} {result.treatment_unit ?? ''}</td><td>{candidate.simulation_status}</td><td>{candidate.feasible === null ? 'Not evaluated' : candidate.feasible ? 'Yes' : 'No'}</td><td>{display(candidate.predicted_outcome?.mean)} {result.outcome_unit ?? ''}</td><td>{display(candidate.estimated_difference_from_baseline)} {candidate.simulation_report?.estimated_difference_unit ?? ''}</td><td>{display(candidate.cost)} / {candidate.cost_rank}</td><td>{candidate.rejection_reasons.join('; ') || '—'}</td></tr>)}</tbody></table></div>
+    <p className="generic-caution">{result.policy_statement}</p>
+    <p className="muted">Cost: {result.cost_definition} Tie-break: {result.tie_breaker}</p>
+    {result.mechanisms.length > 0 && <MechanismSummary mechanisms={result.mechanisms}/>}
+    <ReasonList title="Assumptions and limitations" items={[...result.assumptions, ...result.limitations]}/>
+    <details><summary>Full recommendation report and provenance</summary><pre className="json">{JSON.stringify(result, null, 2)}</pre></details>
+  </div>;
+}
+
+function MechanismSummary({ mechanisms }: { mechanisms: Array<Record<string, unknown>> }) {
+  return <div className="mechanism-summary"><b>Fitted mechanism checks</b><ul>{mechanisms.map((mechanism, index) => {
+    const diagnostics = mechanism.diagnostics as Record<string, unknown> | undefined;
+    const detail = [
+      typeof diagnostics?.n_rows === 'number' ? `${diagnostics.n_rows} rows` : null,
+      typeof diagnostics?.condition_number === 'number' ? `condition ${display(diagnostics.condition_number)}` : null,
+      typeof diagnostics?.converged === 'boolean' ? `converged ${diagnostics.converged ? 'yes' : 'no'}` : null,
+      typeof diagnostics?.n_positive === 'number' && typeof diagnostics?.n_negative === 'number' ? `${diagnostics.n_positive} positive / ${diagnostics.n_negative} negative` : null,
+    ].filter(Boolean).join(' · ');
+    return <li key={index}><b>{label(String(mechanism.variable ?? 'Variable'))}</b> · {String(mechanism.method ?? 'method not reported')}{detail ? ` · ${detail}` : ''}{typeof mechanism.noise_assumption === 'string' ? <small>{mechanism.noise_assumption}</small> : null}</li>;
+  })}</ul></div>;
+}
+
+function ReasonList({ title, items }: { title: string; items: string[] }) {
+  if (!items.length) return null;
+  return <div className="generic-reasons-block"><b>{title}</b><ul className="generic-reasons">{items.map((item, index) => <li key={`${index}-${item}`}>{item}</li>)}</ul></div>;
+}
