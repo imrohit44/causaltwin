@@ -27,6 +27,7 @@ from causaltwin.mcp.session import SessionRegistry
 from causaltwin.scm.builder import SCMBuilder
 from causaltwin.scm.estimator import CausalEffectEstimator
 from causaltwin.scm.identifier import InterventionIdentifier
+from causaltwin.simulation import FittedDAGSimulationProvider
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
 from causaltwin.generic_ingestion import (
     GenericIngestionError,
@@ -124,6 +125,37 @@ class GenericEffectRequest(BaseModel):
             value = getattr(self, name)
             if value is not None and not math.isfinite(float(value)):
                 raise ValueError(f"{name} must be finite.")
+        return self
+
+
+class GenericSimulationRequest(BaseModel):
+    """Strict request for a model-based what-if run on a generic dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    investigation_id: StrictStr
+    treatment: StrictStr
+    outcome: StrictStr
+    target_value: StrictFloat | StrictInt
+    baseline_value: StrictFloat | StrictInt
+    start_row: StrictInt | None = None
+    end_row: StrictInt | None = None
+    single_regime_confirmed: StrictBool = False
+    temporal_continuity_confirmed: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_simulation_request(self) -> "GenericSimulationRequest":
+        if not self.investigation_id.strip() or not self.treatment.strip() or not self.outcome.strip():
+            raise ValueError("investigation_id, treatment, and outcome must be non-empty.")
+        if self.treatment == self.outcome:
+            raise ValueError("Treatment and outcome must be distinct variables.")
+        if not math.isfinite(float(self.target_value)) or not math.isfinite(float(self.baseline_value)):
+            raise ValueError("Treatment values must be finite.")
+        if (self.start_row is None) != (self.end_row is None):
+            raise ValueError("start_row and end_row must be provided together.")
+        if self.start_row is not None and self.end_row is not None:
+            if self.start_row < 0 or self.end_row <= self.start_row:
+                raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
         return self
 
 
@@ -1068,6 +1100,161 @@ def estimate_generic_effect(
         "actual_intervention_executed": False,
         "identification_and_estimation_are_separate": True,
     }
+
+
+@app.post("/api/datasets/{dataset_id}/interventions/simulate")
+def simulate_generic_intervention(
+    dataset_id: str,
+    payload: GenericSimulationRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Run a fitted-mechanism what-if simulation for a generic dataset."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_dataset_id", "message": str(exc)}) from exc
+    if specification is None:
+        raise HTTPException(status_code=422, detail={"code": "dataset_specification_required", "message": "This dataset has no registered DatasetSpec."})
+
+    try:
+        report = registry.get_report(payload.investigation_id, dataset_id=dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_investigation", "message": str(exc)}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail={"code": "investigation_dataset_mismatch", "message": str(exc)}) from exc
+    if (
+        report.dataset_specification_identifier != specification.identifier
+        or report.dataset_specification_version != specification.version
+        or report.source_dataset_fingerprint != fingerprint
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "investigation_specification_mismatch", "message": "The investigation fingerprint or specification version does not match this dataset."},
+        )
+
+    report_start = report.window_start_row if report.window_start_row is not None else 0
+    report_end = report.window_end_row if report.window_end_row is not None else len(data)
+    if payload.start_row is not None and (payload.start_row, payload.end_row) != (report_start, report_end):
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "code": "incompatible_analysis_window",
+                "message": "Simulation must use the exact row window used to discover the graph.",
+                "discovery_window": {"start_row": report_start, "end_row": report_end},
+            },
+        )
+    declared = specification.variable_map
+    unknown = [name for name in (payload.treatment, payload.outcome) if name not in declared]
+    if unknown:
+        raise HTTPException(status_code=422, detail={"code": "undeclared_simulation_variable", "message": f"Variables are not declared in DatasetSpec: {unknown}."})
+    treatment_spec = declared[payload.treatment]
+    outcome_spec = declared[payload.outcome]
+    if treatment_spec.data_type == "binary" and (
+        payload.target_value not in (0, 1) or payload.baseline_value not in (0, 1)
+    ):
+        raise HTTPException(status_code=422, detail={"code": "binary_contrast_required", "message": "Binary treatment values must both be exactly 0 or 1."})
+    for variable_spec, value, label in (
+        (treatment_spec, float(payload.target_value), "target_value"),
+        (treatment_spec, float(payload.baseline_value), "baseline_value"),
+    ):
+        constraints = variable_spec.validation
+        if constraints is None:
+            continue
+        if constraints.minimum is not None and value < constraints.minimum:
+            raise HTTPException(status_code=422, detail={"code": "value_outside_declared_constraints", "message": f"{label} is below the declared minimum {constraints.minimum}."})
+        if constraints.maximum is not None and value > constraints.maximum:
+            raise HTTPException(status_code=422, detail={"code": "value_outside_declared_constraints", "message": f"{label} is above the declared maximum {constraints.maximum}."})
+        if constraints.allowed_values is not None and value not in constraints.allowed_values:
+            raise HTTPException(status_code=422, detail={"code": "value_outside_declared_constraints", "message": f"{label} is not in the declared allowed_values."})
+
+    simulation = FittedDAGSimulationProvider().simulate(
+        data,
+        report,
+        specification,
+        treatment=payload.treatment,
+        outcome=payload.outcome,
+        target_value=float(payload.target_value),
+        baseline_value=float(payload.baseline_value),
+        single_regime_confirmed=payload.single_regime_confirmed,
+        temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+        dataset_version=dataset_id,
+    )
+    model_id = None
+    identification_id = None
+    if simulation.partial_scm is not None:
+        try:
+            try:
+                model_id = registry.register_scm(
+                    simulation.partial_scm,
+                    dataset_id=dataset_id,
+                    report_id=payload.investigation_id,
+                )
+            except ValueError as exc:
+                if not str(exc).startswith("Duplicate model_id"):
+                    raise
+                existing = registry.get_scm(
+                    simulation.partial_scm.model_id,
+                    dataset_id=dataset_id,
+                    report_id=payload.investigation_id,
+                )
+                if existing.to_dict() != simulation.partial_scm.to_dict():
+                    raise
+                model_id = simulation.partial_scm.model_id
+            if simulation.identification_result is not None:
+                identification_id = registry.register_identification(
+                    simulation.identification_result,
+                    model_id=model_id,
+                    report_id=payload.investigation_id,
+                )
+        except (KeyError, TypeError, ValueError) as exc:
+            logger.exception("Could not retain generic simulation lineage")
+            raise HTTPException(
+                status_code=500,
+                detail={"code": "simulation_lineage_failed", "message": "The model-based simulation artifacts could not be linked to the registered dataset."},
+            ) from exc
+
+    result = simulation.to_dict()
+    result.update(
+        {
+            "dataset_id": dataset_id,
+            "dataset_fingerprint": fingerprint,
+            "investigation_id": payload.investigation_id,
+            "specification_identifier": specification.identifier,
+            "specification_version": specification.version,
+            "model_id": model_id,
+            "identification_id": identification_id,
+            "treatment_metadata": {
+                "display_name": treatment_spec.display_name,
+                "data_type": treatment_spec.data_type,
+                "unit": treatment_spec.unit,
+            },
+            "outcome_metadata": {
+                "display_name": outcome_spec.display_name,
+                "data_type": outcome_spec.data_type,
+                "unit": outcome_spec.unit,
+            },
+            "treatment_unit": treatment_spec.unit,
+            "outcome_unit": (
+                "probability" if outcome_spec.data_type == "binary" else outcome_spec.unit
+            ),
+            "estimated_difference_unit": (
+                "probability difference" if outcome_spec.data_type == "binary" else outcome_spec.unit
+            ),
+            "analysis_window": {"start_row": report_start, "end_row": report_end},
+            "evidence_classification": "model_based_observational_simulation_not_an_executed_intervention",
+        }
+    )
+    try:
+        json.dumps(result, allow_nan=False)
+    except (TypeError, ValueError) as exc:
+        logger.exception("Generic simulation report was not strict-JSON serializable")
+        raise HTTPException(status_code=500, detail={"code": "simulation_serialization_failed", "message": "The simulation report could not be serialized safely."}) from exc
+    return result
 
 
 @app.get("/api/evidence")
