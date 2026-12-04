@@ -3,7 +3,6 @@ import {
   ArrowDownRight,
   ArrowRight,
   BookOpen,
-  Boxes,
   GitBranch,
   Menu,
   X,
@@ -11,6 +10,8 @@ import {
 import ProblemSection from './sections/ProblemSection';
 import HowItWorksSection from './sections/HowItWorksSection';
 import CoreConceptsSection from './sections/CoreConceptsSection';
+import ArchitectureSection from './sections/ArchitectureSection';
+import TechnologyChoicesSection from './sections/TechnologyChoicesSection';
 
 const sections = [
   ['overview', 'Overview'],
@@ -80,30 +81,12 @@ export default function App() {
         <ProblemSection />
         <HowItWorksSection />
 
-        <section id="architecture" className="content-section architecture-section" aria-labelledby="architecture-title">
-          <div className="section-heading"><span className="section-number">04 — SYSTEM MAP</span><h2 id="architecture-title">A local stack with distinct evidence paths.</h2></div>
-          <p className="section-intro">The web application, HTTP API, causal engine, simulator, and MCP server are separate interfaces around a local Python project.</p>
-          <div className="architecture-map" role="img" aria-label="Architecture overview: React web application and MCP stdio client connect to FastAPI and MCP server interfaces; the Python engine provides monitoring, discovery, identification and estimation; the synthetic factory simulator provides measured interventions.">
-            <div className="arch-column">
-              <div className="arch-node interface-node"><span>01 / INTERFACE</span><b>React + TypeScript</b><small>Local browser application</small></div>
-              <div className="arch-node interface-node"><span>02 / TOOLING</span><b>MCP over stdio</b><small>Local client process</small></div>
-            </div>
-            <div className="arch-connectors"><span /><span /></div>
-            <div className="arch-column">
-              <div className="arch-node api-node"><span>03 / API</span><b>FastAPI</b><small>HTTP routes and reports</small></div>
-              <div className="arch-node api-node"><span>04 / SERVICE</span><b>MCP server</b><small>Tools, resource, prompt</small></div>
-            </div>
-            <div className="arch-connectors"><span /><span /></div>
-            <div className="arch-column">
-              <div className="arch-node engine-node"><span>05 / ENGINE</span><b>Python causal components</b><small>Monitoring · discovery · identification · estimation</small></div>
-              <div className="arch-node simulator-node"><span>06 / SYNTHETIC EVIDENCE</span><b>Factory simulator</b><small>Measured simulator outcomes</small></div>
-            </div>
-          </div>
-          <div className="architecture-note"><Boxes size={16} /><p>Generic dataset routes support schema-driven ingestion, graph discovery, guarded observational effect analysis, model-based simulation/recommendation, event alignment, and graph snapshot history. Event records remain separate from discovery variables.</p></div>
-        </section>
+
 
         <CoreConceptsSection />
-        {sections.slice(5).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
+        <ArchitectureSection />
+        <TechnologyChoicesSection />
+        {sections.slice(6).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
 
         <footer className="site-footer"><Brand /><p>Technical guide for an evidence-led research prototype.</p><a href="#overview">Back to top ↑</a></footer>
       </main>
