@@ -12,7 +12,7 @@ from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
-from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
 from fastapi.responses import FileResponse
 from starlette.responses import Response
@@ -23,6 +23,13 @@ from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
+from causaltwin.generic_ingestion import (
+    GenericIngestionError,
+    dataset_specification_from_json,
+    json_safe_preview,
+    validate_generic_csv,
+)
+from causaltwin.specification import assess_dataset_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -298,6 +305,123 @@ async def upload_mapped_data(request: Request, file: UploadFile = File(...), map
     registry: SessionRegistry = request.app.state.session_registry
     dataset_id = registry.register_dataset(mapped)
     return {"dataset_id": dataset_id, "source": "user_uploaded", "filename": Path(file.filename or "uploaded.csv").name, "row_count": len(mapped), "columns": list(mapped.columns), "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()}, "preview": mapped.head(12).to_dict(orient="records"), "dataset_fingerprint": compute_dataset_fingerprint(mapped), "simulator_context_available": False, "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."]}
+
+
+@app.post("/api/datasets/ingest")
+async def ingest_specified_dataset(
+    request: Request,
+    file: UploadFile = File(...),
+    specification_json: str = Form(...),
+    selected_outcome: str | None = Form(default=None),
+    selected_treatment: str | None = Form(default=None),
+    requested_operations_json: str | None = Form(default=None),
+    discovery_method: str = Form(default="fci_kci"),
+) -> dict[str, Any]:
+    """Validate and register a local CSV using an explicit, domain-specific contract."""
+    if Path(file.filename or "").suffix.lower() != ".csv":
+        raise HTTPException(status_code=415, detail={"code": "invalid_file_type", "message": "Choose a .csv file."})
+    content = await file.read(_MAX_UPLOAD_BYTES + 1)
+    if len(content) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(status_code=413, detail={"code": "file_too_large", "message": "CSV files must be 10 MB or smaller."})
+    if len(specification_json.encode("utf-8")) > 1_000_000:
+        raise HTTPException(status_code=413, detail={"code": "specification_too_large", "message": "Dataset specifications must be 1 MB or smaller."})
+    try:
+        specification = dataset_specification_from_json(specification_json)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_specification", "message": str(exc)}) from exc
+
+    requested_operations: tuple[str, ...] | None = None
+    if requested_operations_json is not None:
+        try:
+            requested_payload = json.loads(
+                requested_operations_json,
+                parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"Invalid JSON constant {value}.")),
+            )
+            if not isinstance(requested_payload, list) or any(not isinstance(item, str) for item in requested_payload):
+                raise ValueError("requested_operations_json must be a JSON array of operation names.")
+            requested_operations = tuple(requested_payload)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise HTTPException(status_code=422, detail={"code": "invalid_requested_operations", "message": str(exc)}) from exc
+
+    try:
+        result = validate_generic_csv(content, specification)
+    except GenericIngestionError as exc:
+        logger.info("Rejected generic CSV dataset %r: %s", file.filename, exc.message)
+        raise HTTPException(status_code=exc.status_code, detail=exc.to_detail()) from exc
+
+    try:
+        capabilities = assess_dataset_capabilities(
+            specification,
+            available_columns=tuple(str(column) for column in result.data.columns),
+            available_metadata={"index_available": specification.time is not None and specification.time.use_index},
+            selected_outcome=selected_outcome,
+            selected_treatment=selected_treatment,
+            requested_operations=(
+                requested_operations
+                if requested_operations is not None
+                else ("discovery", "estimation", "intervention", "temporal_analysis", "event_analysis", "recommendation")
+            ),
+            discovery_method=discovery_method,  # type: ignore[arg-type]
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_capability_request", "message": str(exc)}) from exc
+
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        dataset_id = registry.register_dataset(result.data)
+    except (TypeError, ValueError) as exc:
+        logger.info("Rejected generic CSV dataset registration %r: %s", file.filename, exc)
+        raise HTTPException(status_code=422, detail={"code": "dataset_registration_rejected", "message": str(exc)}) from exc
+
+    from causaltwin.scm.builder import compute_dataset_fingerprint
+
+    unsupported = [
+        {"operation": name, **capability.to_dict()}
+        for name, capability in capabilities.operations.items()
+        if capability.status in {"UNSUPPORTED", "REQUIRES_EVIDENCE"}
+    ]
+    return {
+        "dataset_id": dataset_id,
+        "source": "user_uploaded_generic",
+        "filename": Path(file.filename or "uploaded.csv").name,
+        "specification": specification.to_dict(),
+        "row_count": int(len(result.data)),
+        "column_count": int(len(result.data.columns)),
+        "columns": [str(column) for column in result.data.columns],
+        "dtypes": {str(column): str(dtype) for column, dtype in result.data.dtypes.items()},
+        "preview": json_safe_preview(result.data),
+        "dataset_fingerprint": compute_dataset_fingerprint(result.data),
+        "validation": {
+            "status": "WARNING" if result.warnings else "PASS",
+            "errors": [],
+            "warnings": list(result.warnings),
+            "unmapped_columns": list(result.unmapped_columns),
+        },
+        "timestamp_availability": result.timestamp,
+        "declared_variables": [
+            {
+                "identifier": variable.identifier,
+                "display_name": variable.display_name,
+                "roles": list(variable.roles),
+                "data_type": variable.data_type,
+                "unit": variable.unit,
+                "discovery_eligible": variable.discovery_eligible,
+                "estimation_eligible": variable.estimation_eligible,
+                "intervention_eligible": variable.intervention_eligible,
+                "present": variable.identifier in result.data.columns,
+            }
+            for variable in specification.variables
+        ],
+        "capability_assessment": capabilities.to_dict(),
+        "unsupported_operations_or_missing_evidence": unsupported,
+        "event_ingestion": result.event_ingestion,
+        "simulator_context_available": False,
+        "limitations": [
+            "Upload validation establishes schema/value compatibility only; it does not establish causal identifiability, sample sufficiency, positivity, or model accuracy.",
+            "Generic dataset registration does not make the current factory-specific investigation pipeline generic.",
+            *([result.event_ingestion["reason"]] if result.event_ingestion["status"] == "UNSUPPORTED" else []),
+        ],
+    }
 
 
 @app.get("/api/evidence")

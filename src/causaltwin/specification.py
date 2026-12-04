@@ -160,9 +160,17 @@ class VariableSpecification:
             raise ValueError("description must be a non-empty string or None.")
         if self.validation is not None and not isinstance(self.validation, VariableValidation):
             raise ValueError("validation must be a VariableValidation instance or None.")
-        if self.data_type == "binary" and self.validation and self.validation.allowed_values is not None:
-            if set(self.validation.allowed_values) != {0, 1}:
-                raise ValueError("binary variables with allowed_values must declare exactly {0, 1}.")
+        if self.validation is not None:
+            if self.data_type == "categorical" and (
+                self.validation.minimum is not None or self.validation.maximum is not None
+            ):
+                raise ValueError("categorical variables cannot declare numeric minimum/maximum constraints.")
+            if self.data_type in {"continuous", "binary", "integer_count"} and self.validation.allowed_values is not None:
+                if any(isinstance(value, bool) or not isinstance(value, (int, float)) for value in self.validation.allowed_values):
+                    raise ValueError("numeric variables must declare numeric allowed_values.")
+            if self.data_type == "binary" and self.validation.allowed_values is not None:
+                if any(isinstance(value, bool) for value in self.validation.allowed_values) or set(self.validation.allowed_values) != {0, 1}:
+                    raise ValueError("binary variables with allowed_values must declare exactly numeric {0, 1}.")
         object.__setattr__(self, "roles", roles)
 
     def to_dict(self) -> dict[str, Any]:

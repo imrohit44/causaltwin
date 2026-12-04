@@ -400,6 +400,37 @@ The supported variables are `machine_load_setpoint`, `machine_load`, `coolant_se
 
 `POST /api/data/preview` parses a bounded CSV in memory and returns headers and a preview. `POST /api/data/upload` validates a mapping and registers observations in the existing in-memory registry. `POST /api/investigations` calls the existing orchestration. Uploaded datasets have no simulator configuration, so `POST /api/interventions/simulate` is only available for the built-in simulator dataset. `GET /api/health` reports API availability. `GET /api/evidence` reads the four canonical precomputed JSON artifacts under `results/`, labels them as synthetic simulator evidence, and reports source-declared seeds where present; missing or invalid evidence returns HTTP 503. API validation errors use HTTP 422, missing datasets use 404, and `/docs` exposes the generated OpenAPI reference. MCP remains a separate stdio process.
 
+### Specification-driven CSV ingestion
+
+`POST /api/datasets/ingest` accepts a UTF-8 CSV plus a JSON `specification_json` multipart field. It validates declared continuous, binary, categorical, and integer/count variables; retains the declared timestamp and all extra columns; and registers the dataset in the local session. Files are limited to 10 MB, 100,000 data rows, 256 columns, and at least 30 observations. Event streams remain separate: if an event specification is supplied, the response explicitly marks event ingestion `UNSUPPORTED`; event records are not mixed into measurement rows.
+
+For example, a water-process dataset can declare `flow_rate` and `tank_level` without factory columns. Save this as `water-spec.json`:
+
+```json
+{
+  "identifier": "water_process",
+  "version": "1",
+  "domain_identifier": "water_treatment",
+  "variables": [
+    {"identifier": "flow_rate", "display_name": "Flow rate", "roles": ["observed"], "data_type": "continuous", "unit": "L/min", "discovery_eligible": true},
+    {"identifier": "tank_level", "display_name": "Tank level", "roles": ["observed", "outcome"], "data_type": "continuous", "unit": "%", "discovery_eligible": true, "estimation_eligible": true}
+  ],
+  "time": {"timestamp_column": "recorded_at", "timezone": "UTC", "ordering_policy": "require_monotonic", "duplicate_timestamp_policy": "reject", "gap_handling_policy": "warn"}
+}
+```
+
+With matching CSV headers and at least 30 rows, upload it from PowerShell:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/datasets/ingest `
+  -F "file=@water.csv;type=text/csv" `
+  -F "specification_json=<water-spec.json" `
+  -F "selected_outcome=tank_level" `
+  -F "selected_treatment=flow_rate"
+```
+
+The response includes validation, declared roles/types, timestamp availability, preserved unmapped columns, and structural capability results. Passing upload validation does **not** enable generic investigation: the existing investigation, discovery, estimator, and intervention execution paths retain their current factory-schema limitations. The capability report distinguishes structural compatibility from evidence still needed for identification, support, or valid intervention prediction.
+
 Benchmark results in `results/` are precomputed offline evidence, not live dashboard results. The default discovery report records FCI/KCI adjacency F1 of 0.532 pre-shift and 0.634 post-shift; PC/Fisher-Z records 0.800 and 0.800 on its seven-variable continuous track. The variable sets and assumptions differ, so these scores do not support a direct ranking. Both tracks report zero directed-edge F1 and zero false direct temperature-to-failure claims in the committed three-repeat report. The committed effect evaluation reports 0/12 end-to-end numeric estimates; its single numeric gate-isolation case uses a hand-constructed fixture and is not evidence of graph recovery. These results describe this synthetic simulator only.
 
 Judge demonstration: (1) start backend and frontend with the commands above; (2) load the factory demo; (3) inspect the preview and navigate to Monitoring; (4) run an Investigation for `temperature` → `failure` using FCI/KCI; (5) inspect edge marks and the identification/estimation status without treating abstention as a null effect; (6) open Intervention Simulator and run coolant at 35 L/min, then machine load at 0.30; (7) compare measured failure rates and temperature; (8) navigate among all four pages and confirm the active dataset remains selected. Simulator outcomes are measured experiments, distinct from observational diagnostics and offline ground-truth oracle evaluation.
