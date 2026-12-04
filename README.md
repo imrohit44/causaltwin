@@ -8,7 +8,7 @@ Industrial failures are often investigated from sensor traces where several vari
 
 The project includes a configurable synthetic factory simulator, quality and regime monitors, causal discovery and partial-SCM components, an offline evaluation harness, and a local MCP server. The server accepts local CSV telemetry or synthetic simulator telemetry and returns structured reports and lineage-linked artifact IDs; it does not return raw telemetry.
 
-The local web app provides four pages for loading the synthetic demo or a validated CSV, reviewing telemetry and operating-condition changes, investigating possible relationships, and comparing simulator-only interventions. CSV upload maps arbitrary headers to the canonical observable schema; it does not make arbitrary table schemas compatible with the current engine.
+The local web app provides four pages for loading the synthetic demo or a validated factory-schema CSV, reviewing telemetry and operating-condition changes, investigating possible relationships, and comparing simulator-only interventions. The API also provides a separate specification-driven CSV path for generic numeric discovery; it does not make arbitrary data suitable for estimation or intervention prediction.
 
 ## 2. Why it matters
 
@@ -429,7 +429,15 @@ curl.exe -X POST http://127.0.0.1:8000/api/datasets/ingest `
   -F "selected_treatment=flow_rate"
 ```
 
-The response includes validation, declared roles/types, timestamp availability, preserved unmapped columns, and structural capability results. Passing upload validation does **not** enable generic investigation: the existing investigation, discovery, estimator, and intervention execution paths retain their current factory-schema limitations. The capability report distinguishes structural compatibility from evidence still needed for identification, support, or valid intervention prediction.
+The response includes validation, declared roles/types, timestamp availability, preserved unmapped columns, and structural capability results. To run discovery on the registered generic dataset, send a second request using its returned dataset ID:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/api/datasets/<dataset-id>/investigations `
+  -H "Content-Type: application/json" `
+  -d '{"method":"pc_fisherz","selected_variables":["flow_rate","tank_level"],"alpha":0.05,"max_samples":400,"seed":42}'
+```
+
+The sample contains at least 30 rows. A half-open row window can be supplied when the specification declares an ordered time axis, and its end row must not exceed the row count. `fci_kci` supports declared continuous and binary variables (binary values use numeric 0/1 encoding and may have limited calibration). `pc_fisherz` supports declared continuous variables only. Categorical and integer/count variables can be ingested but are explicitly unsupported for these discovery tracks; they are never silently encoded. The response retains graph endpoint marks, dataset fingerprint, specification version, selected-variable metadata, window, method, and discovery configuration. Passing validation or receiving a graph does not establish causal identifiability, estimator eligibility, or intervention prediction. Event records remain separate and are not ingested by this measurement endpoint.
 
 Benchmark results in `results/` are precomputed offline evidence, not live dashboard results. The default discovery report records FCI/KCI adjacency F1 of 0.532 pre-shift and 0.634 post-shift; PC/Fisher-Z records 0.800 and 0.800 on its seven-variable continuous track. The variable sets and assumptions differ, so these scores do not support a direct ranking. Both tracks report zero directed-edge F1 and zero false direct temperature-to-failure claims in the committed three-repeat report. The committed effect evaluation reports 0/12 end-to-end numeric estimates; its single numeric gate-isolation case uses a hand-constructed fixture and is not evidence of graph recovery. These results describe this synthetic simulator only.
 

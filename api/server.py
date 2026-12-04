@@ -7,6 +7,7 @@ import csv
 import io
 import math
 import logging
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Literal
 
@@ -20,6 +21,7 @@ from starlette.staticfiles import StaticFiles
 
 from causaltwin._windows import assess_row_window_boundaries, normalize_row_window
 from causaltwin.discovery.config import DiscoveryConfig
+from causaltwin.discovery.engine import CausalDiscoveryEngine
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
@@ -29,7 +31,7 @@ from causaltwin.generic_ingestion import (
     json_safe_preview,
     validate_generic_csv,
 )
-from causaltwin.specification import assess_dataset_capabilities
+from causaltwin.specification import DatasetSpecification, assess_dataset_capabilities
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +58,35 @@ class UploadMappingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mapping: dict[StrictStr, StrictStr]
+
+
+class GenericDiscoveryRequest(BaseModel):
+    """Explicit, bounded controls for discovery on a specified dataset."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    method: Literal["fci_kci", "pc_fisherz"] = "fci_kci"
+    selected_variables: list[StrictStr] | None = None
+    alpha: StrictFloat = 0.05
+    max_samples: StrictInt = 400
+    seed: StrictInt = 42
+    start_row: StrictInt | None = None
+    end_row: StrictInt | None = None
+
+    @model_validator(mode="after")
+    def validate_window_pair(self) -> "GenericDiscoveryRequest":
+        if not math.isfinite(self.alpha) or not 0.0 < self.alpha < 1.0:
+            raise ValueError("alpha must be finite and strictly between 0 and 1.")
+        if self.max_samples < 10:
+            raise ValueError("max_samples must be at least 10.")
+        if self.seed < 0:
+            raise ValueError("seed must be non-negative.")
+        if (self.start_row is None) != (self.end_row is None):
+            raise ValueError("start_row and end_row must be provided together.")
+        if self.start_row is not None and self.end_row is not None:
+            if self.start_row < 0 or self.end_row <= self.start_row:
+                raise ValueError("Row windows must be non-empty, non-negative, and half-open.")
+        return self
 
 
 def _parse_upload_csv(content: bytes) -> pd.DataFrame:
@@ -368,7 +399,7 @@ async def ingest_specified_dataset(
 
     registry: SessionRegistry = request.app.state.session_registry
     try:
-        dataset_id = registry.register_dataset(result.data)
+        dataset_id = registry.register_dataset(result.data, specification=specification)
     except (TypeError, ValueError) as exc:
         logger.info("Rejected generic CSV dataset registration %r: %s", file.filename, exc)
         raise HTTPException(status_code=422, detail={"code": "dataset_registration_rejected", "message": str(exc)}) from exc
@@ -421,6 +452,255 @@ async def ingest_specified_dataset(
             "Generic dataset registration does not make the current factory-specific investigation pipeline generic.",
             *([result.event_ingestion["reason"]] if result.event_ingestion["status"] == "UNSUPPORTED" else []),
         ],
+    }
+
+
+@app.post("/api/datasets/{dataset_id}/investigations")
+def investigate_generic_dataset(
+    dataset_id: str,
+    payload: GenericDiscoveryRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Run existing FCI/KCI or PC/Fisher-Z discovery on a registered generic dataset."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_dataset", "message": str(exc)},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_dataset_id", "message": str(exc)},
+        ) from exc
+    if specification is None:
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "dataset_specification_required",
+                "message": "This dataset was not registered with a generic DatasetSpec.",
+            },
+        )
+
+    if payload.start_row is not None:
+        if (
+            specification.time is None
+            or not (specification.time.use_index or specification.time.timestamp_column)
+            or specification.time.ordering_policy == "unordered"
+        ):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "temporal_window_unavailable",
+                    "message": "A row window can be selected only when the DatasetSpec declares an ordered time axis.",
+                },
+            )
+        if payload.end_row is not None and payload.end_row > len(data):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "invalid_window", "message": "end_row exceeds the dataset row count."},
+            )
+
+    declared = specification.variable_map
+    available = set(map(str, data.columns))
+    eligible_present = tuple(
+        variable.identifier
+        for variable in specification.variables
+        if variable.discovery_eligible
+        and "ignored" not in variable.roles
+        and variable.identifier in available
+    )
+    if payload.selected_variables is None:
+        selected = eligible_present
+    else:
+        selected = tuple(payload.selected_variables)
+        if len(set(selected)) != len(selected):
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "duplicate_selected_variables", "message": "selected_variables must not contain duplicates."},
+            )
+        unknown = [name for name in selected if name not in declared]
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "unknown_selected_variables", "message": f"Variables are not declared in the DatasetSpec: {unknown}."},
+            )
+        ineligible = [
+            name for name in selected
+            if not declared[name].discovery_eligible or "ignored" in declared[name].roles
+        ]
+        if ineligible:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "ineligible_selected_variables", "message": f"Variables are not declared discovery-eligible: {ineligible}."},
+            )
+        missing = [name for name in selected if name not in available]
+        if missing:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "missing_selected_variables", "message": f"Selected variables are not present in this dataset: {missing}."},
+            )
+
+    algorithm, ci_test = (
+        ("fci", "kci") if payload.method == "fci_kci" else ("pc", "fisherz")
+    )
+    unsupported_types = [
+        {"identifier": name, "data_type": declared[name].data_type}
+        for name in selected
+        if (
+            declared[name].data_type not in {"continuous", "binary"}
+            if payload.method == "fci_kci"
+            else declared[name].data_type != "continuous"
+        )
+    ]
+    excluded = [
+        variable.identifier
+        for variable in specification.variables
+        if variable.identifier not in selected
+    ]
+    unsupported_reasons: list[str] = []
+    if len(selected) < 2:
+        unsupported_reasons.append(
+            "At least two present, discovery-eligible variables are required."
+        )
+    if unsupported_types:
+        if payload.method == "fci_kci":
+            unsupported_reasons.append(
+                "FCI/KCI currently accepts only declared continuous or binary variables; categorical and integer/count variables are not passed to numeric CI tests."
+            )
+        else:
+            unsupported_reasons.append(
+                "PC/Fisher-Z currently accepts only declared continuous variables; binary, categorical, and integer/count variables are not silently encoded or coerced."
+            )
+    if unsupported_reasons:
+        return {
+            "status": "UNSUPPORTED",
+            "investigation_id": None,
+            "dataset_id": dataset_id,
+            "specification_version": specification.version,
+            "dataset_fingerprint": fingerprint,
+            "method": payload.method,
+            "selected_variables": list(selected),
+            "excluded_variables": excluded,
+            "window": {
+                "start_row": payload.start_row if payload.start_row is not None else 0,
+                "end_row": payload.end_row if payload.end_row is not None else len(data),
+                "temporal_axis_declared": specification.time is not None,
+            },
+            "graph": None,
+            "unsupported_types": unsupported_types,
+            "capability_warnings": unsupported_reasons,
+            "limitations": [
+                "Structural support is not proof of causal identifiability, statistical adequacy, or real-world validity."
+            ],
+        }
+
+    variable_types = {name: declared[name].data_type for name in selected}
+    try:
+        config = DiscoveryConfig(
+            algorithm=algorithm,
+            ci_test=ci_test,
+            alpha=float(payload.alpha),
+            max_samples=payload.max_samples,
+            seed=payload.seed,
+            enforce_setpoint_tiers=False,
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_discovery_configuration", "message": str(exc)},
+        ) from exc
+    engine = CausalDiscoveryEngine(config, generic_variable_types=variable_types)
+    try:
+        report = engine.discover(
+            data,
+            start_row=payload.start_row,
+            end_row=payload.end_row,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "generic_discovery_input_invalid", "message": str(exc)},
+        ) from exc
+    report = replace(
+        report,
+        dataset_specification_identifier=specification.identifier,
+        dataset_specification_version=specification.version,
+    )
+    try:
+        report_id = registry.register_report(report, dataset_id=dataset_id)
+    except (TypeError, ValueError, KeyError) as exc:
+        logger.exception("Could not register generic discovery report for %s", dataset_id)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "generic_report_registration_failed", "message": "The discovery report could not be linked to its source dataset."},
+        ) from exc
+
+    window_start = report.window_start_row or 0
+    window_end = report.window_end_row if report.window_end_row is not None else len(data)
+    timestamp_metadata: dict[str, Any] | None = None
+    if specification.time and specification.time.timestamp_column:
+        time_column = specification.time.timestamp_column
+        timestamp_metadata = {
+            "column": time_column,
+            "start": data[time_column].iloc[window_start].isoformat() if window_end > window_start and hasattr(data[time_column].iloc[window_start], "isoformat") else (str(data[time_column].iloc[window_start]) if window_end > window_start else None),
+            "end": data[time_column].iloc[window_end - 1].isoformat() if window_end > window_start and hasattr(data[time_column].iloc[window_end - 1], "isoformat") else (str(data[time_column].iloc[window_end - 1]) if window_end > window_start else None),
+        }
+    return {
+        "status": report.status,
+        "investigation_id": report_id,
+        "dataset_id": dataset_id,
+        "specification_version": specification.version,
+        "dataset_fingerprint": fingerprint,
+        "selected_variables": [
+            {
+                "identifier": name,
+                "display_name": declared[name].display_name,
+                "data_type": declared[name].data_type,
+                "unit": declared[name].unit,
+                "roles": list(declared[name].roles),
+            }
+            for name in selected
+        ],
+        "excluded_variables": excluded,
+        "window": {
+            "start_row": window_start,
+            "end_row": window_end,
+            "temporal_axis_declared": specification.time is not None,
+            "timestamps": timestamp_metadata,
+        },
+        "method": payload.method,
+        "discovery_configuration": {
+            "algorithm": algorithm,
+            "ci_test": ci_test,
+            "alpha": config.alpha,
+            "max_samples": config.max_samples,
+            "seed": config.seed,
+            "subsampling_strategy": config.subsampling_strategy,
+            "background_constraints_enabled": False,
+        },
+        "assumptions": list(report.assumptions),
+        "capability_warnings": [
+            "Discovery is observational and does not establish that a declared outcome is causally identifiable.",
+            *(["Binary variables use numeric 0/1 encoding with KCI; calibration may be limited, especially for rare classes."] if ci_test == "kci" and any(variable_types[name] == "binary" for name in selected) else []),
+        ],
+        "limitations": list(report.limitations),
+        "graph": {
+            "status": report.status,
+            "variables": list(report.variables),
+            "edges": [edge.to_dict() for edge in report.edges],
+            "endpoint_semantics": {
+                "TAIL": "tail endpoint",
+                "ARROW": "arrow endpoint",
+                "CIRCLE": "unresolved endpoint",
+                "notation": "PAG/CPDAG endpoint marks are preserved; no direction is inferred from variable role or name.",
+            },
+        },
+        "discovery_report": report.to_dict(),
     }
 
 

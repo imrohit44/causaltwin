@@ -17,6 +17,7 @@ from causaltwin.scm.consistency import (
 from causaltwin.scm.estimator import FORBIDDEN_HIDDEN_COLUMNS
 from causaltwin.scm.identifier import InterventionIdentificationResult
 from causaltwin.scm.models import PartialSCM
+from causaltwin.specification import DatasetSpecification
 
 
 def _validate_handle_id(handle_id: object, label: str) -> str:
@@ -33,6 +34,7 @@ class _DatasetEntry:
     dataset_id: str
     data: pd.DataFrame
     fingerprint: str
+    specification: DatasetSpecification | None = None
 
 
 @dataclass(frozen=True)
@@ -90,11 +92,17 @@ class SessionRegistry:
                 return candidate
 
     def register_dataset(
-        self, data: pd.DataFrame, *, dataset_id: str | None = None
+        self,
+        data: pd.DataFrame,
+        *,
+        dataset_id: str | None = None,
+        specification: DatasetSpecification | None = None,
     ) -> str:
         """Register an observable DataFrame and return its opaque dataset_id."""
         if not isinstance(data, pd.DataFrame):
             raise TypeError("data must be a pandas DataFrame.")
+        if specification is not None and not isinstance(specification, DatasetSpecification):
+            raise TypeError("specification must be a DatasetSpecification or None.")
         snapshot = data.copy(deep=True)
         hidden_present = sorted(FORBIDDEN_HIDDEN_COLUMNS & set(map(str, snapshot.columns)))
         if hidden_present:
@@ -112,7 +120,10 @@ class SessionRegistry:
 
         fingerprint = compute_dataset_fingerprint(snapshot)
         self._datasets[handle] = _DatasetEntry(
-            dataset_id=handle, data=snapshot, fingerprint=fingerprint
+            dataset_id=handle,
+            data=snapshot,
+            fingerprint=fingerprint,
+            specification=specification,
         )
         self._current_dataset_id = handle
         return handle
@@ -124,6 +135,22 @@ class SessionRegistry:
         if entry is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
         return entry.data.copy(deep=True)
+
+    def get_dataset_specification(self, dataset_id: str) -> DatasetSpecification | None:
+        """Retrieve a dataset's explicitly registered specification, if it has one."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        entry = self._datasets.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        return entry.specification
+
+    def get_dataset_fingerprint(self, dataset_id: str) -> str:
+        """Return the immutable fingerprint associated with a registered dataset."""
+        handle = _validate_handle_id(dataset_id, "dataset_id")
+        entry = self._datasets.get(handle)
+        if entry is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        return entry.fingerprint
 
     def register_simulator_scenario(
         self,

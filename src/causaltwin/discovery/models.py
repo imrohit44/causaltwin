@@ -76,6 +76,8 @@ class DiscoveryReport:
         default_factory=RowWindowBoundaryEvidence
     )
     source_dataset_fingerprint: str | None = None
+    dataset_specification_identifier: str | None = None
+    dataset_specification_version: str | None = None
 
     def to_dict(self) -> dict[str, Any]:
         """Serialize the discovery report to a strictly JSON-safe dictionary."""
@@ -107,4 +109,8 @@ class DiscoveryReport:
         ):
             report["window_timestamp_start"] = self.window_timestamp_start
             report["window_timestamp_end"] = self.window_timestamp_end
+        if self.dataset_specification_identifier is not None:
+            report["dataset_specification_identifier"] = self.dataset_specification_identifier
+        if self.dataset_specification_version is not None:
+            report["dataset_specification_version"] = self.dataset_specification_version
         return report

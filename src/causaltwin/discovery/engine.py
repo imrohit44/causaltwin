@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 import numpy as np
@@ -104,20 +104,57 @@ def _unbounded_operating_limits() -> OperatingLimitsConfig:
 class CausalDiscoveryEngine:
     """Independent causal discovery engine producing PAG/CPDAG reports from telemetry."""
 
-    def __init__(self, config: DiscoveryConfig | None = None) -> None:
+    def __init__(
+        self,
+        config: DiscoveryConfig | None = None,
+        *,
+        generic_variable_types: Mapping[str, str] | None = None,
+    ) -> None:
         self.config = config if config is not None else DiscoveryConfig()
-        self._quality_monitor = TelemetryQualityMonitor(
-            DataQualityConfig(
-                operating_limits=_unbounded_operating_limits(),
-                required_columns=DISCOVERY_COLUMNS,
-                min_observations=20,
+        self._generic_variable_types = (
+            dict(generic_variable_types) if generic_variable_types is not None else None
+        )
+        self._generic_variables = (
+            tuple(self._generic_variable_types) if self._generic_variable_types is not None else None
+        )
+        self._quality_monitor = (
+            TelemetryQualityMonitor(
+                DataQualityConfig(
+                    operating_limits=_unbounded_operating_limits(),
+                    required_columns=DISCOVERY_COLUMNS,
+                    min_observations=20,
+                )
             )
+            if self._generic_variable_types is None
+            else None
         )
 
     def _validate_input(self, data: pd.DataFrame) -> None:
         """Validate observable telemetry schema and value integrity without mutating data."""
         if not isinstance(data, pd.DataFrame):
             raise TypeError("data must be a pandas DataFrame.")
+
+        if self._generic_variable_types is not None:
+            if not self._generic_variables:
+                raise ValueError("Generic discovery requires at least one declared variable.")
+            missing = [name for name in self._generic_variables if name not in data.columns]
+            if missing:
+                raise ValueError(f"Generic discovery variables are missing from data: {missing}.")
+            for name in self._generic_variables:
+                variable_type = self._generic_variable_types[name]
+                if variable_type not in {"continuous", "binary"}:
+                    raise ValueError(
+                        f"Variable {name!r} has unsupported discovery type {variable_type!r}."
+                    )
+                values = data[name]
+                if not pd.api.types.is_numeric_dtype(values.dtype):
+                    raise ValueError(f"Generic discovery variable {name!r} must be numeric.")
+                array = values.to_numpy(dtype=np.float64, copy=False)
+                if not np.isfinite(array).all():
+                    raise ValueError(f"Generic discovery variable {name!r} contains missing or non-finite values.")
+                if variable_type == "binary" and not np.isin(array, (0.0, 1.0)).all():
+                    raise ValueError(f"Binary discovery variable {name!r} must contain only 0 and 1.")
+            return
 
         unexpected = [str(col) for col in data.columns if col not in DISCOVERY_COLUMNS]
         if unexpected:
@@ -126,6 +163,7 @@ class CausalDiscoveryEngine:
                 f"are not permitted): {unexpected}."
             )
 
+        assert self._quality_monitor is not None
         quality = self._quality_monitor.assess(data)
         if quality.has_failures:
             details = "; ".join(issue.message for issue in quality.issues if issue.severity == "FAIL")
@@ -133,6 +171,13 @@ class CausalDiscoveryEngine:
 
     def _select_variables(self) -> tuple[str, ...]:
         """Select variables appropriate for the configured CI test."""
+        if self._generic_variables is not None:
+            if self.config.ci_test == "fisherz":
+                return tuple(
+                    name for name in self._generic_variables
+                    if self._generic_variable_types[name] == "continuous"
+                )
+            return self._generic_variables
         if self.config.ci_test == "fisherz":
             return CONTINUOUS_DISCOVERY_COLUMNS
         return DISCOVERY_COLUMNS
@@ -151,6 +196,36 @@ class CausalDiscoveryEngine:
         self, variables: tuple[str, ...], subsampled: bool
     ) -> tuple[tuple[str, ...], tuple[str, ...]]:
         assumptions: list[str] = []
+        if self._generic_variables is not None:
+            if self.config.algorithm == "fci":
+                assumptions.append(
+                    "FCI/KCI does not assume causal sufficiency; its PAG can represent latent confounding and uncertain orientations."
+                )
+            else:
+                assumptions.append(
+                    "PC/Fisher-Z assumes causal sufficiency (no unmeasured confounders)."
+                )
+            if self.config.ci_test == "fisherz":
+                assumptions.append(
+                    "Fisher-Z is used only for declared continuous variables and assumes linear-Gaussian conditional independence tests."
+                )
+            else:
+                assumptions.append(
+                    "KCI receives declared numeric values; binary variables are encoded as 0/1 and do not use a dedicated categorical kernel."
+                )
+            limitations: list[str] = [
+                "Generic discovery uses only the explicitly selected, discovery-eligible variables; variable roles do not orient edges.",
+                "KCI with binary variables uses numeric encoding; calibration may be limited, especially for rare outcomes.",
+                "Integer/count and categorical variables are not supported by this generic discovery path.",
+                "Temporal dependence, regime homogeneity, sample sufficiency for causal conclusions, and real-world validity are not established by this discovery run.",
+                "Discovered endpoint marks represent graph structure under the selected algorithm's assumptions, not verified physical mechanisms.",
+            ]
+            if subsampled:
+                limitations.append(
+                    f"Input was subsampled to {self.config.max_samples} rows via {self.config.subsampling_strategy}."
+                )
+            return tuple(assumptions), tuple(limitations)
+
         if self.config.algorithm == "fci":
             assumptions.append(
                 "No causal sufficiency assumed; PAG permits latent confounding and uncertain orientations."
@@ -281,14 +356,26 @@ class CausalDiscoveryEngine:
                 reason=f"Insufficient observations ({n_rows_used} < {min_required}).",
             )
 
-        if "failure" in variables:
-            failure_vals = sampled_df["failure"].to_numpy(dtype=np.int64, copy=False)
-            n_pos = int(np.sum(failure_vals == 1))
-            n_neg = int(np.sum(failure_vals == 0))
-            if (
-                n_pos < self.config.min_failure_events
-                or n_neg < self.config.min_failure_events
-            ):
+        binary_variables = (
+            [name for name in variables if self._generic_variable_types[name] == "binary"]
+            if self._generic_variable_types is not None
+            else (["failure"] if "failure" in variables else [])
+        )
+        for binary_variable in binary_variables:
+            binary_vals = sampled_df[binary_variable].to_numpy(dtype=np.int64, copy=False)
+            n_pos = int(np.sum(binary_vals == 1))
+            n_neg = int(np.sum(binary_vals == 0))
+            if n_pos < self.config.min_failure_events or n_neg < self.config.min_failure_events:
+                balance_reason = (
+                    f"Insufficient failure class balance for KCI: positive={n_pos}, "
+                    f"negative={n_neg}, required>={self.config.min_failure_events}."
+                    if self._generic_variable_types is None
+                    else (
+                        f"Insufficient binary class balance for {binary_variable!r} in KCI: "
+                        f"positive={n_pos}, negative={n_neg}, "
+                        f"required>={self.config.min_failure_events}."
+                    )
+                )
                 return DiscoveryReport(
                     status="INSUFFICIENT_DATA",
                     algorithm=self.config.algorithm,
@@ -305,10 +392,7 @@ class CausalDiscoveryEngine:
                     enforce_setpoint_tiers=self.config.enforce_setpoint_tiers,
                     assumptions=assumptions,
                     limitations=limitations,
-                    reason=(
-                        f"Insufficient failure class balance for KCI: positive={n_pos}, "
-                        f"negative={n_neg}, required>={self.config.min_failure_events}."
-                    ),
+                    reason=balance_reason,
                 )
 
         matrix = sampled_df.loc[:, list(variables)].to_numpy(dtype=np.float64, copy=True)
