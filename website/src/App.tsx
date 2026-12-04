@@ -14,6 +14,7 @@ import ArchitectureSection from './sections/ArchitectureSection';
 import TechnologyChoicesSection from './sections/TechnologyChoicesSection';
 import FactoryDemonstrationSection from './sections/FactoryDemonstrationSection';
 import GenericDatasetWorkflowSection from './sections/GenericDatasetWorkflowSection';
+import McpIntegrationSection from './sections/McpIntegrationSection';
 
 const sections = [
   ['overview', 'Overview'],
@@ -90,7 +91,8 @@ export default function App() {
         <TechnologyChoicesSection />
         <FactoryDemonstrationSection />
         <GenericDatasetWorkflowSection />
-        {sections.slice(8).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
+        <McpIntegrationSection />
+        {sections.slice(9).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
 
         <footer className="site-footer"><Brand /><p>Technical guide for an evidence-led research prototype.</p><a href="#overview">Back to top ↑</a></footer>
       </main>
