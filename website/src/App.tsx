@@ -17,6 +17,7 @@ import GenericDatasetWorkflowSection from './sections/GenericDatasetWorkflowSect
 import McpIntegrationSection from './sections/McpIntegrationSection';
 import LimitationsSection from './sections/LimitationsSection';
 import RoadmapSection from './sections/RoadmapSection';
+import GettingStartedSection from './sections/GettingStartedSection';
 
 const sections = [
   ['overview', 'Overview'],
@@ -38,12 +39,6 @@ function Brand() {
     <span className="brand-mark" aria-hidden="true"><GitBranch size={18} strokeWidth={1.8} /></span>
     <span>Causal<span className="brand-accent">Twin</span><small>PROJECT GUIDE</small></span>
   </a>;
-}
-
-function PlaceholderSection({ id, title }: { id: string; title: string }) {
-  return <section id={id} className="future-section" aria-labelledby={`${id}-title`}>
-    <div className="section-heading"><span className="section-number">REFERENCE</span><h2 id={`${id}-title`}>{title}</h2></div>
-  </section>;
 }
 
 export default function App() {
@@ -96,7 +91,7 @@ export default function App() {
         <McpIntegrationSection />
         <LimitationsSection />
         <RoadmapSection />
-        {sections.slice(11).map(([id, title]) => <PlaceholderSection key={id} id={id} title={title} />)}
+        <GettingStartedSection />
 
         <footer className="site-footer"><Brand /><p>Technical guide for an evidence-led research prototype.</p><a href="#overview">Back to top ↑</a></footer>
       </main>
