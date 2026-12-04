@@ -387,3 +387,22 @@ code{padding:1px 4px;border:1px solid #e2e7e2;border-radius:3px;background:#f4f6
 .mcp-sequence{display:grid;gap:9px;margin:13px 0;padding-left:20px;color:#657168;font-size:10px;line-height:1.7}.mcp-sequence b{color:#4e5f52}
 @media(max-width:1000px){.mcp-subsection,.mcp-toc,.mcp-crosslinks{margin-left:0}}
 @media(max-width:720px){.mcp-flow{grid-template-columns:1fr;gap:6px}.mcp-flow>svg{transform:rotate(90deg)}.mcp-flow .mcp-flow-down{grid-column:1;grid-row:auto;transform:rotate(90deg)}.mcp-flow .mcp-flow-engine{grid-column:1;grid-row:auto}.mcp-reference-grid,.mcp-code-grid{grid-template-columns:1fr;gap:10px}.mcp-crosslinks{flex-wrap:wrap}.mcp-tool-table{min-width:820px}}
+
+.limitations-toc{margin-left:122px}
+.limitations-crosslinks{display:flex;flex-wrap:wrap;gap:7px;margin:20px 0 2px 122px}
+.limitations-crosslinks a{padding:5px 8px;border:1px solid #dfe5df;background:#fbfcfa;color:#5b6d60;font-size:9px}
+.limitations-crosslinks a:hover{border-color:#b9c9bc;color:var(--green)}
+.limitation-group{margin:26px 0 0 122px;scroll-margin-top:82px}
+.limitation-group-heading{display:flex;align-items:center;gap:8px;padding-bottom:9px;border-bottom:1px solid #cfd8d0;color:#607968}
+.limitation-group-heading h3{margin:0;color:#35443a;font-size:14px;font-weight:600;letter-spacing:-.02em}
+.limitation-row{padding:14px 0 15px;border-bottom:1px solid var(--line)}
+.limitation-row h4{margin:0 0 10px;color:#4b5c50;font-size:11px;font-weight:600}
+.limitation-row dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 22px;margin:0}
+.limitation-row dl>div{padding-left:9px;border-left:1px solid #dce3dc}
+.limitation-row dt{margin-bottom:3px;color:#7b877e;font:8px var(--mono);letter-spacing:.045em;text-transform:uppercase}
+.limitation-row dd{margin:0;color:#657168;font-size:9px;line-height:1.7}
+.limitations-do-not-claim{margin:26px 0 0 122px;padding:15px 17px;border:1px solid #e4dfd0;border-left:2px solid #a8915c;background:#fcfbf7;scroll-margin-top:82px}
+.limitations-do-not-claim>b{color:#665c43;font-size:10px;font-weight:600}
+.limitations-do-not-claim ul{display:grid;gap:7px;margin:11px 0 0;padding-left:17px;color:#6d6859;font-size:9px;line-height:1.65}
+@media(max-width:1000px){.limitations-toc,.limitations-crosslinks,.limitation-group,.limitations-do-not-claim{margin-left:0}}
+@media(max-width:720px){.limitation-row dl{grid-template-columns:1fr;gap:9px}.limitation-group{margin-top:22px}.limitations-crosslinks{gap:6px}}
