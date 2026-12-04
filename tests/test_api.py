@@ -369,6 +369,7 @@ def test_evidence_endpoint_reports_missing_and_invalid_source_files(
     missing = client.get("/api/evidence")
     assert missing.status_code == 503
     assert "missing" in missing.json()["detail"].lower()
+    assert str(tmp_path) not in missing.text
 
     for filename in api_server._EVIDENCE_FILES.values():
         (tmp_path / filename).write_text("{}", encoding="utf-8")
@@ -378,6 +379,7 @@ def test_evidence_endpoint_reports_missing_and_invalid_source_files(
     invalid = client.get("/api/evidence")
     assert invalid.status_code == 503
     assert "invalid" in invalid.json()["detail"].lower()
+    assert str(tmp_path) not in invalid.text
 
 
 

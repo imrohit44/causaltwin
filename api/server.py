@@ -1050,7 +1050,7 @@ def create_graph_snapshots(dataset_id: str, payload: GraphSnapshotRequest, reque
             created.append(registry.get_graph_snapshot(dataset_id, snapshot_id))
         except SnapshotStoreError as exc:
             logger.exception("Could not persist graph snapshot for dataset %s", dataset_id)
-            raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
+            raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": "The graph snapshot could not be stored."}) from exc
     created.sort(key=lambda item: (item["window_start_row"], item["window_end_row"], item["snapshot_id"]))
     return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "specification_identifier": specification.identifier,
             "specification_version": specification.version, "series_id": payload.series_id, "snapshot_count": len(created), "snapshots": created}
@@ -1075,7 +1075,8 @@ def list_graph_snapshots(dataset_id: str, request: Request, series_id: str | Non
     except KeyError as exc:
         raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": str(exc)}) from exc
     except SnapshotStoreError as exc:
-        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
+        logger.exception("Could not list graph snapshots for dataset %s", dataset_id)
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": "Graph snapshots could not be loaded."}) from exc
     return {"dataset_id": dataset_id, "dataset_fingerprint": fingerprint, "series_id": series_id,
             "snapshot_count": len(snapshots), "snapshots": list(snapshots)}
 
@@ -1089,7 +1090,8 @@ def get_graph_snapshot(dataset_id: str, snapshot_id: str, request: Request) -> d
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
     except SnapshotStoreError as exc:
-        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
+        logger.exception("Could not retrieve graph snapshot %s for dataset %s", snapshot_id, dataset_id)
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": "The graph snapshot could not be loaded."}) from exc
 
 
 @app.post("/api/datasets/{dataset_id}/graph-snapshots/compare")
@@ -1104,7 +1106,8 @@ def compare_dataset_graph_snapshots(dataset_id: str, payload: GraphSnapshotCompa
     except ValueError as exc:
         raise HTTPException(status_code=409, detail={"code": "snapshot_provenance_mismatch", "message": str(exc)}) from exc
     except SnapshotStoreError as exc:
-        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": str(exc)}) from exc
+        logger.exception("Could not load graph snapshots for comparison in dataset %s", dataset_id)
+        raise HTTPException(status_code=500, detail={"code": "graph_snapshot_storage_error", "message": "Graph snapshots could not be loaded for comparison."}) from exc
     return compare_graph_snapshots(earlier, later)
 
 
@@ -1756,16 +1759,17 @@ def get_evidence() -> dict[str, Any]:
         if not path.is_file():
             raise HTTPException(
                 status_code=503,
-                detail=f"Precomputed evidence file is missing: results/{filename}.",
+                detail="Required precomputed evidence is missing or unavailable.",
             )
         try:
             with path.open("r", encoding="utf-8") as handle:
                 payload = json.load(handle, parse_constant=lambda value: (_ for _ in ()).throw(ValueError(f"Invalid JSON constant {value}.")))
             json.dumps(payload, allow_nan=False)
         except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as exc:
+            logger.exception("Could not read precomputed evidence category %s", category)
             raise HTTPException(
                 status_code=503,
-                detail=f"Precomputed evidence file is invalid: results/{filename}: {exc}",
+                detail="Precomputed evidence is invalid and cannot be served.",
             ) from exc
         evidence[category] = payload
         metadata[category] = {
@@ -1777,7 +1781,8 @@ def get_evidence() -> dict[str, Any]:
     try:
         json.dumps(response, allow_nan=False)
     except (TypeError, ValueError) as exc:
-        raise HTTPException(status_code=503, detail=f"Precomputed evidence cannot be serialized safely: {exc}") from exc
+        logger.exception("Precomputed evidence response could not be serialized safely")
+        raise HTTPException(status_code=503, detail="Precomputed evidence cannot be served safely.") from exc
     return response
 
 
@@ -1822,7 +1827,8 @@ def load_demo_dataset(request: Request, sample_count: int = Query(default=10000,
         dataset_id = registry.register_dataset(data)
         registry.register_simulator_scenario(dataset_id, configuration=config.to_dict(), seed=actual_seed, n_observations=len(data))
     except (TypeError, ValueError, RuntimeError) as exc:
-        raise HTTPException(status_code=500, detail=f"Unable to generate demo telemetry: {exc}") from exc
+        logger.exception("Unable to generate factory demo telemetry")
+        raise HTTPException(status_code=500, detail="Factory demo telemetry could not be generated.") from exc
     return {
         "dataset_id": dataset_id, "synthetic": True, "evidence_source": "synthetic simulator measurement",
         "row_count": len(data), "columns": list(data.columns),
@@ -1935,9 +1941,10 @@ def create_investigation(
             separators=(",", ":"),
         )
     except (TypeError, ValueError) as exc:
+        logger.exception("Investigation report could not be serialized safely")
         raise HTTPException(
             status_code=500,
-            detail=f"Investigation report could not be serialized safely: {exc}",
+            detail="Investigation report could not be serialized safely.",
         ) from exc
 
     return Response(content=serialized_report, media_type="application/json")
