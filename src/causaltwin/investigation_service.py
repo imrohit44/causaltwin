@@ -33,6 +33,15 @@ from causaltwin.investigation_store import (
 )
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport
+from causaltwin.simulation.generic import ModelBasedSimulationReport
+from causaltwin.observational_run_store import (
+    DuplicateObservationalSimulationRunError,
+    ObservationalSimulationRun,
+    ObservationalSimulationRunStore,
+    ObservationalSimulationRunStoreError,
+    new_observational_run_id,
+    observational_report_fingerprint,
+)
 from causaltwin.prediction_run_store import (
     ConditionalPredictionRun,
     DuplicatePredictionRunError,
@@ -86,6 +95,25 @@ class PredictionRunRecordingResult:
             raise ValueError("reconciliation_required must agree with recording status.")
 
 
+@dataclass(frozen=True)
+class ObservationalSimulationRecordingResult:
+    """Outcome of persisting an observational run and linking its history event."""
+
+    status: str
+    run: ObservationalSimulationRun
+    event: InvestigationEvent | None
+    reconciliation_required: bool
+    message: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in {"RECORDED", "PARTIAL_FAILURE"}:
+            raise ValueError("status must be RECORDED or PARTIAL_FAILURE.")
+        if (self.status == "RECORDED") != (self.event is not None):
+            raise ValueError("event presence must agree with recording status.")
+        if self.reconciliation_required != (self.status == "PARTIAL_FAILURE"):
+            raise ValueError("reconciliation_required must agree with recording status.")
+
+
 class InvestigationOrchestrator:
     """Coordinate durable investigation state with the existing registries.
 
@@ -109,6 +137,7 @@ class InvestigationOrchestrator:
         *,
         snapshot_store: SQLiteGraphSnapshotStore | None = None,
         prediction_run_store: PredictionRunStore | None = None,
+        observational_run_store: ObservationalSimulationRunStore | None = None,
     ) -> None:
         if not isinstance(registry, SessionRegistry):
             raise TypeError("registry must be a SessionRegistry.")
@@ -120,11 +149,14 @@ class InvestigationOrchestrator:
             raise TypeError("snapshot_store must be a SQLiteGraphSnapshotStore or None.")
         if prediction_run_store is not None and not isinstance(prediction_run_store, PredictionRunStore):
             raise TypeError("prediction_run_store must be a PredictionRunStore or None.")
+        if observational_run_store is not None and not isinstance(observational_run_store, ObservationalSimulationRunStore):
+            raise TypeError("observational_run_store must be an ObservationalSimulationRunStore or None.")
         self.registry = registry
         self.investigation_store = investigation_store
         self.engineer_graph_store = engineer_graph_store
         self.snapshot_store = snapshot_store
         self.prediction_run_store = prediction_run_store
+        self.observational_run_store = observational_run_store
 
     @staticmethod
     def _now(value: datetime | None) -> datetime:
@@ -1210,3 +1242,383 @@ class InvestigationOrchestrator:
             return self._require_prediction_run_store().list_by_investigation(investigation_id)
         except PredictionRunStoreError as exc:
             raise InvestigationServiceError("Conditional prediction runs could not be listed safely.") from exc
+
+    def _require_observational_run_store(self) -> ObservationalSimulationRunStore:
+        if self.observational_run_store is None:
+            raise InvestigationServiceError("Observational simulation run persistence is not configured.")
+        return self.observational_run_store
+
+    def _resolve_observational_discovery(
+        self, investigation: Investigation, reference: ObservationalGraphReference
+    ) -> tuple[Mapping[str, Any], tuple[dict[str, Any], ...]]:
+        """Resolve the selected report and validate its server-side provenance."""
+        self._validate_graph_reference(investigation, reference)
+        if reference.snapshot_id is not None:
+            if self.snapshot_store is None:
+                raise InvestigationReferenceError("The selected graph snapshot cannot be resolved without the snapshot store.")
+            try:
+                snapshot = self.snapshot_store.get(reference.dataset_id, reference.snapshot_id)
+            except SnapshotStoreError as exc:
+                raise InvestigationServiceError("Discovered graph snapshot storage is unavailable or corrupt.") from exc
+            if snapshot is None:
+                raise InvestigationNotFoundError(f"Unknown graph snapshot {reference.snapshot_id!r}.")
+            raw_report = snapshot.get("discovery_report")
+            if (
+                snapshot.get("report_reference") != reference.report_id
+                or not isinstance(raw_report, Mapping)
+                or raw_report.get("status") != "SUCCESS"
+            ):
+                raise InvestigationLineageError("The selected snapshot does not contain its referenced successful discovery report.")
+            if (
+                snapshot.get("dataset_id") != investigation.dataset_id
+                or snapshot.get("dataset_fingerprint") != investigation.dataset_fingerprint
+                or snapshot.get("specification_identifier") != investigation.specification_id
+                or snapshot.get("specification_version") != investigation.specification_version
+            ):
+                raise InvestigationLineageError("The selected snapshot provenance no longer matches the investigation.")
+            raw_edges = raw_report.get("edges")
+            if not isinstance(raw_edges, (tuple, list)) or any(not isinstance(edge, Mapping) for edge in raw_edges):
+                raise InvestigationLineageError("The selected snapshot discovery report has invalid edge provenance.")
+            return raw_report, tuple(dict(edge) for edge in raw_edges)
+
+        try:
+            report = self.registry.get_report(reference.report_id, dataset_id=reference.dataset_id)
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown discovery report {reference.report_id!r}.") from exc
+        except ValueError as exc:
+            raise InvestigationLineageError("The discovery report belongs to a different dataset.") from exc
+        if report.status != "SUCCESS":
+            raise InvestigationReferenceError("The attached observational graph must refer to a successful discovery report.")
+        if (
+            report.source_dataset_fingerprint != investigation.dataset_fingerprint
+            or report.dataset_specification_identifier != investigation.specification_id
+            or report.dataset_specification_version != investigation.specification_version
+        ):
+            raise InvestigationLineageError("Discovery report dataset or specification provenance has changed.")
+        payload = report.to_dict()
+        payload["report_id"] = reference.report_id
+        return payload, tuple(edge.to_dict() for edge in report.edges)
+
+    @staticmethod
+    def _validate_observational_graph_provenance(
+        graph_provenance: Mapping[str, Any] | None,
+        status: str,
+        discovery_payload: Mapping[str, Any],
+        discovery_edges: tuple[dict[str, Any], ...],
+    ) -> None:
+        if not isinstance(graph_provenance, Mapping):
+            raise InvestigationLineageError("Simulation report is missing observational graph provenance.")
+        expected_fields = {
+            "algorithm": discovery_payload.get("algorithm"),
+            "ci_test": discovery_payload.get("ci_test"),
+            "background_knowledge_constraints_enabled": discovery_payload.get("enforce_setpoint_tiers"),
+            "edge_count": len(discovery_edges),
+        }
+        if any(graph_provenance.get(key) != value for key, value in expected_fields.items()):
+            raise InvestigationLineageError("Simulation report provenance does not match the attached discovery report.")
+        if "edges" in graph_provenance and graph_provenance.get("edges") != list(discovery_edges):
+            raise InvestigationLineageError("Simulation report edge marks do not match the attached observational graph.")
+        if status == "SIMULATED":
+            if "edges" not in graph_provenance:
+                raise InvestigationLineageError("A completed simulation report must retain the directed graph edges it used.")
+            if discovery_payload.get("enforce_setpoint_tiers") is True:
+                raise InvestigationLineageError("A completed simulation cannot use a report with background-knowledge orientations.")
+            if graph_provenance.get("orientation_provenance") != "returned graph endpoints from discovery; no background constraints used":
+                raise InvestigationLineageError("Simulation report orientation provenance is inconsistent with the discovery report.")
+
+    @staticmethod
+    def _validate_observational_report_graph(
+        report: ModelBasedSimulationReport,
+        discovery_payload: Mapping[str, Any],
+        discovery_edges: tuple[dict[str, Any], ...],
+    ) -> None:
+        InvestigationOrchestrator._validate_observational_graph_provenance(
+            report.graph_provenance, report.status, discovery_payload, discovery_edges
+        )
+
+    def _resolve_and_validate_observational_run_context(
+        self,
+        investigation_id: str,
+        report: ModelBasedSimulationReport,
+    ) -> tuple[Investigation, ObservationalGraphReference, Mapping[str, Any], tuple[dict[str, Any], ...]]:
+        if not isinstance(report, ModelBasedSimulationReport):
+            raise TypeError("report must be a native ModelBasedSimulationReport.")
+        investigation = self._get_current(investigation_id)
+        selected = investigation.selected_graph
+        if not isinstance(selected, ObservationalGraphReference):
+            raise InvestigationReferenceError("Observational simulation requires an attached observational discovery graph.")
+        discovery_payload, discovery_edges = self._resolve_observational_discovery(investigation, selected)
+        self._validate_observational_report_graph(report, discovery_payload, discovery_edges)
+        return investigation, selected, discovery_payload, discovery_edges
+
+    @staticmethod
+    def _same_observational_run(
+        existing: ObservationalSimulationRun,
+        *,
+        investigation: Investigation,
+        selected: ObservationalGraphReference,
+        report_fingerprint: str,
+    ) -> bool:
+        return (
+            existing.investigation_id == investigation.investigation_id
+            and existing.dataset_id == investigation.dataset_id
+            and existing.dataset_fingerprint == investigation.dataset_fingerprint
+            and existing.specification_id == investigation.specification_id
+            and existing.specification_version == investigation.specification_version
+            and existing.discovery_report_id == selected.report_id
+            and existing.graph_snapshot_id == selected.snapshot_id
+            and existing.prediction_kind == "OBSERVATIONAL_MODEL_SIMULATION"
+            and existing.graph_origin == "OBSERVATIONAL_DISCOVERY"
+            and existing.report_fingerprint == report_fingerprint
+        )
+
+    def record_observational_simulation_run(
+        self,
+        investigation_id: str,
+        report: ModelBasedSimulationReport,
+        *,
+        actor: str,
+        source: str,
+        run_id: str | None = None,
+        provenance: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> ObservationalSimulationRecordingResult:
+        """Persist a native observational simulation report and link its event.
+
+        Retrying with the same run ID reuses an identical immutable record and
+        only retries the event link. Graph and dataset lineage are resolved from
+        current server-side stores on every call.
+        """
+        store = self._require_observational_run_store()
+        investigation, selected, discovery_payload, discovery_edges = self._resolve_and_validate_observational_run_context(
+            investigation_id, report
+        )
+        report_payload = report.to_dict()
+        report_fingerprint = observational_report_fingerprint(report_payload)
+        if run_id is None:
+            run_id = new_observational_run_id()
+        try:
+            existing = store.get(run_id)
+        except ObservationalSimulationRunStoreError as exc:
+            raise InvestigationServiceError("Observational simulation run storage could not be read safely.") from exc
+        except ValueError as exc:
+            raise InvestigationReferenceError("run_id is already used by another prediction run type.") from exc
+        if existing is not None:
+            if not self._same_observational_run(
+                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint
+            ):
+                raise InvestigationReferenceError("run_id already refers to a different observational result or lineage.")
+            return self._reconcile_observational_simulation_run(
+                existing, actor=actor, source=source, provenance=provenance, now=now
+            )
+
+        run = ObservationalSimulationRun.from_report(
+            run_id=run_id,
+            investigation_id=investigation.investigation_id,
+            investigation_revision=investigation.revision,
+            dataset_id=investigation.dataset_id,
+            dataset_fingerprint=investigation.dataset_fingerprint,
+            specification_id=investigation.specification_id,
+            specification_version=investigation.specification_version,
+            discovery_report_id=selected.report_id,
+            graph_snapshot_id=selected.snapshot_id,
+            report=report,
+            created_at=self._now(now),
+        )
+        latest, latest_selected, latest_payload, latest_edges = self._resolve_and_validate_observational_run_context(
+            investigation_id, report
+        )
+        if latest_selected != selected:
+            raise InvestigationLineageError("The selected observational graph changed while the simulation run was being recorded.")
+        self._validate_observational_report_graph(report, latest_payload, latest_edges)
+        try:
+            store.register(run)
+        except DuplicateObservationalSimulationRunError as exc:
+            # A collision with an engineer run is a permanent identity conflict;
+            # an identical observational insert is an idempotent retry.
+            try:
+                existing = store.get(run_id)
+            except ObservationalSimulationRunStoreError as read_exc:
+                raise InvestigationServiceError("Observational run could not be confirmed after a duplicate-ID race.") from read_exc
+            if existing is None or not self._same_observational_run(
+                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint
+            ):
+                raise InvestigationReferenceError("run_id is already used by a different prediction run.") from exc
+            run = existing
+        except ObservationalSimulationRunStoreError as exc:
+            # Recover a commit whose acknowledgement was lost, without ever
+            # deleting the durable report.
+            try:
+                existing = store.get(run_id)
+            except ObservationalSimulationRunStoreError:
+                existing = None
+            if existing is None or not self._same_observational_run(
+                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint
+            ):
+                raise InvestigationServiceError("Observational simulation report could not be persisted safely.") from exc
+            run = existing
+        return self._reconcile_observational_simulation_run(
+            run, actor=actor, source=source, provenance=provenance, now=now
+        )
+
+    def _reconcile_observational_simulation_run(
+        self,
+        run: ObservationalSimulationRun,
+        *,
+        actor: str,
+        source: str,
+        provenance: Mapping[str, Any] | None,
+        now: datetime | None,
+    ) -> ObservationalSimulationRecordingResult:
+        investigation = self._get_current(run.investigation_id)
+        selected = investigation.selected_graph
+        if not isinstance(selected, ObservationalGraphReference):
+            raise InvestigationReferenceError("The persisted observational run no longer has its observational graph selected.")
+        if not self._same_observational_run(
+            run, investigation=investigation, selected=selected, report_fingerprint=run.report_fingerprint
+        ):
+            raise InvestigationLineageError("Observational run lineage no longer matches the investigation and selected graph.")
+        discovery_payload, discovery_edges = self._resolve_observational_discovery(investigation, selected)
+        report_mapping = run.to_dict()["report"]
+        # Recheck the immutable report against the currently resolved discovery
+        # artifact before retrying its history link.
+        self._validate_observational_graph_provenance(
+            report_mapping.get("graph_provenance"), run.status, discovery_payload, discovery_edges
+        )
+
+        try:
+            history = self.investigation_store.get_history(run.investigation_id)
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+        except (InvestigationStoreError, OSError) as exc:
+            return self._partial_observational_event_failure(run, exc)
+        matching = [
+            event for event in history
+            if event.event_type == "OBSERVATIONAL_SIMULATION_RUN_RECORDED"
+            and event.payload.get("run_id") == run.run_id
+        ]
+        if matching:
+            return self._validate_observational_run_event(matching[0], run)
+
+        event = self._event(
+            investigation,
+            "OBSERVATIONAL_SIMULATION_RUN_RECORDED",
+            actor=actor,
+            source=source,
+            payload={
+                "run_id": run.run_id,
+                "run_investigation_revision": run.investigation_revision,
+                "prediction_kind": run.prediction_kind,
+                "graph_origin": run.graph_origin,
+                "discovery_report_id": run.discovery_report_id,
+                "graph_snapshot_id": run.graph_snapshot_id,
+                "status": run.status,
+                "report_fingerprint": run.report_fingerprint,
+                "actual_intervention_executed": False,
+                "evidence_classification": "observational_model_based_simulation",
+            },
+            provenance={
+                **dict(provenance or {}),
+                "dataset_id": run.dataset_id,
+                "dataset_fingerprint": run.dataset_fingerprint,
+                "specification_id": run.specification_id,
+                "specification_version": run.specification_version,
+                "discovery_report_id": run.discovery_report_id,
+                "graph_snapshot_id": run.graph_snapshot_id,
+                "graph_origin": run.graph_origin,
+            },
+            timestamp=self._now(now),
+            event_id=f"observational_simulation_event_{run.run_id}",
+        )
+        try:
+            self.investigation_store.append_event(event)
+        except DuplicateInvestigationEventError:
+            try:
+                history = self.investigation_store.get_history(run.investigation_id)
+            except KeyError as exc:
+                raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+            except (InvestigationStoreError, OSError) as exc:
+                return self._partial_observational_event_failure(run, exc)
+            existing = next((item for item in history if item.event_id == event.event_id), None)
+            if existing is not None:
+                return self._validate_observational_run_event(existing, run)
+            raise InvestigationReferenceError("The deterministic observational simulation event ID conflicts with another event.")
+        except InvestigationRevisionError as exc:
+            raise InvestigationStateConflictError("Investigation changed while the observational simulation event was being appended.") from exc
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+        except (InvestigationStoreError, OSError) as exc:
+            return self._partial_observational_event_failure(run, exc)
+        return ObservationalSimulationRecordingResult("RECORDED", run, event, False)
+
+    @staticmethod
+    def _validate_observational_run_event(
+        event: InvestigationEvent, run: ObservationalSimulationRun
+    ) -> ObservationalSimulationRecordingResult:
+        if (
+            event.event_type != "OBSERVATIONAL_SIMULATION_RUN_RECORDED"
+            or event.investigation_id != run.investigation_id
+            or event.payload.get("run_id") != run.run_id
+            or event.payload.get("run_investigation_revision") != run.investigation_revision
+            or event.payload.get("status") != run.status
+            or event.payload.get("report_fingerprint") != run.report_fingerprint
+            or event.payload.get("discovery_report_id") != run.discovery_report_id
+            or event.payload.get("graph_snapshot_id") != run.graph_snapshot_id
+            or event.payload.get("graph_origin") != "OBSERVATIONAL_DISCOVERY"
+        ):
+            raise InvestigationReferenceError("An existing observational-run event conflicts with the persisted report.")
+        return ObservationalSimulationRecordingResult("RECORDED", run, event, False)
+
+    @staticmethod
+    def _partial_observational_event_failure(
+        run: ObservationalSimulationRun, exc: Exception
+    ) -> ObservationalSimulationRecordingResult:
+        return ObservationalSimulationRecordingResult(
+            status="PARTIAL_FAILURE",
+            run=run,
+            event=None,
+            reconciliation_required=True,
+            message=(
+                "Observational simulation run is persisted, but its investigation event could not be confirmed "
+                f"({type(exc).__name__}). Retry observational reconciliation with run_id={run.run_id}."
+            ),
+        )
+
+    def reconcile_observational_simulation_run(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        source: str,
+        investigation_id: str | None = None,
+        provenance: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> ObservationalSimulationRecordingResult:
+        """Retry only the event link for an existing observational run."""
+        try:
+            run = self._require_observational_run_store().get(run_id)
+        except ObservationalSimulationRunStoreError as exc:
+            raise InvestigationServiceError("Observational simulation run could not be retrieved safely.") from exc
+        if run is None:
+            raise InvestigationNotFoundError(f"Unknown observational simulation run {run_id!r}.")
+        if investigation_id is not None and run.investigation_id != investigation_id:
+            raise InvestigationStateConflictError("Observational simulation run belongs to another investigation.")
+        return self._reconcile_observational_simulation_run(
+            run, actor=actor, source=source, provenance=provenance, now=now
+        )
+
+    def get_observational_simulation_run(self, run_id: str) -> ObservationalSimulationRun | None:
+        try:
+            return self._require_observational_run_store().get(run_id)
+        except ObservationalSimulationRunStoreError as exc:
+            raise InvestigationServiceError("Observational simulation run could not be retrieved safely.") from exc
+
+    def list_observational_simulation_runs(
+        self, investigation_id: str
+    ) -> tuple[ObservationalSimulationRun, ...]:
+        if self.investigation_store.get(investigation_id) is None:
+            raise InvestigationNotFoundError(f"Unknown investigation {investigation_id!r}.")
+        try:
+            return self._require_observational_run_store().list_by_investigation(investigation_id)
+        except ObservationalSimulationRunStoreError as exc:
+            raise InvestigationServiceError("Observational simulation runs could not be listed safely.") from exc

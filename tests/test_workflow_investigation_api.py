@@ -115,6 +115,8 @@ def test_lifespan_initializes_and_cleans_workflow_stores(client: TestClient) -> 
     app = server.app
     assert app.state.investigation_store is not None
     assert app.state.prediction_run_store is not None
+    assert app.state.observational_run_store is not None
+    assert app.state.observational_run_store.path == app.state.prediction_run_store.path
     assert app.state.investigation_orchestrator is not None
     assert app.state.investigation_orchestrator.registry is app.state.session_registry
 
@@ -131,6 +133,7 @@ def test_lifespan_shutdown_resets_workflow_handles(tmp_path, monkeypatch: pytest
         assert app.state.prediction_run_store is not None
     assert app.state.investigation_store is None
     assert app.state.prediction_run_store is None
+    assert app.state.observational_run_store is None
     assert app.state.investigation_orchestrator is None
 
 
@@ -161,6 +164,36 @@ def test_partial_startup_failure_closes_prior_stores(tmp_path, monkeypatch: pyte
             pass
     assert closed == [True]
     assert test_app.state.investigation_store is None
+
+
+def test_observational_run_store_lifespan_failure_closes_prediction_store(tmp_path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("CAUSALTWIN_DATASET_DB", str(tmp_path / "datasets.sqlite3"))
+    monkeypatch.setenv("CAUSALTWIN_GRAPH_SNAPSHOT_DB", str(tmp_path / "snapshots.sqlite3"))
+    monkeypatch.setenv("CAUSALTWIN_ENGINEER_GRAPH_DB", str(tmp_path / "engineer.sqlite3"))
+    monkeypatch.setenv("CAUSALTWIN_INVESTIGATION_DB", str(tmp_path / "investigations.sqlite3"))
+    monkeypatch.setenv("CAUSALTWIN_PREDICTION_RUN_DB", str(tmp_path / "runs.sqlite3"))
+
+    from causaltwin.prediction_run_store import PredictionRunStore as RealPredictionRunStore
+
+    closed: list[bool] = []
+
+    class TrackingPredictionRunStore(RealPredictionRunStore):
+        def close(self):
+            closed.append(True)
+
+    class FailingObservationalStore:
+        def __init__(self):
+            raise RuntimeError("observational store initialization failed")
+
+    monkeypatch.setattr(server, "PredictionRunStore", TrackingPredictionRunStore)
+    monkeypatch.setattr(server, "ObservationalSimulationRunStore", FailingObservationalStore)
+    test_app = FastAPI(lifespan=server.application_lifespan)
+    test_app.state.session_registry = SessionRegistry()
+    with pytest.raises(RuntimeError):
+        with TestClient(test_app):
+            pass
+    assert closed == [True]
+    assert test_app.state.prediction_run_store is None
 
 
 def test_create_retrieve_history_and_suggestion_confirmation_integrity(client: TestClient) -> None:

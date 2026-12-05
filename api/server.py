@@ -61,6 +61,7 @@ from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
 from causaltwin.investigation import EngineerDeclaredGraphReference
 from causaltwin.investigation_store import InvestigationStore, InvestigationStoreError
 from causaltwin.prediction_run_store import PredictionRunStore, PredictionRunStoreError
+from causaltwin.observational_run_store import ObservationalSimulationRunStore
 from causaltwin.investigation_service import (
     InvestigationOrchestrator, InvestigationNotFoundError, InvestigationSpecificationError,
     InvestigationLineageError, InvestigationReferenceError, InvestigationStateConflictError,
@@ -701,18 +702,22 @@ async def application_lifespan(application: FastAPI):
         initialized.append(investigation_store)
         prediction_run_store = PredictionRunStore()
         initialized.append(prediction_run_store)
+        observational_run_store = ObservationalSimulationRunStore()
+        initialized.append(observational_run_store)
         orchestrator = InvestigationOrchestrator(
             registry,
             investigation_store,
             engineer_graph_store,
             snapshot_store=store,
             prediction_run_store=prediction_run_store,
+            observational_run_store=observational_run_store,
         )
         application.state.graph_snapshot_store = store
         application.state.dataset_store = dataset_store
         application.state.engineer_graph_store = engineer_graph_store
         application.state.investigation_store = investigation_store
         application.state.prediction_run_store = prediction_run_store
+        application.state.observational_run_store = observational_run_store
         application.state.investigation_orchestrator = orchestrator
         yield
     finally:
@@ -724,6 +729,7 @@ async def application_lifespan(application: FastAPI):
         for name in (
             "graph_snapshot_store", "dataset_store", "engineer_graph_store",
             "investigation_store", "prediction_run_store", "investigation_orchestrator",
+            "observational_run_store",
         ):
             setattr(application.state, name, None)
 
