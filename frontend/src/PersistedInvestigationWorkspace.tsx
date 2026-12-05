@@ -2,17 +2,12 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock3, Database, LoaderCircle, RefreshCw, Save, Search } from 'lucide-react';
 import {
   persistedInvestigationId,
-  type DiscoveryReportId,
-  type EngineerGraphId,
-  type GraphSnapshotId,
   suggestWorkflowObjective,
   suggestWorkflowOutcome,
   suggestWorkflowVariableMapping,
   WorkflowApiError,
   type InvestigationEvent,
   type InvestigationSnapshot,
-  type AttachWorkflowGraphReferenceRequest,
-  type EngineerGraphRegistrationResponse,
   type PersistedInvestigationId,
 } from './api/workflow';
 import {
@@ -36,22 +31,14 @@ import {
   pendingOutcomeSuggestions,
   pendingVariableMappingSuggestions,
 } from './workflowSuggestions';
-import { attachWorkflowGraphAndRefresh, registerEngineerGraphDeclaration } from './workflowGraphActions';
-
-type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | 'mapping-suggest' | 'mapping-confirm' | 'graph-register' | 'graph-attach' | '';
+type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | 'mapping-suggest' | 'mapping-confirm' | '';
 
 function storage(): WorkflowRecoveryStorage | null {
   try { return window.localStorage; } catch { return null; }
 }
 
 function errorText(error: unknown): string {
-  if (error instanceof WorkflowApiError) {
-    const details = error.details as { compatibility?: { issues?: Array<{ code?: string; message?: string; variable?: string | null }> } } | null;
-    const issues = details?.compatibility?.issues?.map(issue =>
-      `${issue.code ?? 'validation'}${issue.variable ? ` (${issue.variable})` : ''}: ${issue.message ?? 'incompatible declaration'}`,
-    ) ?? [];
-    return `HTTP ${error.status}: ${error.message}${issues.length ? ` Details: ${issues.join('; ')}` : ''}`;
-  }
+  if (error instanceof WorkflowApiError) return `HTTP ${error.status}: ${error.message}`;
   if (error instanceof TypeError) return 'Could not reach the CausalTwin API. Check the connection and try again.';
   return error instanceof Error ? error.message : String(error);
 }
@@ -78,22 +65,6 @@ export default function PersistedInvestigationWorkspace() {
   const [outcomeDraft, setOutcomeDraft] = useState('');
   const [mappingSourceDraft, setMappingSourceDraft] = useState('');
   const [mappingVariableDraft, setMappingVariableDraft] = useState('');
-  const [observationalKind, setObservationalKind] = useState<'report' | 'snapshot'>('report');
-  const [discoveryReportDraft, setDiscoveryReportDraft] = useState('');
-  const [graphSnapshotDraft, setGraphSnapshotDraft] = useState('');
-  const [engineerGraphIdDraft, setEngineerGraphIdDraft] = useState('');
-  const [engineerGraphVersionDraft, setEngineerGraphVersionDraft] = useState('1');
-  const [engineerVariablesDraft, setEngineerVariablesDraft] = useState('');
-  const [engineerEdgesDraft, setEngineerEdgesDraft] = useState('');
-  const [engineerAuthorDraft, setEngineerAuthorDraft] = useState('');
-  const [engineerSourceDraft, setEngineerSourceDraft] = useState('');
-  const [engineerDeclaredAtDraft, setEngineerDeclaredAtDraft] = useState(() => {
-    const now = new Date();
-    return new Date(now.getTime() - now.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  });
-  const [engineerAssumptionsDraft, setEngineerAssumptionsDraft] = useState('');
-  const [registeredEngineerGraph, setRegisteredEngineerGraph] = useState<EngineerGraphRegistrationResponse | null>(null);
-  const [engineerAttachNeedsRetry, setEngineerAttachNeedsRetry] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<BusyAction>('');
   const recovered = useRef(false);
@@ -231,7 +202,7 @@ export default function PersistedInvestigationWorkspace() {
       } catch (reason) {
         const message = errorText(reason);
         setError(message);
-        if (reason instanceof WorkflowApiError && reason.status === 404 && action !== 'graph-attach' && action !== 'graph-register') {
+        if (reason instanceof WorkflowApiError && reason.status === 404) {
           setInvestigation(null); setEvents([]);
         } else if (reason instanceof WorkflowApiError && reason.status === 409) {
           // A consumed suggestion or stale revision may have changed server state.
@@ -312,85 +283,6 @@ export default function PersistedInvestigationWorkspace() {
       installLoaded(loaded.investigation, loaded.events);
       setActionNotice(`Mapping confirmed in revision ${loaded.investigation.revision}. Investigation and event history were refreshed.`);
     });
-  });
-
-  const refreshAfterGraphAttachment = async () => {
-    setInvestigation(null); setEvents([]);
-    const loaded = await loadWorkflowInvestigation(investigation!.investigation_id);
-    installLoaded(loaded.investigation, loaded.events);
-    setActionNotice(`Graph attached in revision ${loaded.investigation.revision}. Investigation and event history were refreshed. Graph attachment records a reference and lineage check; it does not establish causal truth or identification.`);
-  };
-
-  const attachObservationalGraph = () => runSuggestionAction('graph-attach', async () => {
-    let reference: AttachWorkflowGraphReferenceRequest;
-    if (observationalKind === 'report') {
-      const reportId = discoveryReportDraft.trim();
-      if (!reportId) throw new Error('Enter the existing discovery report ID.');
-      reference = { kind: 'OBSERVATIONAL_DISCOVERY', report_id: reportId as DiscoveryReportId };
-    } else {
-      const snapshotId = graphSnapshotDraft.trim();
-      if (!snapshotId) throw new Error('Enter the existing graph snapshot ID.');
-      reference = { kind: 'OBSERVATIONAL_DISCOVERY', snapshot_id: snapshotId as GraphSnapshotId };
-    }
-    await attachWorkflowGraphAndRefresh(investigation!.investigation_id, { actor: 'user', reference }, refreshAfterGraphAttachment);
-    setActionNotice('Observational discovery reference attached. Its graph remains distinct from any engineer-declared graph; attachment does not establish causal identification.');
-  });
-
-  const declareEngineerGraph = () => runSuggestionAction('graph-register', async () => {
-    if (registeredEngineerGraph) throw new Error('A graph has already been registered in this session. Attach it or clear the registration result before declaring another graph.');
-    const graphId = engineerGraphIdDraft.trim();
-    const graphVersion = engineerGraphVersionDraft.trim();
-    const variables = engineerVariablesDraft.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    const edgeLines = engineerEdgesDraft.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    const assumptions = engineerAssumptionsDraft.split(/\r?\n/).map(value => value.trim()).filter(Boolean);
-    const author = engineerAuthorDraft.trim();
-    const source = engineerSourceDraft.trim();
-    if (!graphId || !graphVersion || !author || !source || !engineerDeclaredAtDraft || !variables.length || !assumptions.length) {
-      throw new Error('Complete graph ID, version, variables, author, source, declaration time, and at least one explicit assumption.');
-    }
-    const edges = edgeLines.map((line, index) => {
-      const match = line.match(/^([A-Za-z_][A-Za-z0-9_.-]*)\s*->\s*([A-Za-z_][A-Za-z0-9_.-]*)$/);
-      if (!match) throw new Error(`Edge line ${index + 1} must use the form source -> target with variable identifiers.`);
-      return { source: match[1], target: match[2] };
-    });
-    const declaredAt = new Date(engineerDeclaredAtDraft);
-    if (!Number.isFinite(declaredAt.getTime())) throw new Error('Enter a valid declaration time.');
-    const registered = await registerEngineerGraphDeclaration(investigation!.dataset_id, {
-      graph_id: graphId as EngineerGraphId,
-      graph_version: graphVersion,
-      variable_ids: variables,
-      edges,
-      author,
-      source,
-      declared_at: declaredAt.toISOString(),
-      assumptions,
-    }, setRegisteredEngineerGraph);
-    setEngineerGraphIdDraft(registered.declaration.graph_id);
-    setActionNotice(`Engineer-declared graph ${registered.declaration.graph_id} was registered and compatibility-checked. These checks verify dataset/schema compatibility, not whether the declared edges are causally true.`);
-  });
-
-  const attachRegisteredEngineerGraph = () => runSuggestionAction('graph-attach', async () => {
-    if (!registeredEngineerGraph) throw new Error('Register an engineer-declared graph before attaching it.');
-    try {
-      await attachWorkflowGraphAndRefresh(investigation!.investigation_id, {
-        actor: 'user',
-        reference: { kind: 'ENGINEER_DECLARED', graph_id: registeredEngineerGraph.declaration.graph_id },
-      }, refreshAfterGraphAttachment);
-      setEngineerAttachNeedsRetry(false);
-    } catch (reason) {
-      setEngineerAttachNeedsRetry(true);
-      setActionNotice(`Graph ${registeredEngineerGraph.declaration.graph_id} remains registered. Retry the attachment below; registration will not be repeated.`);
-      throw reason;
-    }
-  });
-
-  const attachExistingEngineerGraphById = () => runSuggestionAction('graph-attach', async () => {
-    const graphId = engineerGraphIdDraft.trim();
-    if (!graphId) throw new Error('Enter the ID of an already registered engineer-declared graph.');
-    await attachWorkflowGraphAndRefresh(investigation!.investigation_id, {
-      actor: 'user', reference: { kind: 'ENGINEER_DECLARED', graph_id: graphId as EngineerGraphId },
-    }, refreshAfterGraphAttachment);
-    setActionNotice(`Stored engineer-declared graph ${graphId} attached after server-side lineage checks. Attachment does not validate causal truth or identification.`);
   });
 
   return <div className="persisted-workspace">
@@ -511,76 +403,6 @@ export default function PersistedInvestigationWorkspace() {
           </div>
         </article>
       </section>
-
-      <section className="workflow-forms workflow-graph-tools">
-        <article className="card">
-          <div className="card-head"><div><span className="section-kicker">OBSERVATIONAL DISCOVERY</span><h2>Attach an existing discovery graph</h2></div></div>
-          <p className="muted">Enter an existing discovery report ID or graph snapshot ID. The backend resolves it and checks dataset lineage. These identifiers remain distinct and are not engineer declarations.</p>
-          <form className="workflow-form" onSubmit={event => { event.preventDefault(); void attachObservationalGraph(); }}>
-            <label>Observational reference type<select value={observationalKind} onChange={event => setObservationalKind(event.target.value as 'report' | 'snapshot')}>
-              <option value="report">Discovery report ID</option><option value="snapshot">Persisted graph snapshot ID</option>
-            </select></label>
-            {observationalKind === 'report'
-              ? <label>Discovery report ID<input value={discoveryReportDraft} onChange={event => setDiscoveryReportDraft(event.target.value)} placeholder="Existing discovery report ID"/></label>
-              : <label>Graph snapshot ID<input value={graphSnapshotDraft} onChange={event => setGraphSnapshotDraft(event.target.value)} placeholder="Existing persisted snapshot ID"/></label>}
-            <button className="outline" disabled={Boolean(busy) || (observationalKind === 'report' ? !discoveryReportDraft.trim() : !graphSnapshotDraft.trim())}>
-              {busy === 'graph-attach' ? <><LoaderCircle size={14} className="spin"/> Attaching reference…</> : 'Attach observational graph reference'}
-            </button>
-          </form>
-        </article>
-
-        <article className="card">
-          <div className="card-head"><div><span className="section-kicker">ENGINEER-DECLARED DAG</span><h2>Declare and register a directed graph</h2></div></div>
-          <p className="muted">Provide a graph as an explicit engineering assumption. Compatibility checks validate the registered data and schema; they do not establish that its edges are causally true or formally identified.</p>
-          <form className="workflow-form" onSubmit={event => { event.preventDefault(); void declareEngineerGraph(); }}>
-            <div className="workflow-form-split">
-              <label>Graph ID<input value={engineerGraphIdDraft} onChange={event => setEngineerGraphIdDraft(event.target.value)} placeholder="engineer_graph_v1"/></label>
-              <label>Graph version<input value={engineerGraphVersionDraft} onChange={event => setEngineerGraphVersionDraft(event.target.value)}/></label>
-            </div>
-            <label>Variable identifiers (one per line)<textarea rows={3} value={engineerVariablesDraft} onChange={event => setEngineerVariablesDraft(event.target.value)} placeholder={'temperature\nvibration\nfailure'}/></label>
-            <label>Directed edges (one per line: source -&gt; target)<textarea rows={3} value={engineerEdgesDraft} onChange={event => setEngineerEdgesDraft(event.target.value)} placeholder={'variable_a -> variable_b\nvariable_b -> variable_c'}/></label>
-            <div className="workflow-form-split">
-              <label>Author<input value={engineerAuthorDraft} onChange={event => setEngineerAuthorDraft(event.target.value)} placeholder="Engineer or team label"/></label>
-              <label>Source or reference<input value={engineerSourceDraft} onChange={event => setEngineerSourceDraft(event.target.value)} placeholder="Document or engineering reference"/></label>
-            </div>
-            <label>Declaration time (local; submitted with UTC timezone)<input type="datetime-local" value={engineerDeclaredAtDraft} onChange={event => setEngineerDeclaredAtDraft(event.target.value)}/></label>
-            <label>Explicit assumptions (one per line)<textarea rows={3} value={engineerAssumptionsDraft} onChange={event => setEngineerAssumptionsDraft(event.target.value)} placeholder={'The declared variables cover the variables relevant to this analysis.\nThe listed directions are engineering assumptions.'}/></label>
-            <button className="outline" disabled={Boolean(busy) || Boolean(registeredEngineerGraph)}>
-              {busy === 'graph-register' ? <><LoaderCircle size={14} className="spin"/> Registering and checking compatibility…</> : registeredEngineerGraph ? 'Graph registered; attach it below' : 'Register engineer-declared graph'}
-            </button>
-          </form>
-          {!registeredEngineerGraph && <button className="text-button" disabled={Boolean(busy) || !engineerGraphIdDraft.trim()} onClick={() => void attachExistingEngineerGraphById()}>
-            {busy === 'graph-attach' ? 'Checking and attaching stored graph…' : 'Attach an already registered graph by ID'}
-          </button>}
-          {registeredEngineerGraph && <div className="workflow-registered-graph" role="status">
-            <b>Registered graph: <code>{registeredEngineerGraph.declaration.graph_id}</code> · v{registeredEngineerGraph.declaration.version}</b>
-            <p>Origin: ENGINEER_DECLARED · fingerprint <code>{registeredEngineerGraph.graph_fingerprint}</code></p>
-            <p>Compatibility: {registeredEngineerGraph.compatibility.compatible ? 'compatible with the registered dataset and declared variable metadata' : 'incompatible'}. This is not a causal-truth test.</p>
-            {registeredEngineerGraph.compatibility.issues.length > 0 && <ul>{registeredEngineerGraph.compatibility.issues.map((issue, index) => <li key={`${issue.code}-${index}`}>{issue.code}: {issue.message}{issue.variable ? ` (${issue.variable})` : ''}</li>)}</ul>}
-            <details><summary>Registered declaration and provenance</summary><pre className="json">{JSON.stringify({ declaration: registeredEngineerGraph.declaration, compatibility: registeredEngineerGraph.compatibility, limitations: registeredEngineerGraph.limitations }, null, 2)}</pre></details>
-            <button className="primary" disabled={Boolean(busy) || (investigation.selected_graph?.kind === 'ENGINEER_DECLARED' && investigation.selected_graph.graph_id === registeredEngineerGraph.declaration.graph_id)} onClick={() => void attachRegisteredEngineerGraph()}>
-              {busy === 'graph-attach' ? <><LoaderCircle size={14} className="spin"/> Attaching registered graph…</> : investigation.selected_graph?.kind === 'ENGINEER_DECLARED' && investigation.selected_graph.graph_id === registeredEngineerGraph.declaration.graph_id ? 'This graph is attached' : engineerAttachNeedsRetry ? 'Retry attachment only' : 'Attach this registered graph'}
-            </button>
-            <button className="text-button" disabled={Boolean(busy)} onClick={() => setRegisteredEngineerGraph(null)}>Dismiss registration result (graph remains registered)</button>
-          </div>}
-        </article>
-      </section>
-
-      {investigation.selected_graph && <section className="card workflow-attached-graph">
-        <div className="card-head"><div><span className="section-kicker">CURRENT GRAPH REFERENCE</span><h2>{investigation.selected_graph.kind === 'ENGINEER_DECLARED' ? 'Engineer-declared graph' : 'Observational discovery graph'}</h2></div><span className="badge neutral">{investigation.selected_graph.kind}</span></div>
-        {investigation.selected_graph.kind === 'ENGINEER_DECLARED' ? <dl>
-          <dt>Engineer graph ID / version</dt><dd><code>{investigation.selected_graph.graph_id}</code> · {investigation.selected_graph.graph_version}</dd>
-          <dt>Graph fingerprint</dt><dd><code>{investigation.selected_graph.graph_fingerprint}</code></dd>
-          <dt>Dataset lineage</dt><dd><code>{investigation.selected_graph.dataset_id}</code> · {investigation.selected_graph.dataset_fingerprint}</dd>
-          <dt>Specification</dt><dd><code>{investigation.selected_graph.specification_id}</code> · v{investigation.selected_graph.specification_version}</dd>
-        </dl> : <dl>
-          <dt>Discovery report ID</dt><dd><code>{investigation.selected_graph.report_id}</code></dd>
-          <dt>Graph snapshot ID</dt><dd><code>{investigation.selected_graph.snapshot_id ?? 'No snapshot reference'}</code></dd>
-          <dt>Dataset lineage</dt><dd><code>{investigation.selected_graph.dataset_id}</code> · {investigation.selected_graph.dataset_fingerprint}</dd>
-          <dt>Specification</dt><dd><code>{investigation.selected_graph.specification_id}</code> · v{investigation.selected_graph.specification_version}</dd>
-        </dl>}
-        <p className="workflow-unverified">The backend validated reference ownership and lineage during attachment. This does not establish causal identification, validate engineer-declared edges as true, or merge observational and engineer-declared evidence.</p>
-      </section>}
 
       <section className="card workflow-history">
         <div className="card-head"><div><span className="section-kicker">APPEND-ONLY HISTORY</span><h2>Investigation events</h2></div><span className="badge neutral">{events.length} events</span></div>
