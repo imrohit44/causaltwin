@@ -105,10 +105,10 @@ class ConditionalPredictionReport:
     engineer_graph_fingerprint: str
     treatment: str
     outcome: str
-    baseline_value: float
-    target_value: float
-    row_window: tuple[int, int]
-    row_count: int
+    baseline_value: float | None
+    target_value: float | None
+    row_window: tuple[int, int] | None
+    row_count: int | None
     reasons: tuple[PredictionReason, ...] = ()
     mechanism_diagnostics: tuple[MechanismDiagnostic, ...] = ()
     baseline_outcome: Mapping[str, Any] | None = None
@@ -140,21 +140,33 @@ class ConditionalPredictionReport:
                 raise ValueError(f"{name} must be a lowercase SHA-256 hex digest.")
         for name in ("baseline_value", "target_value"):
             value = getattr(self, name)
+            if value is None:
+                if self.status == "CONDITIONALLY_PREDICTED":
+                    raise ValueError(f"{name} must be a finite number for a successful prediction.")
+                continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(float(value)):
-                raise ValueError(f"{name} must be a finite number.")
+                if self.status == "CONDITIONALLY_PREDICTED":
+                    raise ValueError(f"{name} must be a finite number for a successful prediction.")
+                raise ValueError(f"{name} must be finite or None.")
             object.__setattr__(self, name, float(value))
-        if (
-            not isinstance(self.row_window, Sequence)
-            or isinstance(self.row_window, (str, bytes))
-            or len(self.row_window) != 2
-        ):
-            raise ValueError("row_window must contain start and end row indices.")
-        start, end = self.row_window
-        if any(isinstance(value, bool) or not isinstance(value, int) for value in (start, end)) or start < 0 or end <= start:
-            raise ValueError("row_window must be a non-empty half-open range of non-negative integer rows.")
-        object.__setattr__(self, "row_window", (start, end))
-        if isinstance(self.row_count, bool) or not isinstance(self.row_count, int) or self.row_count != end - start:
-            raise ValueError("row_count must equal the number of rows in row_window.")
+        if self.row_window is None:
+            if self.row_count is not None:
+                raise ValueError("row_count must be None when row_window is unavailable.")
+        else:
+            if (
+                not isinstance(self.row_window, Sequence)
+                or isinstance(self.row_window, (str, bytes))
+                or len(self.row_window) != 2
+            ):
+                raise ValueError("row_window must contain start and end row indices.")
+            start, end = self.row_window
+            if any(isinstance(value, bool) or not isinstance(value, int) for value in (start, end)) or start < 0 or end <= start:
+                raise ValueError("row_window must be a non-empty half-open range of non-negative integer rows.")
+            object.__setattr__(self, "row_window", (start, end))
+            if isinstance(self.row_count, bool) or not isinstance(self.row_count, int) or self.row_count != end - start:
+                raise ValueError("row_count must equal the number of rows in row_window.")
+        if self.status == "CONDITIONALLY_PREDICTED" and self.row_window is None:
+            raise ValueError("CONDITIONALLY_PREDICTED requires a resolved row window.")
 
         reasons = tuple(self.reasons)
         diagnostics = tuple(self.mechanism_diagnostics)
@@ -211,7 +223,10 @@ class ConditionalPredictionReport:
             "outcome": self.outcome,
             "baseline_value": self.baseline_value,
             "target_value": self.target_value,
-            "row_window": {"start_row": self.row_window[0], "end_row": self.row_window[1]},
+            "row_window": (
+                {"start_row": self.row_window[0], "end_row": self.row_window[1]}
+                if self.row_window is not None else None
+            ),
             "row_count": self.row_count,
             "mechanism_diagnostics": [item.to_dict() for item in self.mechanism_diagnostics],
             "baseline_outcome": _thaw(self.baseline_outcome) if self.baseline_outcome is not None else None,

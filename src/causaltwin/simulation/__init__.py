@@ -10,6 +10,7 @@ from causaltwin.simulation.recommendation import (
     FittedDAGRecommendationProvider,
     InterventionRecommendationReport,
 )
+from causaltwin.simulation.engineer_declared import EngineerDeclaredDAGSimulationProvider
 
 __all__ = [
     "FittedDAGSimulationProvider",
@@ -18,4 +19,5 @@ __all__ = [
     "CandidateRecommendationResult",
     "FittedDAGRecommendationProvider",
     "InterventionRecommendationReport",
+    "EngineerDeclaredDAGSimulationProvider",
 ]
