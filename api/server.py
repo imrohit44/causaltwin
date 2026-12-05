@@ -22,6 +22,7 @@ from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
 from causaltwin._windows import assess_row_window_boundaries, normalize_row_window
+from causaltwin._fingerprints import compute_dataset_fingerprint
 from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.discovery.engine import CausalDiscoveryEngine
 from causaltwin.mcp.investigation import investigate_failure
@@ -36,7 +37,11 @@ from causaltwin.engineer_graph_store import (
 from causaltwin.scm.builder import SCMBuilder
 from causaltwin.scm.estimator import CausalEffectEstimator
 from causaltwin.scm.identifier import InterventionIdentifier
-from causaltwin.simulation import FittedDAGRecommendationProvider, FittedDAGSimulationProvider
+from causaltwin.simulation import (
+    EngineerDeclaredDAGSimulationProvider,
+    FittedDAGRecommendationProvider,
+    FittedDAGSimulationProvider,
+)
 from causaltwin._telemetry import OBSERVABLE_COLUMNS
 from causaltwin.generic_ingestion import (
     GenericIngestionError,
@@ -197,6 +202,27 @@ class EngineerGraphRegistrationRequest(BaseModel):
             raise ValueError("declared_at must be an ISO-8601 timestamp.") from exc
         if timestamp.tzinfo is None or timestamp.utcoffset() is None:
             raise ValueError("declared_at must include a timezone offset.")
+        return self
+
+
+class EngineerGraphConditionalPredictionRequest(BaseModel):
+    """Inputs for prediction conditional on a stored engineer-declared graph."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    treatment: StrictStr
+    outcome: StrictStr
+    baseline_value: StrictFloat | StrictInt
+    target_value: StrictFloat | StrictInt
+    single_regime_confirmed: StrictBool = False
+    temporal_continuity_confirmed: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_prediction_request(self) -> "EngineerGraphConditionalPredictionRequest":
+        if not self.treatment.strip() or not self.outcome.strip():
+            raise ValueError("treatment and outcome must be non-empty.")
+        if self.treatment == self.outcome:
+            raise ValueError("treatment and outcome must be distinct variables.")
         return self
 
 
@@ -886,6 +912,101 @@ def register_engineer_graph(
             "Compatibility checks do not establish causal identification or validate the truth of declared edges.",
         ],
     }
+
+
+@app.post("/api/datasets/{dataset_id}/engineer-graphs/{graph_id}/conditional-predictions")
+def predict_with_engineer_graph(
+    dataset_id: str,
+    graph_id: str,
+    payload: EngineerGraphConditionalPredictionRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Return a conditional model prediction for a stored engineer DAG."""
+    if not math.isfinite(float(payload.baseline_value)) or not math.isfinite(float(payload.target_value)):
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_intervention_value", "message": "baseline_value and target_value must be finite numbers."},
+        )
+    store: EngineerGraphStore | None = getattr(request.app.state, "engineer_graph_store", None)
+    if store is None:
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "engineer_graph_store_unavailable", "message": "Engineer graph storage is not available."},
+        )
+    graph = store.get(graph_id)
+    if graph is None:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_engineer_graph", "message": "The requested engineer-declared graph is not registered."},
+        )
+    if graph.dataset_id != dataset_id:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "engineer_graph_dataset_mismatch", "message": "The graph is registered for a different dataset."},
+        )
+
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        registered_fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(
+            status_code=404,
+            detail={"code": "unknown_dataset", "message": "The requested dataset is not registered."},
+        ) from exc
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"code": "invalid_dataset_id", "message": str(exc)},
+        ) from exc
+    except DatasetStoreError:
+        # The registered dataset could not be safely reconstructed from storage.
+        # The shared handler returns a sanitized 500 response.
+        raise
+
+    if specification is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "dataset_specification_required", "message": "Conditional prediction requires the registered DatasetSpecification."},
+        )
+    try:
+        current_fingerprint = compute_dataset_fingerprint(data)
+    except Exception as exc:
+        logger.error("Could not verify dataset fingerprint for conditional prediction (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "dataset_lineage_unavailable", "message": "Registered dataset lineage could not be verified safely."},
+        ) from exc
+    if (
+        registered_fingerprint != current_fingerprint
+        or graph.dataset_fingerprint != registered_fingerprint
+        or graph.specification_identifier != specification.identifier
+        or graph.specification_version != specification.version
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "engineer_graph_lineage_conflict", "message": "The stored graph does not match the current dataset fingerprint or specification version."},
+        )
+
+    try:
+        report = EngineerDeclaredDAGSimulationProvider().simulate(
+            graph,
+            registry,
+            treatment=payload.treatment,
+            outcome=payload.outcome,
+            baseline_value=float(payload.baseline_value),
+            target_value=float(payload.target_value),
+            single_regime_confirmed=payload.single_regime_confirmed,
+            temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+        )
+        return report.to_dict()
+    except Exception as exc:
+        logger.error("Engineer-declared conditional prediction failed (%s).", type(exc).__name__)
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "conditional_prediction_failed", "message": "Conditional prediction could not be completed safely."},
+        ) from exc
 
 
 @app.post("/api/datasets/{dataset_id}/events/ingest")
