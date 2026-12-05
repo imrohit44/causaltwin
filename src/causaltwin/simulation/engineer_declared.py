@@ -6,6 +6,7 @@ from collections import deque
 import math
 from numbers import Real
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -97,8 +98,8 @@ class EngineerDeclaredDAGSimulationProvider:
         graph: EngineerDeclaredDAG,
         *,
         status: str,
-        treatment: str,
-        outcome: str,
+        treatment: str | None,
+        outcome: str | None,
         baseline_value: float | None,
         target_value: float | None,
         reasons: tuple[PredictionReason, ...] = (),
@@ -109,6 +110,8 @@ class EngineerDeclaredDAGSimulationProvider:
         paired_difference: float | None = None,
         model_assumptions: tuple[str, ...] = (),
         limitations: tuple[str, ...] = (),
+        regime_diagnostic: dict[str, Any] | None = None,
+        intervention_assigned_nodes: tuple[str, ...] = (),
     ) -> ConditionalPredictionReport:
         return ConditionalPredictionReport(
             status=status,  # type: ignore[arg-type]
@@ -130,40 +133,106 @@ class EngineerDeclaredDAGSimulationProvider:
             baseline_outcome=baseline_outcome,
             target_outcome=target_outcome,
             paired_difference=paired_difference,
+            regime_diagnostic=regime_diagnostic,
+            intervention_assigned_nodes=intervention_assigned_nodes,
             engineer_assumptions=graph.assumptions,
             model_assumptions=model_assumptions,
             limitations=limitations,
         )
 
     @staticmethod
-    def _time_order_check(data: pd.DataFrame, specification: DatasetSpecification) -> str | None:
+    def _time_order_check(data: pd.DataFrame, specification: DatasetSpecification) -> tuple[str | None, dict[str, Any]]:
         time = specification.time
+        diagnostic: dict[str, Any] = {
+            "status": "NOT_RUN",
+            "result": None,
+            "first_window": None,
+            "second_window": None,
+            "monitored_variables": [],
+            "findings": [],
+            "reason_code": None,
+            "reason": None,
+            "interpretation": "The two-half monitor is a heuristic screen and cannot establish stationarity or future stability.",
+        }
+        def fail(code: str, message: str) -> tuple[str, dict[str, Any]]:
+            diagnostic["reason_code"] = code
+            diagnostic["reason"] = message
+            return message, diagnostic
         if time is None:
-            return "An ordered time specification is required to assess within-dataset regime stability."
+            return fail("time_specification_missing", "An ordered time specification is required to assess within-dataset regime stability.")
         if time.ordering_policy == "unordered":
-            return "DatasetSpec declares unordered observations; temporal regime stability cannot be assessed."
+            return fail("unordered_data", "DatasetSpec declares unordered observations; temporal regime stability cannot be assessed.")
+        if time.expected_cadence is None and time.gap_handling_policy in {"reject", "resample"}:
+            return fail("gap_policy_without_cadence", "A reject or resample gap policy requires expected_cadence to define which gaps it applies to.")
         if time.timestamp_column is not None:
             if time.timestamp_column not in data.columns:
-                return f"Declared timestamp column {time.timestamp_column!r} is missing."
+                return fail("timestamp_column_missing", f"Declared timestamp column {time.timestamp_column!r} is missing.")
             values = data[time.timestamp_column]
             if not pd.api.types.is_datetime64_any_dtype(values.dtype):
-                return "Declared timestamp values must already be parsed as datetimes; timestamps are not coerced here."
+                return fail("timestamps_not_parsed", "Declared timestamp values must already be parsed as datetimes; timestamps are not coerced here.")
             if values.isna().any():
-                return "Declared timestamp column contains missing values."
-            if time.timezone is not None and values.dt.tz is None:
-                return "Declared timezone is present but timestamps are timezone-naive."
+                return fail("timestamps_missing", "Declared timestamp column contains missing values.")
+            if time.timezone is not None:
+                if values.dt.tz is None:
+                    return fail("timestamp_timezone_naive", "Declared timezone is present but timestamps are timezone-naive.")
+                try:
+                    expected_zone = ZoneInfo(time.timezone)
+                except Exception:
+                    return fail("timestamp_timezone_invalid", "Declared timezone cannot be resolved safely.")
+                if values.dt.tz != expected_zone:
+                    return fail("timestamp_timezone_mismatch", "Parsed timestamp timezone does not match the declared timezone.")
             if not values.is_monotonic_increasing:
-                return "Rows are not in monotonic timestamp order."
+                return fail("timestamps_not_monotonic", "Rows are not in monotonic timestamp order.")
             if time.duplicate_timestamp_policy == "reject" and values.duplicated().any():
-                return "Duplicate timestamps violate the declared duplicate policy."
+                return fail("duplicate_timestamps", "Duplicate timestamps violate the declared duplicate policy.")
+            differences = values.diff().dropna().dt.total_seconds().to_numpy(dtype=np.float64)
         elif time.use_index:
+            if data.index.hasnans:
+                return fail("index_timestamps_missing", "Time index contains missing values.")
+            if time.timezone is not None and not isinstance(data.index, pd.DatetimeIndex):
+                return fail("index_timezone_unverifiable", "Timezone metadata is declared for a non-datetime index.")
             if not data.index.is_monotonic_increasing:
-                return "Rows are not in monotonic index order."
+                return fail("index_not_monotonic", "Rows are not in monotonic index order.")
             if time.duplicate_timestamp_policy == "reject" and not data.index.is_unique:
-                return "Duplicate index values violate the declared duplicate policy."
+                return fail("duplicate_index_values", "Duplicate index values violate the declared duplicate policy.")
+            if isinstance(data.index, pd.DatetimeIndex) and time.timezone is not None:
+                if data.index.tz is None:
+                    return fail("timestamp_timezone_naive", "Declared timezone is present but time index is timezone-naive.")
+                if data.index.tz != ZoneInfo(time.timezone):
+                    return fail("timestamp_timezone_mismatch", "Time-index timezone does not match the declared timezone.")
+            if time.expected_cadence is not None:
+                if isinstance(data.index, pd.DatetimeIndex):
+                    differences = data.index.to_series().diff().dropna().dt.total_seconds().to_numpy(dtype=np.float64)
+                elif pd.api.types.is_numeric_dtype(data.index.dtype) and not pd.api.types.is_bool_dtype(data.index.dtype):
+                    differences = np.diff(data.index.to_numpy(dtype=np.float64))
+                else:
+                    return fail("cadence_unverifiable", "Expected cadence is declared for an index whose units cannot be validated safely.")
         else:
-            return "DatasetSpec does not provide an ordered timestamp column or index."
-        return None
+            return fail("ordered_time_source_missing", "DatasetSpec does not provide an ordered timestamp column or index.")
+        if time.duplicate_timestamp_policy == "aggregate":
+            return fail("timestamp_aggregation_unsupported", "Duplicate timestamp aggregation is declared but no aggregation policy exists.")
+        if time.expected_cadence is not None:
+            factors = {"s": 1.0, "second": 1.0, "seconds": 1.0, "ms": 0.001, "millisecond": 0.001, "milliseconds": 0.001, "min": 60.0, "minute": 60.0, "minutes": 60.0, "h": 3600.0, "hour": 3600.0, "hours": 3600.0, "d": 86400.0, "day": 86400.0, "days": 86400.0}
+            unit = (time.cadence_unit or "").lower()
+            if time.timestamp_column is not None or isinstance(data.index, pd.DatetimeIndex):
+                factor = factors.get(unit)
+                if factor is None:
+                    return fail("cadence_unverifiable", f"Cadence unit {time.cadence_unit!r} has no supported calendar-time interpretation.")
+                expected = float(time.expected_cadence) * factor
+            else:
+                # Numeric indices use the declared unit as their own index scale.
+                expected = float(time.expected_cadence)
+            if len(differences) and (differences <= 0).any():
+                return fail("timestamps_not_strictly_increasing", "Timestamp differences must be positive to validate cadence.")
+            gap_count = int(np.sum(differences > expected * (1.0 + 1e-6))) if len(differences) else 0
+            diagnostic["cadence"] = {"expected": time.expected_cadence, "unit": time.cadence_unit, "gap_count": gap_count, "policy": time.gap_handling_policy}
+            if gap_count and time.gap_handling_policy == "reject":
+                return fail("timestamp_gaps_rejected", f"{gap_count} timestamp gaps exceed the declared cadence and gap policy is reject.")
+            if gap_count and time.gap_handling_policy == "resample":
+                return fail("timestamp_resampling_unsupported", "Resampling is declared but no domain-specific aggregation or interpolation rules are available.")
+            if gap_count and time.gap_handling_policy == "warn":
+                diagnostic["findings"].append({"code": "timestamp_gaps", "count": gap_count, "message": "Gaps exceed expected cadence; data were not resampled."})
+        return None, diagnostic
 
     @staticmethod
     def _summary(values: np.ndarray) -> dict[str, Any]:
@@ -190,6 +259,20 @@ class EngineerDeclaredDAGSimulationProvider:
             raise TypeError("graph must be an EngineerDeclaredDAG.")
         if not isinstance(registry, SessionRegistry):
             raise TypeError("registry must be a SessionRegistry.")
+        invalid_names = tuple(
+            label for label, value in (("treatment", treatment), ("outcome", outcome))
+            if not isinstance(value, str) or not value.strip()
+        )
+        if invalid_names:
+            return self._report(
+                graph,
+                status="ABSTAINED",
+                treatment=treatment if isinstance(treatment, str) and treatment.strip() else None,
+                outcome=outcome if isinstance(outcome, str) and outcome.strip() else None,
+                baseline_value=self._finite_input(baseline_value),
+                target_value=self._finite_input(target_value),
+                reasons=tuple(PredictionReason(f"invalid_{name}_argument", f"{name.title()} must be a non-empty string.") for name in invalid_names),
+            )
 
         # Revalidate on every call; a prior successful check is never authorization.
         compatibility = validate_registered_engineer_dag(
@@ -227,12 +310,14 @@ class EngineerDeclaredDAGSimulationProvider:
                 reasons=(PredictionReason("dataset_lineage_changed", "Dataset lineage changed after compatibility validation; no prediction was produced."),),
             )
 
+        regime_diagnostic: dict[str, Any] | None = None
         def abstain(code: str, message: str, *, status: str = "ABSTAINED", variable: str | None = None, details: dict[str, Any] | None = None, row_count: int | None = len(data)):
             return self._report(
                 graph, status=status, treatment=treatment, outcome=outcome,
                 baseline_value=baseline, target_value=target,
                 reasons=(PredictionReason(code, message, variable, details or {}),),
                 row_count=row_count,
+                regime_diagnostic=regime_diagnostic,
             )
 
         if baseline is None or target is None:
@@ -240,7 +325,7 @@ class EngineerDeclaredDAGSimulationProvider:
         if not isinstance(single_regime_confirmed, bool) or not single_regime_confirmed:
             return abstain("single_regime_not_confirmed", "Explicit confirmation of one consistent operating regime is required; confirmation is an assumption, not evidence of stationarity.")
 
-        time_problem = self._time_order_check(data, specification)
+        time_problem, regime_diagnostic = self._time_order_check(data, specification)
         if time_problem:
             return abstain("regime_assessment_unavailable", time_problem, status="UNSUPPORTED")
         if not isinstance(temporal_continuity_confirmed, bool) or not temporal_continuity_confirmed:
@@ -257,10 +342,15 @@ class EngineerDeclaredDAGSimulationProvider:
         if order is None:
             return abstain("cyclic_or_invalid_graph", "Declared graph failed independent acyclicity validation.", status="UNSUPPORTED")
 
+        # Under do(treatment=value), incoming edges to treatment are cut. Walk
+        # outcome ancestors with that cut so treatment parents are fitted only
+        # when they also reach the outcome through an independent path.
         ancestors = {outcome}
         pending = [outcome]
         while pending:
             child = pending.pop()
+            if child == treatment:
+                continue
             for parent in parents[child]:
                 if parent not in ancestors:
                     ancestors.add(parent)
@@ -282,6 +372,20 @@ class EngineerDeclaredDAGSimulationProvider:
         regime = RegimeMonitor(RegimeMonitorConfig(columns=variables, min_observations=_MIN_REGIME_WINDOW_ROWS)).assess(
             monitored.iloc[:half], monitored.iloc[half:]
         )
+        regime_diagnostic = {
+            "status": regime.status,
+            "result": regime.to_dict(),
+            "first_window": {"start_row": 0, "end_row": half},
+            "second_window": {"start_row": half, "end_row": rows},
+            "monitored_variables": list(regime.monitored_columns),
+            "findings": [
+                *[item.to_dict() for item in regime.distribution_changes],
+                *[item.to_dict() for item in regime.relationship_changes],
+            ],
+            "reason_code": None if regime.status == "STABLE" else f"regime_{regime.status.lower()}",
+            "reason": "The heuristic monitor found no threshold-crossing changes." if regime.status == "STABLE" else "The heuristic monitor did not return a stable result.",
+            "interpretation": "The two-half monitor is a heuristic screen and cannot establish stationarity or future stability.",
+        }
         if regime.status == "INSUFFICIENT_DATA":
             return abstain("regime_monitor_insufficient_data", "The existing heuristic regime monitor could not assess both halves of the ordered dataset.", details={"regime_status": regime.status, "n_reference_rows": regime.n_reference_rows, "n_current_rows": regime.n_current_rows})
         if regime.status != "STABLE":
@@ -308,8 +412,9 @@ class EngineerDeclaredDAGSimulationProvider:
             return abstain("invalid_binary_intervention", "Binary treatments accept only 0 or 1.", status="UNSUPPORTED", variable=treatment)
 
         mechanisms: dict[str, _FittedMechanism] = {}
+        fitted_variables = tuple(name for name in model_variables if name != treatment)
         try:
-            for name in model_variables:
+            for name in fitted_variables:
                 variable_spec = declared[name]
                 mechanism_parents = model_parents[name]
                 if variable_spec.data_type == "continuous":
@@ -323,7 +428,7 @@ class EngineerDeclaredDAGSimulationProvider:
 
         rng = np.random.default_rng(self.seed)
         innovations: dict[str, np.ndarray] = {}
-        for name in model_variables:
+        for name in fitted_variables:
             mechanism = mechanisms[name]
             if mechanism.data_type == "continuous" and mechanism.parents:
                 if mechanism.residuals is None or len(mechanism.residuals) == 0:
@@ -338,7 +443,9 @@ class EngineerDeclaredDAGSimulationProvider:
                 if name == treatment:
                     values[name] = np.full(rows, intervention, dtype=np.float64)
                     continue
-                mechanism = mechanisms[name]
+                mechanism = mechanisms.get(name)
+                if mechanism is None:
+                    raise ValueError(f"No fitted mechanism is available for non-intervened node {name!r}.")
                 if not mechanism.parents:
                     values[name] = data[name].to_numpy(dtype=np.float64, copy=True)
                     continue
@@ -364,7 +471,7 @@ class EngineerDeclaredDAGSimulationProvider:
 
         diagnostics = tuple(
             MechanismDiagnostic(name, mechanisms[name].data_type, mechanisms[name].method, mechanisms[name].diagnostics or {})
-            for name in model_variables
+            for name in fitted_variables
         )
         return self._report(
             graph, status="CONDITIONALLY_PREDICTED", treatment=treatment, outcome=outcome,
@@ -373,12 +480,14 @@ class EngineerDeclaredDAGSimulationProvider:
             baseline_outcome=self._summary(baseline_outcomes),
             target_outcome=self._summary(target_outcomes),
             paired_difference=float(np.mean(difference)),
+            regime_diagnostic=regime_diagnostic,
+            intervention_assigned_nodes=(treatment,),
             model_assumptions=(
                 "Predictions are conditional on the engineer-declared directed graph; edge directions are assumptions, not discovery or formal identification results.",
                 "Mechanisms are fitted from the registered observational data using additive OLS for continuous variables and logistic IRLS for binary variables.",
                 "Continuous residuals are centered and resampled; homoscedastic independent innovations are assumed.",
                 "Baseline and target worlds use common random numbers for paired comparison.",
-                "A stable result from the existing heuristic split-window regime monitor and explicit user confirmations do not prove stationarity.",
+                "The heuristic split-window regime monitor is diagnostic only; user confirmations are assumptions and do not prove stationarity.",
             ),
             limitations=(
                 "No real intervention was executed; this is not a verified real-world causal effect.",

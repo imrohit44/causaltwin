@@ -103,8 +103,8 @@ class ConditionalPredictionReport:
     engineer_graph_id: str
     engineer_graph_version: str
     engineer_graph_fingerprint: str
-    treatment: str
-    outcome: str
+    treatment: str | None
+    outcome: str | None
     baseline_value: float | None
     target_value: float | None
     row_window: tuple[int, int] | None
@@ -114,6 +114,8 @@ class ConditionalPredictionReport:
     baseline_outcome: Mapping[str, Any] | None = None
     target_outcome: Mapping[str, Any] | None = None
     paired_difference: float | None = None
+    intervention_assigned_nodes: tuple[str, ...] = ()
+    regime_diagnostic: Mapping[str, Any] | None = None
     engineer_assumptions: tuple[str, ...] = ()
     model_assumptions: tuple[str, ...] = ()
     limitations: tuple[str, ...] = ()
@@ -129,11 +131,17 @@ class ConditionalPredictionReport:
             raise ValueError("status must be CONDITIONALLY_PREDICTED, ABSTAINED, or UNSUPPORTED.")
         for name in (
             "dataset_id", "specification_id", "specification_version", "engineer_graph_id",
-            "engineer_graph_version", "treatment", "outcome",
+            "engineer_graph_version",
         ):
             value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
                 raise ValueError(f"{name} must be a non-empty string.")
+        for name in ("treatment", "outcome"):
+            value = getattr(self, name)
+            if value is None and self.status != "CONDITIONALLY_PREDICTED":
+                continue
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(f"{name} must be a non-empty string for a prediction, or None for an abstention.")
         for name in ("dataset_fingerprint", "engineer_graph_fingerprint"):
             value = getattr(self, name)
             if not isinstance(value, str) or re.fullmatch(r"[0-9a-f]{64}", value) is None:
@@ -173,6 +181,7 @@ class ConditionalPredictionReport:
         engineer_assumptions = tuple(self.engineer_assumptions)
         model_assumptions = tuple(self.model_assumptions)
         limitations = tuple(self.limitations)
+        intervention_assigned_nodes = tuple(self.intervention_assigned_nodes)
         if any(not isinstance(reason, PredictionReason) for reason in reasons):
             raise TypeError("reasons must contain PredictionReason values.")
         if any(not isinstance(item, MechanismDiagnostic) for item in diagnostics):
@@ -185,6 +194,13 @@ class ConditionalPredictionReport:
         object.__setattr__(self, "engineer_assumptions", engineer_assumptions)
         object.__setattr__(self, "model_assumptions", model_assumptions)
         object.__setattr__(self, "limitations", limitations)
+        if any(not isinstance(name, str) or not name.strip() for name in intervention_assigned_nodes):
+            raise ValueError("intervention_assigned_nodes must contain non-empty strings.")
+        object.__setattr__(self, "intervention_assigned_nodes", intervention_assigned_nodes)
+        if self.regime_diagnostic is not None:
+            if not isinstance(self.regime_diagnostic, Mapping):
+                raise TypeError("regime_diagnostic must be a mapping or None.")
+            object.__setattr__(self, "regime_diagnostic", _freeze_mapping(self.regime_diagnostic, "regime_diagnostic"))
 
         successful = self.status == "CONDITIONALLY_PREDICTED"
         outputs_present = self.baseline_outcome is not None or self.target_outcome is not None or self.paired_difference is not None
@@ -229,6 +245,8 @@ class ConditionalPredictionReport:
             ),
             "row_count": self.row_count,
             "mechanism_diagnostics": [item.to_dict() for item in self.mechanism_diagnostics],
+            "intervention_assigned_nodes": list(self.intervention_assigned_nodes),
+            "regime_diagnostic": _thaw(self.regime_diagnostic) if self.regime_diagnostic is not None else None,
             "baseline_outcome": _thaw(self.baseline_outcome) if self.baseline_outcome is not None else None,
             "target_outcome": _thaw(self.target_outcome) if self.target_outcome is not None else None,
             "paired_difference": self.paired_difference,

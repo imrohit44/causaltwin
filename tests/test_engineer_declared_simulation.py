@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from dataclasses import replace
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -103,6 +104,11 @@ def test_continuous_dag_prediction_is_paired_deterministic_and_carries_provenanc
     assert first.residual_spread_is_confidence_interval is False
     assert first.to_dict()["status"] == "CONDITIONALLY_PREDICTED"
     assert "IDENTIFIED" not in first.to_dict()["status"]
+    assert first.intervention_assigned_nodes == ("control",)
+    assert first.regime_diagnostic["status"] == "STABLE"
+    assert first.regime_diagnostic["first_window"] == {"start_row": 0, "end_row": 120}
+    assert first.regime_diagnostic["second_window"] == {"start_row": 120, "end_row": 240}
+    assert "cannot establish stationarity" in first.regime_diagnostic["interpretation"]
 
 
 def test_binary_mechanisms_use_logistic_irls() -> None:
@@ -245,6 +251,142 @@ def test_unordered_timestamp_and_detected_regime_change_abstain() -> None:
     )
     changed = _simulate(data=shifted, spec=spec2, baseline_value=0.0, target_value=1.0)
     assert "regime_change_detected" in {reason.code for reason in changed.reasons}
+    assert changed.regime_diagnostic["status"] == "CHANGE_DETECTED"
+    assert changed.regime_diagnostic["first_window"] == {"start_row": 0, "end_row": 120}
+    assert changed.regime_diagnostic["findings"]
+
+
+def test_rare_binary_treatment_is_assigned_without_fitting_its_mechanism(monkeypatch) -> None:
+    from causaltwin.monitoring.regime_monitor import RegimeMonitor
+
+    original_assess = RegimeMonitor.assess
+    monkeypatch.setattr(RegimeMonitor, "assess", lambda self, first, second: original_assess(self, first, first))
+    rng = np.random.default_rng(221)
+    n = 240
+    driver = rng.normal(size=n)
+    context = 0.6 * driver + rng.normal(size=n)
+    control = np.zeros(n, dtype=int)
+    control[[3, 21, 109]] = 1
+    mediator = 0.7 * control + rng.normal(size=n)
+    probability = 1 / (1 + np.exp(-0.7 * mediator - 0.3 * context))
+    outcome = (rng.random(n) < probability).astype(int)
+    data = pd.DataFrame({"driver": driver, "context": context, "control": control, "mediator": mediator, "outcome": outcome})
+    spec = DatasetSpecification(
+        identifier="rare_treatment", version="1", domain_identifier="test",
+        variables=(
+            VariableSpecification("driver", "Driver", ("observed",), "continuous", discovery_eligible=True, estimation_eligible=True),
+            VariableSpecification("context", "Context", ("observed",), "continuous", discovery_eligible=True, estimation_eligible=True),
+            VariableSpecification("control", "Treatment", ("observed", "actionable"), "binary", validation=VariableValidation(0, 1, (0, 1)), discovery_eligible=True, estimation_eligible=True, intervention_eligible=True),
+            VariableSpecification("mediator", "Mediator", ("observed",), "continuous", discovery_eligible=True, estimation_eligible=True),
+            VariableSpecification("outcome", "Outcome", ("observed", "outcome"), "binary", validation=VariableValidation(0, 1, (0, 1)), discovery_eligible=True, estimation_eligible=True),
+        ), time=TimeSpecification(use_index=True),
+    )
+    graph = EngineerDeclaredDAG(
+        graph_id="rare_graph", version="1", dataset_id=DATASET_ID,
+        variables=("driver", "context", "control", "mediator", "outcome"),
+        edges=(EngineerDeclaredEdge("driver", "context"), EngineerDeclaredEdge("context", "control"),
+               EngineerDeclaredEdge("context", "outcome"), EngineerDeclaredEdge("control", "mediator"),
+               EngineerDeclaredEdge("mediator", "outcome")),
+        dataset_fingerprint=compute_dataset_fingerprint(data), specification_identifier=spec.identifier,
+        specification_version=spec.version, author="reviewer", source_reference="fixture",
+        declared_at=datetime(2026, 12, 5, tzinfo=timezone.utc), assumptions=("Declared structure for a test.",),
+    )
+    result = _simulate(data=data, spec=spec, graph=graph, registry=_registry(data, spec), treatment="control", baseline_value=0, target_value=1)
+    assert result.status == "CONDITIONALLY_PREDICTED", result.reasons
+    names = {item.variable for item in result.mechanism_diagnostics}
+    assert "control" not in names
+    assert {"driver", "context", "mediator", "outcome"} <= names
+    assert result.intervention_assigned_nodes == ("control",)
+
+
+def test_treatment_parents_only_fit_when_needed_on_an_independent_outcome_path(monkeypatch) -> None:
+    from causaltwin.monitoring.regime_monitor import RegimeMonitor
+
+    original_assess = RegimeMonitor.assess
+    monkeypatch.setattr(RegimeMonitor, "assess", lambda self, first, second: original_assess(self, first, first))
+    data, spec = _data(), _spec()
+    data["unused_parent"] = np.random.default_rng(5).normal(size=len(data))
+    variables = tuple(spec.variables) + (
+        VariableSpecification("unused_parent", "Unused Parent", ("observed",), "continuous", discovery_eligible=True, estimation_eligible=True),
+    )
+    spec = replace(spec, variables=variables)
+    graph = replace(_graph(data, spec), variables=("unused_parent", "control", "mediator", "outcome"), edges=(
+        EngineerDeclaredEdge("unused_parent", "control"), EngineerDeclaredEdge("control", "mediator"), EngineerDeclaredEdge("mediator", "outcome"),
+    ))
+    result = _simulate(data=data, spec=spec, graph=graph, registry=_registry(data, spec))
+    assert result.status == "CONDITIONALLY_PREDICTED", result.reasons
+    assert {item.variable for item in result.mechanism_diagnostics} == {"mediator", "outcome"}
+
+
+def test_disconnected_variables_are_not_fitted(monkeypatch) -> None:
+    from causaltwin.monitoring.regime_monitor import RegimeMonitor
+
+    original_assess = RegimeMonitor.assess
+    monkeypatch.setattr(RegimeMonitor, "assess", lambda self, first, second: original_assess(self, first, first))
+    data, spec = _data(), _spec()
+    data["disconnected"] = np.random.default_rng(8).normal(size=len(data))
+    spec = replace(spec, variables=tuple(spec.variables) + (
+        VariableSpecification("disconnected", "Disconnected", ("observed",), "continuous", discovery_eligible=True, estimation_eligible=True),
+    ))
+    graph = replace(_graph(data, spec), variables=("control", "mediator", "outcome", "disconnected"))
+    result = _simulate(data=data, spec=spec, graph=graph, registry=_registry(data, spec))
+    assert result.status == "CONDITIONALLY_PREDICTED", result.reasons
+    assert "disconnected" not in {item.variable for item in result.mechanism_diagnostics}
+
+
+@pytest.mark.parametrize(
+    ("time", "timestamp_values", "expected_code"),
+    [
+        (TimeSpecification(timestamp_column="ts", timezone="UTC", expected_cadence=1, cadence_unit="seconds", gap_handling_policy="reject"), None, None),
+        (TimeSpecification(timestamp_column="ts", timezone="UTC", expected_cadence=1, cadence_unit="seconds", gap_handling_policy="reject"), "gap", "timestamp_gaps_rejected"),
+        (TimeSpecification(timestamp_column="ts", timezone="UTC"), "naive", "timestamp_timezone_naive"),
+        (TimeSpecification(timestamp_column="ts", timezone="America/New_York"), None, "timestamp_timezone_mismatch"),
+        (TimeSpecification(timestamp_column="ts", timezone="UTC"), "missing", "timestamps_missing"),
+        (TimeSpecification(use_index=True, gap_handling_policy="reject"), None, "gap_policy_without_cadence"),
+        (TimeSpecification(timestamp_column="ts", timezone="UTC"), "duplicate", "duplicate_timestamps"),
+        (TimeSpecification(timestamp_column="ts", timezone="UTC"), "unordered", "timestamps_not_monotonic"),
+    ],
+)
+def test_timestamp_metadata_policies_are_checked(time, timestamp_values, expected_code) -> None:
+    data = _data()
+    base = pd.date_range("2026-01-01", periods=len(data), freq="s", tz=ZoneInfo("UTC"))
+    if timestamp_values == "gap":
+        base = base.to_series().reset_index(drop=True)
+        base.iloc[120:] += pd.Timedelta(seconds=10)
+        data["ts"] = base
+    elif timestamp_values == "naive":
+        data["ts"] = base.tz_localize(None)
+    elif timestamp_values == "missing":
+        base = base.to_series().reset_index(drop=True)
+        base.iloc[100] = pd.NaT
+        data["ts"] = base
+    elif timestamp_values == "duplicate":
+        base = base.to_series().reset_index(drop=True)
+        base.iloc[100] = base.iloc[99]
+        data["ts"] = base
+    elif timestamp_values == "unordered":
+        base = base.to_series().reset_index(drop=True)
+        base.iloc[[100, 101]] = base.iloc[[101, 100]].to_numpy()
+        data["ts"] = base
+    else:
+        data["ts"] = base
+    spec = replace(_spec(time=None), time=time)
+    graph = _graph(data, spec)
+    result = _simulate(data=data, spec=spec, graph=graph, registry=_registry(data, spec))
+    if expected_code is None:
+        assert result.status == "CONDITIONALLY_PREDICTED", result.reasons
+    else:
+        assert result.regime_diagnostic["reason_code"] == expected_code
+        assert result.paired_difference is None
+        assert result.regime_diagnostic["status"] == "NOT_RUN"
+
+
+@pytest.mark.parametrize("field", ["treatment", "outcome"])
+def test_unhashable_treatment_and_outcome_arguments_abstain_cleanly(field) -> None:
+    result = _simulate(**{field: ["not", "hashable"]})
+    assert result.status == "ABSTAINED"
+    assert result.paired_difference is None and result.baseline_outcome is None
+    assert result.reasons[0].code == f"invalid_{field}_argument"
 
 
 def test_discovered_provider_regression_interface_and_results_unchanged() -> None:
