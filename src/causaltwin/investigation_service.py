@@ -58,6 +58,10 @@ class InvestigationReferenceError(ValueError):
     """A referenced graph or analysis artifact is unknown or incompatible."""
 
 
+class InvestigationStateConflictError(InvestigationReferenceError):
+    """A requested confirmation or reference conflicts with workflow state."""
+
+
 @dataclass(frozen=True)
 class PredictionRunRecordingResult:
     """Outcome of storing a report and linking it to investigation history."""
@@ -345,6 +349,28 @@ class InvestigationOrchestrator:
             confirmed_outcome_variable=outcome_variable,
         )
 
+    def confirm_outcome_suggestion(
+        self,
+        investigation_id: str,
+        outcome_variable: str,
+        suggestion_event_id: str,
+        *,
+        actor: str,
+        source: str,
+        confirmed_at: datetime,
+        received_at: datetime | None = None,
+    ) -> Investigation:
+        self._require_matching_suggestion(
+            investigation_id, suggestion_event_id, "OUTCOME_SUGGESTED",
+            lambda payload: payload.get("confirmed") is False and payload.get("outcome_variable") == outcome_variable,
+        )
+        return self.record_outcome(
+            investigation_id, outcome_variable, confirmed=True, actor=actor, source=source,
+            now=confirmed_at,
+            provenance={"suggestion_event_id": suggestion_event_id,
+                        "server_received_at": self._now(received_at).isoformat() if received_at else datetime.now(timezone.utc).isoformat()},
+        )
+
     def record_objective(
         self,
         investigation_id: str,
@@ -385,6 +411,99 @@ class InvestigationOrchestrator:
             now=now,
             event_id=event_id,
             confirmed_objective=objective,
+        )
+
+    def confirm_objective_suggestion(
+        self,
+        investigation_id: str,
+        objective: str,
+        suggestion_event_id: str,
+        *,
+        actor: str,
+        source: str,
+        confirmed_at: datetime,
+        received_at: datetime | None = None,
+    ) -> Investigation:
+        self._require_matching_suggestion(
+            investigation_id, suggestion_event_id, "OBJECTIVE_SUGGESTED",
+            lambda payload: payload.get("confirmed") is False and payload.get("objective_suggestion") == objective,
+        )
+        return self.record_objective(
+            investigation_id, objective, confirmed=True, actor=actor, source=source,
+            now=confirmed_at,
+            provenance={"suggestion_event_id": suggestion_event_id,
+                        "server_received_at": self._now(received_at).isoformat() if received_at else datetime.now(timezone.utc).isoformat()},
+        )
+
+    def _require_matching_suggestion(
+        self,
+        investigation_id: str,
+        suggestion_event_id: str,
+        event_type: str,
+        matches: Any,
+    ) -> InvestigationEvent:
+        investigation = self._get_current(investigation_id)
+        try:
+            history = self.investigation_store.get_history(investigation_id)
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown investigation {investigation_id!r}.") from exc
+        matched: InvestigationEvent | None = None
+        for event in history:
+            if (
+                event.event_id == suggestion_event_id
+                and event.investigation_id == investigation.investigation_id
+                and event.event_type == event_type
+                and matches(event.payload)
+            ):
+                matched = event
+                break
+        if matched is not None:
+            already_consumed = any(
+                event.provenance.get("suggestion_event_id") == suggestion_event_id
+                for event in history
+            )
+            if not already_consumed:
+                return matched
+        raise InvestigationStateConflictError("The suggestion event does not match this investigation and value.")
+
+    def confirm_variable_mapping_suggestion(
+        self,
+        investigation_id: str,
+        source_column: str,
+        variable_id: str,
+        suggestion_event_id: str,
+        *,
+        actor: str,
+        source: str,
+        confirmed_at: datetime,
+        received_at: datetime | None = None,
+    ) -> Investigation:
+        def matches(payload: Mapping[str, Any]) -> bool:
+            mapping = payload.get("mapping")
+            return (
+                isinstance(mapping, Mapping)
+                and mapping.get("source_column") == source_column
+                and mapping.get("variable_id") == variable_id
+                and mapping.get("status") == "SUGGESTED"
+            )
+
+        self._require_matching_suggestion(
+            investigation_id, suggestion_event_id, "VARIABLE_MAPPING_SUGGESTED", matches
+        )
+        investigation = self._get_current(investigation_id)
+        has_suggestion = any(
+            mapping.source_column == source_column
+            and mapping.variable_id == variable_id
+            and mapping.status == "SUGGESTED"
+            for mapping in investigation.variable_mappings
+        )
+        if not has_suggestion:
+            raise InvestigationStateConflictError("The matching mapping suggestion is no longer pending confirmation.")
+        return self.record_variable_mapping(
+            investigation_id, source_column, variable_id, confirmed=True, actor=actor, source=source,
+            now=confirmed_at,
+            provenance={"suggestion_event_id": suggestion_event_id,
+                        "server_received_at": self._now(received_at).isoformat() if received_at else datetime.now(timezone.utc).isoformat()},
         )
 
     def record_variable_mapping(
@@ -541,6 +660,86 @@ class InvestigationOrchestrator:
             event_id=event_id,
             selected_graph=reference,
             status="ACTIVE",
+        )
+
+    def attach_graph_by_id(
+        self,
+        investigation_id: str,
+        *,
+        kind: str,
+        actor: str,
+        source: str,
+        graph_id: str | None = None,
+        report_id: str | None = None,
+        snapshot_id: str | None = None,
+        now: datetime | None = None,
+    ) -> Investigation:
+        """Resolve identifiers server-side, then attach a lineage-bound reference."""
+        investigation = self._get_current(investigation_id)
+        _, specification, fingerprint = self._resolve_dataset(investigation.dataset_id)
+        if kind == "ENGINEER_DECLARED":
+            if not graph_id or report_id is not None or snapshot_id is not None:
+                raise InvestigationReferenceError("Engineer graph attachment requires only graph_id.")
+            try:
+                graph = self.engineer_graph_store.get(graph_id)
+            except EngineerGraphStoreError as exc:
+                raise InvestigationServiceError("Engineer graph storage is unavailable or corrupt.") from exc
+            if graph is None:
+                raise InvestigationNotFoundError(f"Unknown engineer-declared graph {graph_id!r}.")
+            reference: GraphReference = EngineerDeclaredGraphReference(
+                dataset_id=graph.dataset_id,
+                dataset_fingerprint=graph.dataset_fingerprint,
+                specification_id=graph.specification_identifier,
+                specification_version=graph.specification_version,
+                graph_id=graph.graph_id,
+                graph_version=graph.version,
+                graph_fingerprint=graph.fingerprint,
+            )
+        elif kind == "OBSERVATIONAL_DISCOVERY":
+            if graph_id is not None or (report_id is None and snapshot_id is None):
+                raise InvestigationReferenceError("Observational attachment requires report_id or snapshot_id.")
+            snapshot = None
+            if snapshot_id is not None:
+                if self.snapshot_store is None:
+                    raise InvestigationReferenceError("Snapshot references are unavailable without the snapshot store.")
+                try:
+                    snapshot = self.snapshot_store.get(investigation.dataset_id, snapshot_id)
+                except SnapshotStoreError as exc:
+                    raise InvestigationServiceError("Graph snapshot storage is unavailable or corrupt.") from exc
+                if snapshot is None:
+                    raise InvestigationNotFoundError(f"Unknown graph snapshot {snapshot_id!r}.")
+                stored_report_id = snapshot.get("report_reference")
+                if report_id is not None and report_id != stored_report_id:
+                    raise InvestigationLineageError("Snapshot and report identifiers do not match.")
+                report_id = stored_report_id
+                if not isinstance(report_id, str) or not report_id:
+                    raise InvestigationReferenceError("Snapshot has no successful discovery report reference.")
+                dataset_id = snapshot.get("dataset_id")
+                dataset_fingerprint = snapshot.get("dataset_fingerprint")
+                specification_id = snapshot.get("specification_identifier")
+                specification_version = snapshot.get("specification_version")
+            else:
+                try:
+                    self.registry.get_report(report_id, dataset_id=investigation.dataset_id)
+                except KeyError as exc:
+                    raise InvestigationNotFoundError(f"Unknown discovery report {report_id!r}.") from exc
+                except ValueError as exc:
+                    raise InvestigationLineageError("Discovery report belongs to another dataset.") from exc
+                dataset_id, dataset_fingerprint = investigation.dataset_id, fingerprint
+                specification_id, specification_version = specification.identifier, specification.version
+            reference = ObservationalGraphReference(
+                dataset_id=dataset_id,
+                dataset_fingerprint=dataset_fingerprint,
+                specification_id=specification_id,
+                specification_version=specification_version,
+                report_id=report_id,
+                snapshot_id=snapshot_id,
+            )
+        else:
+            raise InvestigationReferenceError("Graph reference kind must be ENGINEER_DECLARED or OBSERVATIONAL_DISCOVERY.")
+        return self.attach_graph(
+            investigation_id, reference, actor=actor, source=source, now=now,
+            provenance={"reference_resolved_server_side": True},
         )
 
     def attach_discovery_run(
@@ -935,6 +1134,7 @@ class InvestigationOrchestrator:
         *,
         actor: str,
         source: str,
+        investigation_id: str | None = None,
         provenance: Mapping[str, Any] | None = None,
         now: datetime | None = None,
     ) -> PredictionRunRecordingResult:
@@ -946,6 +1146,8 @@ class InvestigationOrchestrator:
             raise InvestigationServiceError("Conditional prediction run could not be retrieved safely.") from exc
         if run is None:
             raise InvestigationNotFoundError(f"Unknown prediction run {run_id!r}.")
+        if investigation_id is not None and run.investigation_id != investigation_id:
+            raise InvestigationStateConflictError("Prediction run belongs to another investigation.")
         return self._reconcile_prediction_run(run, actor=actor, source=source, provenance=provenance, now=now)
 
     def get_prediction_run(self, run_id: str) -> ConditionalPredictionRun | None:

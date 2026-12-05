@@ -11,7 +11,8 @@ from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
+from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -57,6 +58,14 @@ from causaltwin.specification import (
 )
 from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
 from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
+from causaltwin.investigation import EngineerDeclaredGraphReference
+from causaltwin.investigation_store import InvestigationStore, InvestigationStoreError
+from causaltwin.prediction_run_store import PredictionRunStore, PredictionRunStoreError
+from causaltwin.investigation_service import (
+    InvestigationOrchestrator, InvestigationNotFoundError, InvestigationSpecificationError,
+    InvestigationLineageError, InvestigationReferenceError, InvestigationStateConflictError,
+    InvestigationServiceError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +233,135 @@ class EngineerGraphConditionalPredictionRequest(BaseModel):
         if self.treatment == self.outcome:
             raise ValueError("treatment and outcome must be distinct variables.")
         return self
+
+
+class WorkflowInvestigationCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset_id: StrictStr
+    problem_statement: StrictStr
+    assumptions: list[StrictStr] = Field(default_factory=list)
+    actor: StrictStr = "user"
+
+    @model_validator(mode="after")
+    def validate_values(self) -> "WorkflowInvestigationCreateRequest":
+        if not self.dataset_id.strip() or not self.problem_statement.strip() or not self.actor.strip():
+            raise ValueError("dataset_id, problem_statement, and actor must be non-empty.")
+        if any(not item.strip() for item in self.assumptions):
+            raise ValueError("assumptions must contain non-empty strings.")
+        return self
+
+
+class WorkflowActorRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: StrictStr = "user"
+
+    @model_validator(mode="after")
+    def validate_actor(self) -> "WorkflowActorRequest":
+        if not self.actor.strip():
+            raise ValueError("actor must be non-empty.")
+        return self
+
+
+class WorkflowObjectiveSuggestionRequest(WorkflowActorRequest):
+    objective: StrictStr
+
+    @model_validator(mode="after")
+    def validate_objective(self) -> "WorkflowObjectiveSuggestionRequest":
+        if not self.objective.strip():
+            raise ValueError("objective must be non-empty.")
+        return self
+
+
+class WorkflowObjectiveConfirmationRequest(WorkflowObjectiveSuggestionRequest):
+    suggestion_event_id: StrictStr
+    confirmed_at: datetime
+
+    @model_validator(mode="after")
+    def validate_confirmation(self) -> "WorkflowObjectiveConfirmationRequest":
+        if not self.suggestion_event_id.strip():
+            raise ValueError("suggestion_event_id must be non-empty.")
+        if self.confirmed_at.tzinfo is None or self.confirmed_at.utcoffset() is None:
+            raise ValueError("confirmed_at must include a timezone offset.")
+        return self
+
+
+class WorkflowMappingSuggestionRequest(WorkflowActorRequest):
+    source_column: StrictStr
+    variable_id: StrictStr
+
+    @model_validator(mode="after")
+    def validate_mapping(self) -> "WorkflowMappingSuggestionRequest":
+        if not self.source_column.strip() or not self.variable_id.strip():
+            raise ValueError("source_column and variable_id must be non-empty.")
+        return self
+
+
+class WorkflowMappingConfirmationRequest(WorkflowMappingSuggestionRequest):
+    suggestion_event_id: StrictStr
+    confirmed_at: datetime
+
+    @model_validator(mode="after")
+    def validate_confirmation(self) -> "WorkflowMappingConfirmationRequest":
+        if not self.suggestion_event_id.strip():
+            raise ValueError("suggestion_event_id must be non-empty.")
+        if self.confirmed_at.tzinfo is None or self.confirmed_at.utcoffset() is None:
+            raise ValueError("confirmed_at must include a timezone offset.")
+        return self
+
+
+class WorkflowOutcomeSuggestionRequest(WorkflowActorRequest):
+    outcome_variable: StrictStr
+
+    @model_validator(mode="after")
+    def validate_outcome(self) -> "WorkflowOutcomeSuggestionRequest":
+        if not self.outcome_variable.strip():
+            raise ValueError("outcome_variable must be non-empty.")
+        return self
+
+
+class WorkflowOutcomeConfirmationRequest(WorkflowOutcomeSuggestionRequest):
+    suggestion_event_id: StrictStr
+    confirmed_at: datetime
+
+    @model_validator(mode="after")
+    def validate_confirmation(self) -> "WorkflowOutcomeConfirmationRequest":
+        if not self.suggestion_event_id.strip():
+            raise ValueError("suggestion_event_id must be non-empty.")
+        if self.confirmed_at.tzinfo is None or self.confirmed_at.utcoffset() is None:
+            raise ValueError("confirmed_at must include a timezone offset.")
+        return self
+
+
+class EngineerWorkflowGraphReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["ENGINEER_DECLARED"]
+    graph_id: StrictStr
+
+
+class ObservationalWorkflowGraphReference(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["OBSERVATIONAL_DISCOVERY"]
+    report_id: StrictStr | None = None
+    snapshot_id: StrictStr | None = None
+
+    @model_validator(mode="after")
+    def require_reference(self) -> "ObservationalWorkflowGraphReference":
+        if self.report_id is None and self.snapshot_id is None:
+            raise ValueError("report_id or snapshot_id is required.")
+        return self
+
+
+class WorkflowGraphAttachmentRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    actor: StrictStr = "user"
+    reference: Annotated[
+        EngineerWorkflowGraphReference | ObservationalWorkflowGraphReference,
+        Field(discriminator="kind"),
+    ]
+
+
+class WorkflowReconcileRequest(WorkflowActorRequest):
+    pass
 
 
 class GenericEffectRequest(BaseModel):
@@ -549,23 +687,45 @@ class InvestigationRequest(BaseModel):
 
 @asynccontextmanager
 async def application_lifespan(application: FastAPI):
-    """Initialize local dataset, graph-snapshot and engineer-graph stores."""
+    """Initialize local stores and workflow orchestration with partial-startup cleanup."""
     registry: SessionRegistry = application.state.session_registry
-    store = registry.graph_snapshot_store or SQLiteGraphSnapshotStore()
-    dataset_store = registry.dataset_store or SQLiteDatasetStore()
-    engineer_graph_store = EngineerGraphStore()
-    registry.set_graph_snapshot_store(store)
-    registry.set_dataset_store(dataset_store)
-    application.state.graph_snapshot_store = store
-    application.state.dataset_store = dataset_store
-    application.state.engineer_graph_store = engineer_graph_store
+    initialized: list[Any] = []
     try:
+        store = registry.graph_snapshot_store or SQLiteGraphSnapshotStore()
+        dataset_store = registry.dataset_store or SQLiteDatasetStore()
+        registry.set_graph_snapshot_store(store)
+        registry.set_dataset_store(dataset_store)
+        engineer_graph_store = EngineerGraphStore()
+        initialized.append(engineer_graph_store)
+        investigation_store = InvestigationStore()
+        initialized.append(investigation_store)
+        prediction_run_store = PredictionRunStore()
+        initialized.append(prediction_run_store)
+        orchestrator = InvestigationOrchestrator(
+            registry,
+            investigation_store,
+            engineer_graph_store,
+            snapshot_store=store,
+            prediction_run_store=prediction_run_store,
+        )
+        application.state.graph_snapshot_store = store
+        application.state.dataset_store = dataset_store
+        application.state.engineer_graph_store = engineer_graph_store
+        application.state.investigation_store = investigation_store
+        application.state.prediction_run_store = prediction_run_store
+        application.state.investigation_orchestrator = orchestrator
         yield
     finally:
-        engineer_graph_store.close()
-        application.state.graph_snapshot_store = None
-        application.state.dataset_store = None
-        application.state.engineer_graph_store = None
+        for item in reversed(initialized):
+            try:
+                item.close()
+            except Exception:
+                logger.exception("Could not close a local persistence store during shutdown.")
+        for name in (
+            "graph_snapshot_store", "dataset_store", "engineer_graph_store",
+            "investigation_store", "prediction_run_store", "investigation_orchestrator",
+        ):
+            setattr(application.state, name, None)
 
 
 app = FastAPI(lifespan=application_lifespan)
@@ -592,9 +752,278 @@ async def engineer_graph_store_error_handler(request: Request, exc: EngineerGrap
     )
 
 
+@app.exception_handler(InvestigationStoreError)
+async def investigation_store_error_handler(request: Request, exc: InvestigationStoreError) -> JSONResponse:
+    logger.error("Investigation persistence failure: %s", exc)
+    return JSONResponse(status_code=500, content={"detail": {"code": "investigation_store_error", "message": "Investigation state could not be stored or retrieved safely."}})
+
+
+@app.exception_handler(PredictionRunStoreError)
+async def prediction_run_store_error_handler(request: Request, exc: PredictionRunStoreError) -> JSONResponse:
+    logger.error("Prediction-run persistence failure: %s", exc)
+    return JSONResponse(status_code=500, content={"detail": {"code": "prediction_run_store_error", "message": "Prediction-run state could not be stored or retrieved safely."}})
+
+
+def _workflow_service(request: Request) -> InvestigationOrchestrator:
+    service = getattr(request.app.state, "investigation_orchestrator", None)
+    if service is None:
+        raise HTTPException(status_code=503, detail={"code": "workflow_unavailable", "message": "Investigation workflow storage is not initialized."})
+    return service
+
+
+def _workflow_error(exc: Exception) -> HTTPException:
+    if isinstance(exc, HTTPException):
+        return exc
+    if isinstance(exc, InvestigationNotFoundError):
+        return HTTPException(404, detail={"code": "workflow_record_not_found", "message": str(exc)})
+    if isinstance(exc, (InvestigationLineageError, InvestigationSpecificationError, InvestigationStateConflictError)):
+        return HTTPException(409, detail={"code": "workflow_conflict", "message": str(exc)})
+    if isinstance(exc, InvestigationReferenceError):
+        return HTTPException(422, detail={"code": "workflow_reference_invalid", "message": str(exc)})
+    if isinstance(exc, (InvestigationServiceError, InvestigationStoreError, PredictionRunStoreError)):
+        logger.error("Workflow service failure: %s", exc)
+        return HTTPException(500, detail={"code": "workflow_internal_error", "message": "The investigation workflow could not be completed safely."})
+    if isinstance(exc, (ValueError, TypeError)):
+        return HTTPException(422, detail={"code": "workflow_request_invalid", "message": str(exc)})
+    logger.exception("Unexpected workflow API failure", exc_info=exc)
+    return HTTPException(500, detail={"code": "workflow_internal_error", "message": "The investigation workflow could not be completed safely."})
+
+
+def _workflow_event_response(event: Any, *, state_effect: str) -> dict[str, Any]:
+    return {"event": event.to_dict(), "state_effect": state_effect}
+
+
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.post("/api/workflow-investigations", status_code=201)
+def create_workflow_investigation(payload: WorkflowInvestigationCreateRequest, request: Request) -> dict[str, Any]:
+    service = _workflow_service(request)
+    try:
+        investigation = service.create(
+            payload.dataset_id, payload.problem_statement,
+            investigation_id=f"inv_{uuid4().hex}", actor=payload.actor, source="api",
+            assumptions=tuple(payload.assumptions),
+        )
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.get("/api/workflow-investigations/{investigation_id}")
+def get_workflow_investigation(investigation_id: str, request: Request) -> dict[str, Any]:
+    try:
+        investigation = _workflow_service(request).get(investigation_id)
+        if investigation is None:
+            raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.get("/api/workflow-investigations/{investigation_id}/events")
+def get_workflow_events(investigation_id: str, request: Request) -> dict[str, Any]:
+    try:
+        service = _workflow_service(request)
+        events = service.get_history(investigation_id)
+        return {"investigation_id": investigation_id, "events": [event.to_dict() for event in events]}
+    except KeyError as exc:
+        raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."}) from exc
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/objective-suggestions")
+def suggest_workflow_objective(investigation_id: str, payload: WorkflowObjectiveSuggestionRequest, request: Request) -> dict[str, Any]:
+    try:
+        event = _workflow_service(request).record_objective(
+            investigation_id, payload.objective, confirmed=False, actor=payload.actor, source="api"
+        )
+        return _workflow_event_response(event, state_effect="EVENT_ONLY")
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/objective-confirmations")
+def confirm_workflow_objective(investigation_id: str, payload: WorkflowObjectiveConfirmationRequest, request: Request) -> dict[str, Any]:
+    try:
+        investigation = _workflow_service(request).confirm_objective_suggestion(
+            investigation_id, payload.objective, payload.suggestion_event_id, actor=payload.actor,
+            source="api", confirmed_at=payload.confirmed_at, received_at=datetime.now(timezone.utc),
+        )
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/variable-mapping-suggestions")
+def suggest_workflow_mapping(investigation_id: str, payload: WorkflowMappingSuggestionRequest, request: Request) -> dict[str, Any]:
+    try:
+        service = _workflow_service(request)
+        investigation = service.record_variable_mapping(
+            investigation_id, payload.source_column, payload.variable_id, confirmed=False,
+            actor=payload.actor, source="api",
+        )
+        events = service.get_history(investigation_id)
+        event = next((item for item in reversed(events) if item.event_type == "VARIABLE_MAPPING_SUGGESTED"
+                      and item.payload.get("mapping", {}).get("source_column") == payload.source_column
+                      and item.payload.get("mapping", {}).get("variable_id") == payload.variable_id
+                      and item.revision == investigation.revision), None)
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision,
+                "suggestion_event": event.to_dict() if event else None,
+                "state_effect": "REVISION_CREATED_WITH_SUGGESTED_MAPPING"}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/variable-mapping-confirmations")
+def confirm_workflow_mapping(investigation_id: str, payload: WorkflowMappingConfirmationRequest, request: Request) -> dict[str, Any]:
+    try:
+        investigation = _workflow_service(request).confirm_variable_mapping_suggestion(
+            investigation_id, payload.source_column, payload.variable_id, payload.suggestion_event_id,
+            actor=payload.actor, source="api", confirmed_at=payload.confirmed_at,
+            received_at=datetime.now(timezone.utc),
+        )
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/outcome-suggestions")
+def suggest_workflow_outcome(investigation_id: str, payload: WorkflowOutcomeSuggestionRequest, request: Request) -> dict[str, Any]:
+    try:
+        event = _workflow_service(request).record_outcome(
+            investigation_id, payload.outcome_variable, confirmed=False, actor=payload.actor, source="api"
+        )
+        return _workflow_event_response(event, state_effect="EVENT_ONLY")
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/outcome-confirmations")
+def confirm_workflow_outcome(investigation_id: str, payload: WorkflowOutcomeConfirmationRequest, request: Request) -> dict[str, Any]:
+    try:
+        investigation = _workflow_service(request).confirm_outcome_suggestion(
+            investigation_id, payload.outcome_variable, payload.suggestion_event_id,
+            actor=payload.actor, source="api", confirmed_at=payload.confirmed_at,
+            received_at=datetime.now(timezone.utc),
+        )
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.put("/api/workflow-investigations/{investigation_id}/graph")
+def attach_workflow_graph(investigation_id: str, payload: WorkflowGraphAttachmentRequest, request: Request) -> dict[str, Any]:
+    reference = payload.reference
+    try:
+        investigation = _workflow_service(request).attach_graph_by_id(
+            investigation_id, kind=reference.kind, actor=payload.actor, source="api",
+            graph_id=reference.graph_id if isinstance(reference, EngineerWorkflowGraphReference) else None,
+            report_id=reference.report_id if isinstance(reference, ObservationalWorkflowGraphReference) else None,
+            snapshot_id=reference.snapshot_id if isinstance(reference, ObservationalWorkflowGraphReference) else None,
+        )
+        return {"investigation": investigation.to_dict(), "revision": investigation.revision,
+                "graph_origin": investigation.selected_graph.kind if investigation.selected_graph else None}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/prediction-runs")
+def create_workflow_prediction_run(
+    investigation_id: str, payload: EngineerGraphConditionalPredictionRequest, request: Request
+) -> JSONResponse:
+    service = _workflow_service(request)
+    try:
+        investigation = service.get(investigation_id)
+        if investigation is None:
+            raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
+        selected = investigation.selected_graph
+        if not isinstance(selected, EngineerDeclaredGraphReference):
+            raise HTTPException(409, detail={"code": "engineer_graph_required", "message": "Attach an engineer-declared graph before requesting a conditional prediction."})
+        graph = request.app.state.engineer_graph_store.get(selected.graph_id)
+        if graph is None:
+            raise HTTPException(404, detail={"code": "engineer_graph_not_found", "message": "The attached engineer-declared graph was not found."})
+        provider = EngineerDeclaredDAGSimulationProvider()
+        report = provider.simulate(
+            graph, request.app.state.session_registry, treatment=payload.treatment, outcome=payload.outcome,
+            baseline_value=float(payload.baseline_value), target_value=float(payload.target_value),
+            single_regime_confirmed=payload.single_regime_confirmed,
+            temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+        )
+        result = service.record_conditional_prediction_run(
+            investigation_id, report, actor="user", source="api",
+        )
+        status_code = 201 if result.status == "RECORDED" else 202
+        body = {
+            "recording_status": result.status,
+            "run_id": result.run.run_id,
+            "investigation_id": investigation_id,
+            "report_status": result.run.report["status"],
+            "report_fingerprint": result.run.report_fingerprint,
+            "run": result.run.to_dict(),
+            "reconciliation_required": result.reconciliation_required,
+            "reconciliation_path": f"/api/workflow-investigations/{investigation_id}/prediction-runs/{result.run.run_id}/reconcile" if result.reconciliation_required else None,
+            "message": result.message,
+            "real_world_outcome_verified": False,
+        }
+        return JSONResponse(status_code=status_code, content=body)
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.get("/api/workflow-investigations/{investigation_id}/prediction-runs")
+def list_workflow_prediction_runs(investigation_id: str, request: Request) -> dict[str, Any]:
+    try:
+        runs = _workflow_service(request).list_prediction_runs(investigation_id)
+        return {"investigation_id": investigation_id, "runs": [run.to_dict() for run in runs]}
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.get("/api/workflow-investigations/{investigation_id}/prediction-runs/{run_id}")
+def get_workflow_prediction_run(investigation_id: str, run_id: str, request: Request) -> dict[str, Any]:
+    try:
+        service = _workflow_service(request)
+        if service.get(investigation_id) is None:
+            raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
+        run = service.get_prediction_run(run_id)
+        if run is None:
+            raise HTTPException(404, detail={"code": "prediction_run_not_found", "message": "Prediction run was not found."})
+        if run.investigation_id != investigation_id:
+            raise HTTPException(409, detail={"code": "prediction_run_ownership_conflict", "message": "Prediction run belongs to another investigation."})
+        return {"run": run.to_dict()}
+    except HTTPException:
+        raise
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
+
+
+@app.post("/api/workflow-investigations/{investigation_id}/prediction-runs/{run_id}/reconcile")
+def reconcile_workflow_prediction_run(
+    investigation_id: str, run_id: str, payload: WorkflowReconcileRequest, request: Request
+) -> JSONResponse:
+    try:
+        result = _workflow_service(request).reconcile_prediction_run(
+            run_id, investigation_id=investigation_id, actor=payload.actor, source="api",
+        )
+        status_code = 200 if result.status == "RECORDED" else 202
+        return JSONResponse(status_code=status_code, content={
+            "recording_status": result.status, "run_id": result.run.run_id,
+            "investigation_id": investigation_id, "report_status": result.run.report["status"],
+            "report_fingerprint": result.run.report_fingerprint,
+            "reconciliation_required": result.reconciliation_required, "message": result.message,
+        })
+    except Exception as exc:
+        raise _workflow_error(exc) from exc
 
 
 @app.post("/api/data/preview")
