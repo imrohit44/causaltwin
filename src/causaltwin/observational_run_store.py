@@ -18,6 +18,8 @@ from pathlib import Path
 from typing import Any, Literal
 import uuid
 
+from causaltwin.discovery.models import DiscoveryReport
+
 from causaltwin.prediction_run_store import (
     _canonical_json,
     _freeze_json,
@@ -26,7 +28,7 @@ from causaltwin.prediction_run_store import (
 )
 from causaltwin.simulation.generic import ModelBasedSimulationReport, SimulationStatus
 
-_SCHEMA_VERSION = 1
+_SCHEMA_VERSION = 2
 _RUN_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 _IDENTIFIER = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
 _FINGERPRINT = re.compile(r"^[0-9a-f]{64}$")
@@ -67,6 +69,54 @@ def observational_report_fingerprint(report: Mapping[str, Any]) -> str:
     return hashlib.sha256(_canonical_json(_thaw_json(report)).encode("utf-8")).hexdigest()
 
 
+def observational_graph_fingerprint(
+    report: DiscoveryReport,
+    *,
+    discovery_report_id: str,
+    graph_snapshot_id: str | None,
+    dataset_id: str,
+    dataset_fingerprint: str,
+    specification_id: str,
+    specification_version: str,
+) -> str:
+    """Fingerprint the canonical observational graph and its execution lineage.
+
+    Variable order is retained because it is part of the DiscoveryReport graph
+    representation. Edges are sorted by their canonical serialization so an
+    equivalent edge sequence hashes identically without changing edge direction
+    or endpoint marks.
+    """
+    if not isinstance(report, DiscoveryReport):
+        raise TypeError("report must be a DiscoveryReport.")
+    edges = [edge.to_dict() for edge in report.edges]
+    edges.sort(key=_canonical_json)
+    payload = {
+        "graph_origin": _GRAPH_ORIGIN,
+        "discovery_report_id": discovery_report_id,
+        "graph_snapshot_id": graph_snapshot_id,
+        "dataset_id": dataset_id,
+        "dataset_fingerprint": dataset_fingerprint,
+        "specification_id": specification_id,
+        "specification_version": specification_version,
+        "graph": {
+            "status": report.status,
+            "variables": list(report.variables),
+            "edges": edges,
+        },
+        "discovery_provenance": {
+            "algorithm": report.algorithm,
+            "ci_test": report.ci_test,
+            "alpha": report.alpha,
+            "background_knowledge_constraints_enabled": report.enforce_setpoint_tiers,
+            "regime_label": report.regime_label,
+            "window_start_row": report.window_start_row,
+            "window_end_row": report.window_end_row,
+            "assumptions": list(report.assumptions),
+        },
+    }
+    return hashlib.sha256(_canonical_json(payload).encode("utf-8")).hexdigest()
+
+
 def _record_fingerprint(record: Mapping[str, Any]) -> str:
     """Protect stored lineage columns as well as the independently hashed report."""
     return hashlib.sha256(_canonical_json(record).encode("utf-8")).hexdigest()
@@ -96,6 +146,9 @@ class ObservationalSimulationRun:
     report_fingerprint: str
     prediction_kind: Literal["OBSERVATIONAL_MODEL_SIMULATION"] = _PREDICTION_KIND
     graph_origin: Literal["OBSERVATIONAL_DISCOVERY"] = _GRAPH_ORIGIN
+    # None is reserved for historical schema-v1 runs whose graph was not
+    # fingerprinted at execution time. New writes are rejected without a hash.
+    graph_fingerprint: str | None = None
 
     def __post_init__(self) -> None:
         _identifier(self.run_id, "run_id")
@@ -111,6 +164,8 @@ class ObservationalSimulationRun:
         _identifier(self.discovery_report_id, "discovery_report_id")
         if self.graph_snapshot_id is not None:
             _identifier(self.graph_snapshot_id, "graph_snapshot_id")
+        if self.graph_fingerprint is not None:
+            _fingerprint(self.graph_fingerprint, "graph_fingerprint")
         if self.status not in _STATUSES:
             raise ValueError("status must be SIMULATED, ABSTAINED, or UNSUPPORTED.")
         if self.prediction_kind != _PREDICTION_KIND or self.graph_origin != _GRAPH_ORIGIN:
@@ -151,6 +206,7 @@ class ObservationalSimulationRun:
         discovery_report_id: str,
         graph_snapshot_id: str | None,
         report: ModelBasedSimulationReport,
+        graph_fingerprint: str,
         created_at: datetime | None = None,
     ) -> "ObservationalSimulationRun":
         if not isinstance(report, ModelBasedSimulationReport):
@@ -170,6 +226,7 @@ class ObservationalSimulationRun:
             created_at=created_at or datetime.now(timezone.utc),
             report=payload,
             report_fingerprint=observational_report_fingerprint(payload),
+            graph_fingerprint=_fingerprint(graph_fingerprint, "graph_fingerprint"),
         )
 
     def to_dict(self) -> dict[str, Any]:
@@ -185,6 +242,8 @@ class ObservationalSimulationRun:
             "specification_version": self.specification_version,
             "discovery_report_id": self.discovery_report_id,
             "graph_snapshot_id": self.graph_snapshot_id,
+            "graph_fingerprint": self.graph_fingerprint,
+            "graph_fingerprint_status": "AVAILABLE" if self.graph_fingerprint is not None else "UNAVAILABLE_LEGACY",
             "status": self.status,
             "created_at": self.created_at.isoformat(),
             "report": _thaw_json(self.report),
@@ -240,7 +299,24 @@ class ObservationalSimulationRunStore:
                         version = int(versions[0]["schema_version"])
                     except (TypeError, ValueError) as exc:
                         raise ObservationalSimulationRunStoreError("Observational run store schema version is malformed.") from exc
-                    if version != _SCHEMA_VERSION:
+                    if version == 1:
+                        if not self._table_exists(connection, "observational_simulation_runs"):
+                            raise ObservationalSimulationRunStoreError("Schema-v1 observational run table is missing.")
+                        columns = {row["name"] for row in connection.execute("PRAGMA table_info(observational_simulation_runs)").fetchall()}
+                        expected_v1 = {
+                            "run_id", "prediction_kind", "graph_origin", "investigation_id", "investigation_revision",
+                            "dataset_id", "dataset_fingerprint", "specification_id", "specification_version",
+                            "discovery_report_id", "graph_snapshot_id", "status", "created_at", "report_json",
+                            "report_fingerprint", "record_fingerprint",
+                        }
+                        if columns != expected_v1:
+                            raise ObservationalSimulationRunStoreError("Schema-v1 observational run database layout is incompatible.")
+                        # Historical runs have no recoverable execution-time graph
+                        # fingerprint. Add a nullable column and leave old records
+                        # explicitly unavailable rather than deriving a current hash.
+                        connection.execute("ALTER TABLE observational_simulation_runs ADD COLUMN graph_fingerprint TEXT")
+                        connection.execute("UPDATE observational_simulation_store_meta SET schema_version = ?", (str(_SCHEMA_VERSION),))
+                    elif version != _SCHEMA_VERSION:
                         raise ObservationalSimulationRunStoreError(f"Unsupported observational run store schema version {version}.")
                 connection.execute(
                     """CREATE TABLE IF NOT EXISTS observational_simulation_runs (
@@ -259,7 +335,8 @@ class ObservationalSimulationRunStore:
                         created_at TEXT NOT NULL,
                         report_json TEXT NOT NULL,
                         report_fingerprint TEXT NOT NULL,
-                        record_fingerprint TEXT NOT NULL
+                        record_fingerprint TEXT NOT NULL,
+                        graph_fingerprint TEXT
                     )"""
                 )
                 connection.execute("CREATE INDEX IF NOT EXISTS idx_observational_runs_investigation ON observational_simulation_runs(investigation_id, investigation_revision, created_at, run_id)")
@@ -268,7 +345,7 @@ class ObservationalSimulationRunStore:
                 expected = {
                     "run_id", "prediction_kind", "graph_origin", "investigation_id", "investigation_revision",
                     "dataset_id", "dataset_fingerprint", "specification_id", "specification_version",
-                    "discovery_report_id", "graph_snapshot_id", "status", "created_at", "report_json", "report_fingerprint", "record_fingerprint",
+                    "discovery_report_id", "graph_snapshot_id", "status", "created_at", "report_json", "report_fingerprint", "record_fingerprint", "graph_fingerprint",
                 }
                 actual = {row["name"] for row in connection.execute("PRAGMA table_info(observational_simulation_runs)").fetchall()}
                 if actual != expected:
@@ -281,6 +358,8 @@ class ObservationalSimulationRunStore:
     def register(self, run: ObservationalSimulationRun) -> str:
         if not isinstance(run, ObservationalSimulationRun):
             raise TypeError("run must be an ObservationalSimulationRun.")
+        if run.graph_fingerprint is None:
+            raise ValueError("New observational runs require an execution-time graph_fingerprint.")
         try:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
@@ -296,13 +375,14 @@ class ObservationalSimulationRunStore:
                             run_id, prediction_kind, graph_origin, investigation_id, investigation_revision,
                             dataset_id, dataset_fingerprint, specification_id, specification_version,
                             discovery_report_id, graph_snapshot_id, status, created_at, report_json, report_fingerprint,
-                            record_fingerprint
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                            record_fingerprint, graph_fingerprint
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                         (run.run_id, run.prediction_kind, run.graph_origin, run.investigation_id,
                          run.investigation_revision, run.dataset_id, run.dataset_fingerprint,
                          run.specification_id, run.specification_version, run.discovery_report_id,
                          run.graph_snapshot_id, run.status, run.created_at.isoformat(),
-                         _canonical_json(payload["report"]), run.report_fingerprint, record_fingerprint),
+                         _canonical_json(payload["report"]), run.report_fingerprint, record_fingerprint,
+                         run.graph_fingerprint),
                     )
                     connection.commit()
                 except DuplicateObservationalSimulationRunError:
@@ -334,11 +414,18 @@ class ObservationalSimulationRunStore:
                 graph_snapshot_id=row["graph_snapshot_id"], status=row["status"],
                 created_at=datetime.fromisoformat(row["created_at"]), report=report,
                 report_fingerprint=row["report_fingerprint"], prediction_kind=row["prediction_kind"],
-                graph_origin=row["graph_origin"],
+                graph_origin=row["graph_origin"], graph_fingerprint=row["graph_fingerprint"],
             )
             if _canonical_json(run.to_dict()["report"]) != row["report_json"]:
                 raise ValueError("Stored report is not canonical JSON.")
-            if _record_fingerprint(run.to_dict()) != row["record_fingerprint"]:
+            metadata_payload = run.to_dict()
+            if run.graph_fingerprint is None:
+                # Schema-v1 hashes did not contain graph fingerprint fields.
+                # Validate the exact old envelope while reporting the missing
+                # historical metadata as unavailable on the loaded model.
+                metadata_payload.pop("graph_fingerprint")
+                metadata_payload.pop("graph_fingerprint_status")
+            if _record_fingerprint(metadata_payload) != row["record_fingerprint"]:
                 raise ValueError("Stored provenance or run metadata fingerprint does not match.")
             return run
         except (KeyError, TypeError, ValueError, OverflowError, json.JSONDecodeError) as exc:

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
 import json
 import sqlite3
 
@@ -14,6 +15,7 @@ from causaltwin.observational_run_store import (
     new_observational_run_id,
     observational_report_fingerprint,
 )
+from causaltwin.prediction_run_store import _canonical_json
 from causaltwin.prediction_run_store import (
     ConditionalPredictionRun,
     DuplicatePredictionRunError,
@@ -62,7 +64,7 @@ def _report(status: str = "SIMULATED") -> ModelBasedSimulationReport:
     )
 
 
-def _run(status: str = "SIMULATED", run_id: str = "observation_run_a", *, snapshot_id: str | None = None):
+def _run(status: str = "SIMULATED", run_id: str = "observation_run_a", *, snapshot_id: str | None = None, graph_fingerprint: str = "e" * 64):
     return ObservationalSimulationRun.from_report(
         run_id=run_id,
         investigation_id="inv_observational",
@@ -74,6 +76,7 @@ def _run(status: str = "SIMULATED", run_id: str = "observation_run_a", *, snapsh
         discovery_report_id="discovery_report_7",
         graph_snapshot_id=snapshot_id,
         report=_report(status),
+        graph_fingerprint=graph_fingerprint,
         created_at=datetime(2026, 3, 4, tzinfo=timezone.utc),
     )
 
@@ -237,7 +240,8 @@ def test_listing_retrieval_is_isolated_by_investigation(tmp_path):
         dataset_id="ds_other", dataset_fingerprint="d" * 64,
         specification_id="other_spec", specification_version="2",
         discovery_report_id="discovery_report_other", graph_snapshot_id=None,
-        report=_report("ABSTAINED"), created_at=datetime(2026, 3, 5, tzinfo=timezone.utc),
+        report=_report("ABSTAINED"), graph_fingerprint="f" * 64,
+        created_at=datetime(2026, 3, 5, tzinfo=timezone.utc),
     )
     store.register(first)
     store.register(second)
@@ -271,3 +275,54 @@ def test_store_uses_existing_prediction_run_database_configuration(tmp_path, mon
     path = tmp_path / "configured-prediction-runs.sqlite3"
     monkeypatch.setenv("CAUSALTWIN_PREDICTION_RUN_DB", str(path))
     assert ObservationalSimulationRunStore().path == path.resolve()
+
+
+def test_schema_v1_run_migrates_with_graph_provenance_explicitly_unavailable(tmp_path):
+    path = tmp_path / "legacy-observational-v1.sqlite3"
+    legacy_source = _run(graph_fingerprint="e" * 64)
+    legacy = legacy_source.to_dict()
+    legacy.pop("graph_fingerprint")
+    legacy.pop("graph_fingerprint_status")
+    record_fingerprint = hashlib.sha256(_canonical_json(legacy).encode("utf-8")).hexdigest()
+    with sqlite3.connect(path) as connection:
+        connection.execute("CREATE TABLE observational_simulation_store_meta (schema_version TEXT NOT NULL)")
+        connection.execute("INSERT INTO observational_simulation_store_meta VALUES ('1')")
+        connection.execute(
+            """CREATE TABLE observational_simulation_runs (
+                run_id TEXT PRIMARY KEY, prediction_kind TEXT NOT NULL, graph_origin TEXT NOT NULL,
+                investigation_id TEXT NOT NULL, investigation_revision INTEGER NOT NULL,
+                dataset_id TEXT NOT NULL, dataset_fingerprint TEXT NOT NULL,
+                specification_id TEXT NOT NULL, specification_version TEXT NOT NULL,
+                discovery_report_id TEXT NOT NULL, graph_snapshot_id TEXT, status TEXT NOT NULL,
+                created_at TEXT NOT NULL, report_json TEXT NOT NULL, report_fingerprint TEXT NOT NULL,
+                record_fingerprint TEXT NOT NULL
+            )"""
+        )
+        connection.execute(
+            """INSERT INTO observational_simulation_runs VALUES
+               (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (legacy_source.run_id, legacy_source.prediction_kind, legacy_source.graph_origin,
+             legacy_source.investigation_id, legacy_source.investigation_revision,
+             legacy_source.dataset_id, legacy_source.dataset_fingerprint, legacy_source.specification_id,
+             legacy_source.specification_version, legacy_source.discovery_report_id,
+             legacy_source.graph_snapshot_id, legacy_source.status, legacy_source.created_at.isoformat(),
+             _canonical_json(legacy["report"]), legacy_source.report_fingerprint, record_fingerprint),
+        )
+
+    store = ObservationalSimulationRunStore(path)
+    loaded = store.get(legacy_source.run_id)
+    assert loaded is not None
+    assert loaded.graph_fingerprint is None
+    assert loaded.to_dict()["graph_fingerprint_status"] == "UNAVAILABLE_LEGACY"
+    assert loaded.report == legacy_source.report
+    with sqlite3.connect(path) as connection:
+        assert connection.execute("SELECT schema_version FROM observational_simulation_store_meta").fetchone()[0] == "2"
+        assert connection.execute("SELECT graph_fingerprint FROM observational_simulation_runs").fetchone()[0] is None
+
+
+def test_new_observational_run_cannot_be_registered_without_execution_graph_fingerprint(tmp_path):
+    run = _run()
+    legacy_like = ObservationalSimulationRun(**{**run.__dict__, "graph_fingerprint": None})
+    store = ObservationalSimulationRunStore(tmp_path / "no-graph-fingerprint.sqlite3")
+    with pytest.raises(ValueError, match="execution-time graph_fingerprint"):
+        store.register(legacy_like)

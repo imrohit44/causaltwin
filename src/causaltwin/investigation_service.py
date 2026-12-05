@@ -40,6 +40,7 @@ from causaltwin.observational_run_store import (
     ObservationalSimulationRunStore,
     ObservationalSimulationRunStoreError,
     new_observational_run_id,
+    observational_graph_fingerprint,
     observational_report_fingerprint,
 )
 from causaltwin.prediction_run_store import (
@@ -1398,20 +1399,32 @@ class InvestigationOrchestrator:
         self,
         investigation_id: str,
         report: ModelBasedSimulationReport,
-    ) -> tuple[Investigation, ObservationalGraphReference, Mapping[str, Any], tuple[dict[str, Any], ...]]:
+    ) -> tuple[Investigation, ObservationalGraphReference, Mapping[str, Any], tuple[dict[str, Any], ...], str]:
         if not isinstance(report, ModelBasedSimulationReport):
             raise TypeError("report must be a native ModelBasedSimulationReport.")
         investigation = self._get_current(investigation_id)
+        _, specification, fingerprint = self._resolve_dataset(investigation.dataset_id)
+        self._require_investigation_lineage(investigation, specification, fingerprint)
         selected = investigation.selected_graph
         if not isinstance(selected, ObservationalGraphReference):
             raise InvestigationReferenceError("Observational simulation requires an attached observational discovery graph.")
         discovery_payload, discovery_edges = self._resolve_observational_discovery(investigation, selected)
         self._validate_observational_report_graph(report, discovery_payload, discovery_edges)
-        return investigation, selected, discovery_payload, discovery_edges
+        discovery = self.registry.get_report(selected.report_id, dataset_id=selected.dataset_id)
+        graph_fingerprint = observational_graph_fingerprint(
+            discovery,
+            discovery_report_id=selected.report_id,
+            graph_snapshot_id=selected.snapshot_id,
+            dataset_id=investigation.dataset_id,
+            dataset_fingerprint=investigation.dataset_fingerprint,
+            specification_id=investigation.specification_id,
+            specification_version=investigation.specification_version,
+        )
+        return investigation, selected, discovery_payload, discovery_edges, graph_fingerprint
 
     def resolve_observational_simulation_context(
         self, investigation_id: str
-    ) -> tuple[Any, DatasetSpecification, Any, ObservationalGraphReference]:
+    ) -> tuple[Any, DatasetSpecification, Any, ObservationalGraphReference, str]:
         """Resolve current measurement data and the exact attached discovery report.
 
         This is the server-side input boundary for the observational provider;
@@ -1439,7 +1452,16 @@ class InvestigationOrchestrator:
             snapshot_report = snapshot.get("discovery_report") if snapshot else None
             if not isinstance(snapshot_report, Mapping) or dict(snapshot_report) != report.to_dict():
                 raise InvestigationLineageError("The snapshot's discovery report differs from the registered report.")
-        return data, specification, report, selected
+        graph_fingerprint = observational_graph_fingerprint(
+            report,
+            discovery_report_id=selected.report_id,
+            graph_snapshot_id=selected.snapshot_id,
+            dataset_id=investigation.dataset_id,
+            dataset_fingerprint=fingerprint,
+            specification_id=specification.identifier,
+            specification_version=specification.version,
+        )
+        return data, specification, report, selected, graph_fingerprint
 
     @staticmethod
     def _same_observational_run(
@@ -1448,6 +1470,7 @@ class InvestigationOrchestrator:
         investigation: Investigation,
         selected: ObservationalGraphReference,
         report_fingerprint: str,
+        graph_fingerprint: str | None = None,
     ) -> bool:
         return (
             existing.investigation_id == investigation.investigation_id
@@ -1460,6 +1483,7 @@ class InvestigationOrchestrator:
             and existing.prediction_kind == "OBSERVATIONAL_MODEL_SIMULATION"
             and existing.graph_origin == "OBSERVATIONAL_DISCOVERY"
             and existing.report_fingerprint == report_fingerprint
+            and (graph_fingerprint is None or existing.graph_fingerprint == graph_fingerprint)
         )
 
     def record_observational_simulation_run(
@@ -1470,6 +1494,7 @@ class InvestigationOrchestrator:
         actor: str,
         source: str,
         run_id: str | None = None,
+        graph_fingerprint: str,
         provenance: Mapping[str, Any] | None = None,
         now: datetime | None = None,
     ) -> ObservationalSimulationRecordingResult:
@@ -1480,9 +1505,11 @@ class InvestigationOrchestrator:
         current server-side stores on every call.
         """
         store = self._require_observational_run_store()
-        investigation, selected, discovery_payload, discovery_edges = self._resolve_and_validate_observational_run_context(
+        investigation, selected, discovery_payload, discovery_edges, current_graph_fingerprint = self._resolve_and_validate_observational_run_context(
             investigation_id, report
         )
+        if graph_fingerprint != current_graph_fingerprint:
+            raise InvestigationLineageError("The observational graph changed between provider execution and run persistence.")
         report_payload = report.to_dict()
         report_fingerprint = observational_report_fingerprint(report_payload)
         if run_id is None:
@@ -1495,7 +1522,8 @@ class InvestigationOrchestrator:
             raise InvestigationReferenceError("run_id is already used by another prediction run type.") from exc
         if existing is not None:
             if not self._same_observational_run(
-                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint
+                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint,
+                graph_fingerprint=graph_fingerprint,
             ):
                 raise InvestigationReferenceError("run_id already refers to a different observational result or lineage.")
             return self._reconcile_observational_simulation_run(
@@ -1513,12 +1541,13 @@ class InvestigationOrchestrator:
             discovery_report_id=selected.report_id,
             graph_snapshot_id=selected.snapshot_id,
             report=report,
+            graph_fingerprint=graph_fingerprint,
             created_at=self._now(now),
         )
-        latest, latest_selected, latest_payload, latest_edges = self._resolve_and_validate_observational_run_context(
+        latest, latest_selected, latest_payload, latest_edges, latest_graph_fingerprint = self._resolve_and_validate_observational_run_context(
             investigation_id, report
         )
-        if latest_selected != selected:
+        if latest_selected != selected or latest_graph_fingerprint != graph_fingerprint:
             raise InvestigationLineageError("The selected observational graph changed while the simulation run was being recorded.")
         self._validate_observational_report_graph(report, latest_payload, latest_edges)
         try:
@@ -1531,7 +1560,8 @@ class InvestigationOrchestrator:
             except ObservationalSimulationRunStoreError as read_exc:
                 raise InvestigationServiceError("Observational run could not be confirmed after a duplicate-ID race.") from read_exc
             if existing is None or not self._same_observational_run(
-                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint
+                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint,
+                graph_fingerprint=graph_fingerprint,
             ):
                 raise InvestigationReferenceError("run_id is already used by a different prediction run.") from exc
             run = existing
@@ -1543,7 +1573,8 @@ class InvestigationOrchestrator:
             except ObservationalSimulationRunStoreError:
                 existing = None
             if existing is None or not self._same_observational_run(
-                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint
+                existing, investigation=latest, selected=latest_selected, report_fingerprint=report_fingerprint,
+                graph_fingerprint=graph_fingerprint,
             ):
                 raise InvestigationServiceError("Observational simulation report could not be persisted safely.") from exc
             run = existing
@@ -1602,6 +1633,7 @@ class InvestigationOrchestrator:
                 "graph_origin": run.graph_origin,
                 "discovery_report_id": run.discovery_report_id,
                 "graph_snapshot_id": run.graph_snapshot_id,
+                "graph_fingerprint": run.graph_fingerprint,
                 "status": run.status,
                 "report_fingerprint": run.report_fingerprint,
                 "actual_intervention_executed": False,
@@ -1615,6 +1647,7 @@ class InvestigationOrchestrator:
                 "specification_version": run.specification_version,
                 "discovery_report_id": run.discovery_report_id,
                 "graph_snapshot_id": run.graph_snapshot_id,
+                "graph_fingerprint": run.graph_fingerprint,
                 "graph_origin": run.graph_origin,
             },
             timestamp=self._now(now),
@@ -1654,6 +1687,7 @@ class InvestigationOrchestrator:
             or event.payload.get("report_fingerprint") != run.report_fingerprint
             or event.payload.get("discovery_report_id") != run.discovery_report_id
             or event.payload.get("graph_snapshot_id") != run.graph_snapshot_id
+            or event.payload.get("graph_fingerprint") != run.graph_fingerprint
             or event.payload.get("graph_origin") != "OBSERVATIONAL_DISCOVERY"
         ):
             raise InvestigationReferenceError("An existing observational-run event conflicts with the persisted report.")

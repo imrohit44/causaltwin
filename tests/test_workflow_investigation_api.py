@@ -510,6 +510,12 @@ def test_observational_prediction_dispatch_persists_native_status_and_mixed_enve
     assert body["run"]["prediction_kind"] == "OBSERVATIONAL_MODEL_SIMULATION"
     assert body["run"]["graph_origin"] == "OBSERVATIONAL_DISCOVERY"
     assert body["run"]["discovery_report_id"] == report_id
+    assert body["run"]["graph_fingerprint_status"] == "AVAILABLE"
+    assert len(body["run"]["graph_fingerprint"]) == 64
+    assert body["run"]["dataset_id"] == dataset_id
+    assert body["run"]["dataset_fingerprint"] == compute_dataset_fingerprint(data)
+    assert body["run"]["specification_id"] == spec.identifier
+    assert body["run"]["specification_version"] == spec.version
     assert body["run"]["report"]["status"] == status
     assert body["run"]["report"] == _observational_model_report(status, discovery).to_dict()
     assert len(calls) == 1 and calls[0][0].equals(data) and calls[0][1] == discovery and calls[0][2] == spec

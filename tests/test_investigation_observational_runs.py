@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -7,7 +8,7 @@ import pandas as pd
 import pytest
 
 from causaltwin._fingerprints import compute_dataset_fingerprint
-from causaltwin.discovery.models import DiscoveryReport
+from causaltwin.discovery.models import DiscoveredEdge, DiscoveryReport
 from causaltwin.engineer_graph_store import EngineerGraphStore
 from causaltwin.investigation import ObservationalGraphReference
 from causaltwin.investigation_service import (
@@ -23,6 +24,7 @@ from causaltwin.mcp.session import SessionRegistry
 from causaltwin.observational_run_store import (
     ObservationalSimulationRunStore,
     ObservationalSimulationRunStoreError,
+    observational_graph_fingerprint,
 )
 from causaltwin.prediction_run_store import PredictionRunStore
 from causaltwin.simulation.generic import ModelBasedSimulationReport
@@ -103,17 +105,31 @@ def _model_report(discovery: DiscoveryReport, status: str = "SIMULATED") -> Mode
     )
 
 
+def _graph_fingerprint(discovery, reference, investigation):
+    return observational_graph_fingerprint(
+        discovery,
+        discovery_report_id=reference.report_id,
+        graph_snapshot_id=reference.snapshot_id,
+        dataset_id=investigation.dataset_id,
+        dataset_fingerprint=investigation.dataset_fingerprint,
+        specification_id=investigation.specification_id,
+        specification_version=investigation.specification_version,
+    )
+
+
 @pytest.mark.parametrize("status", ["SIMULATED", "ABSTAINED", "UNSUPPORTED"])
 def test_persists_native_observational_run_and_distinct_event(tmp_path, status):
     _registry, service, _events, store, _snapshots, _data, _spec, discovery, report_id, reference, investigation = _setup(tmp_path)
     result = service.record_observational_simulation_run(
-        investigation.investigation_id, _model_report(discovery, status), actor="engineer", source="provider"
+        investigation.investigation_id, _model_report(discovery, status), actor="engineer", source="provider",
+        graph_fingerprint=_graph_fingerprint(discovery, reference, investigation),
     )
     assert result.status == "RECORDED"
     assert result.run.status == status
     assert result.run.discovery_report_id == report_id
     assert result.run.graph_snapshot_id is None
     assert result.run.graph_origin == "OBSERVATIONAL_DISCOVERY"
+    assert result.run.graph_fingerprint == _graph_fingerprint(discovery, reference, investigation)
     assert result.run.report["status"] == status
     assert store.get(result.run.run_id).to_dict() == result.run.to_dict()
     assert service.get_observational_simulation_run(result.run.run_id).to_dict() == result.run.to_dict()
@@ -122,6 +138,7 @@ def test_persists_native_observational_run_and_distinct_event(tmp_path, status):
     assert event.event_type != "CONDITIONAL_PREDICTION_RUN_RECORDED"
     assert event.payload["discovery_report_id"] == report_id
     assert event.payload["graph_origin"] == "OBSERVATIONAL_DISCOVERY"
+    assert event.payload["graph_fingerprint"] == result.run.graph_fingerprint
 
 
 def test_snapshot_id_is_preserved_separately_from_report_id(tmp_path):
@@ -146,14 +163,62 @@ def test_snapshot_id_is_preserved_separately_from_report_id(tmp_path):
     )
     service.attach_graph(investigation.investigation_id, snapshot_reference, actor="engineer", source="review")
     result = service.record_observational_simulation_run(
-        investigation.investigation_id, _model_report(discovery), actor="engineer", source="provider"
+        investigation.investigation_id, _model_report(discovery), actor="engineer", source="provider",
+        graph_fingerprint=_graph_fingerprint(discovery, snapshot_reference, investigation),
     )
     assert result.run.discovery_report_id == report_id
     assert result.run.graph_snapshot_id == snapshot_id
+    assert result.run.graph_fingerprint == _graph_fingerprint(discovery, snapshot_reference, investigation)
+
+
+def test_observational_graph_fingerprint_is_canonical_and_sensitive_to_graph_and_provenance(tmp_path):
+    _registry, _service, _events, _runs, _snapshots, _data, _spec, discovery, _report_id, reference, investigation = _setup(tmp_path)
+    edge_a = DiscoveredEdge("input", "outcome", "TAIL", "ARROW", "input --> outcome")
+    edge_b = DiscoveredEdge("ambient", "input", "TAIL", "ARROW", "ambient --> input")
+    base = replace(discovery, variables=("ambient", "input", "outcome"), edges=(edge_a, edge_b))
+    reordered = replace(base, edges=(edge_b, edge_a))
+    baseline_fingerprint = _graph_fingerprint(base, reference, investigation)
+    assert _graph_fingerprint(reordered, reference, investigation) == baseline_fingerprint
+    assert _graph_fingerprint(replace(base, variables=tuple(reversed(base.variables))), reference, investigation) != baseline_fingerprint
+    changed_edge = replace(edge_a, target_endpoint="CIRCLE", notation="input --o outcome")
+    assert _graph_fingerprint(replace(base, edges=(changed_edge, edge_b)), reference, investigation) != baseline_fingerprint
+    assert _graph_fingerprint(replace(base, algorithm="fci"), reference, investigation) != baseline_fingerprint
+    assert _graph_fingerprint(base, replace(reference, snapshot_id="snapshot_other"), investigation) != baseline_fingerprint
+
+
+def test_execution_graph_fingerprint_mismatch_and_specification_lineage_are_rejected(tmp_path, monkeypatch):
+    registry, service, _events, store, _snapshots, _data, _spec, discovery, _report_id, reference, investigation = _setup(tmp_path)
+    execution_fingerprint = _graph_fingerprint(discovery, reference, investigation)
+    with pytest.raises(InvestigationLineageError, match="graph changed"):
+        service.record_observational_simulation_run(
+            investigation.investigation_id, _model_report(discovery), actor="e", source="test",
+            graph_fingerprint="0" * 64,
+        )
+    assert store.list_by_investigation(investigation.investigation_id) == ()
+
+    original_get_report = registry.get_report
+    changed = replace(discovery, variables=("outcome", "input"))
+    monkeypatch.setattr(registry, "get_report", lambda report_id, **kwargs: changed if report_id == reference.report_id else original_get_report(report_id, **kwargs))
+    with pytest.raises(InvestigationLineageError, match="graph changed"):
+        service.record_observational_simulation_run(
+            investigation.investigation_id, _model_report(discovery), actor="e", source="test",
+            graph_fingerprint=execution_fingerprint,
+        )
+    assert store.list_by_investigation(investigation.investigation_id) == ()
+
+    monkeypatch.setattr(registry, "get_report", original_get_report)
+    original_spec = registry.get_dataset_specification
+    monkeypatch.setattr(registry, "get_dataset_specification", lambda _dataset_id: replace(original_spec(investigation.dataset_id), version="changed"))
+    with pytest.raises(InvestigationLineageError):
+        service.record_observational_simulation_run(
+            investigation.investigation_id, _model_report(discovery), actor="e", source="test",
+            graph_fingerprint=execution_fingerprint,
+        )
+    assert store.list_by_investigation(investigation.investigation_id) == ()
 
 
 def test_rejects_wrong_graph_origin_missing_selection_and_provenance_mismatch(tmp_path):
-    _registry, service, _events, store, _snapshots, _data, _spec, discovery, _report_id, _reference, investigation = _setup(tmp_path)
+    _registry, service, _events, store, _snapshots, _data, _spec, discovery, _report_id, reference, investigation = _setup(tmp_path)
     wrong = ModelBasedSimulationReport(
         **{**_model_report(discovery).__dict__, "graph_provenance": {
             "algorithm": "fci", "ci_test": "kci",
@@ -163,23 +228,23 @@ def test_rejects_wrong_graph_origin_missing_selection_and_provenance_mismatch(tm
         }}
     )
     with pytest.raises(InvestigationLineageError):
-        service.record_observational_simulation_run(investigation.investigation_id, wrong, actor="e", source="test")
+        service.record_observational_simulation_run(investigation.investigation_id, wrong, actor="e", source="test", graph_fingerprint=_graph_fingerprint(discovery, reference, investigation))
     assert store.list_by_investigation(investigation.investigation_id) == ()
 
     service.create(investigation.dataset_id, "No graph attached", investigation_id="inv_no_graph", actor="e", source="test")
     with pytest.raises(InvestigationReferenceError):
-        service.record_observational_simulation_run("inv_no_graph", _model_report(discovery), actor="e", source="test")
+        service.record_observational_simulation_run("inv_no_graph", _model_report(discovery), actor="e", source="test", graph_fingerprint="a" * 64)
 
 
 def test_unknown_investigation_and_dataset_or_spec_lineage_mismatch_rejected(tmp_path, monkeypatch):
     registry, service, _events, store, _snapshots, _data, _spec, discovery, _report_id, _ref, investigation = _setup(tmp_path)
     with pytest.raises(InvestigationNotFoundError):
-        service.record_observational_simulation_run("inv_missing", _model_report(discovery), actor="e", source="test")
+        service.record_observational_simulation_run("inv_missing", _model_report(discovery), actor="e", source="test", graph_fingerprint="a" * 64)
 
     original = registry.get_dataset
     monkeypatch.setattr(registry, "get_dataset", lambda dataset_id: original(dataset_id).assign(outcome=lambda d: d.outcome + 1))
     with pytest.raises(InvestigationLineageError):
-        service.record_observational_simulation_run(investigation.investigation_id, _model_report(discovery), actor="e", source="test")
+        service.record_observational_simulation_run(investigation.investigation_id, _model_report(discovery), actor="e", source="test", graph_fingerprint=_graph_fingerprint(discovery, _ref, investigation))
     assert store.list_by_investigation(investigation.investigation_id) == ()
 
 
@@ -190,6 +255,7 @@ def test_event_link_failure_retries_without_second_run_and_after_store_reopen(tm
     partial = service.record_observational_simulation_run(
         investigation.investigation_id, _model_report(discovery, "ABSTAINED"),
         actor="engineer", source="provider", run_id="obs_retry_run",
+        graph_fingerprint=_graph_fingerprint(discovery, _ref, investigation),
     )
     assert partial.status == "PARTIAL_FAILURE"
     assert partial.run.run_id == "obs_retry_run"
@@ -210,6 +276,9 @@ def test_event_link_failure_retries_without_second_run_and_after_store_reopen(tm
         "obs_retry_run", investigation_id=investigation.investigation_id, actor="engineer", source="retry"
     )
     assert result.status == "RECORDED"
+    original_graph_fingerprint = runs.get("obs_retry_run").graph_fingerprint
+    assert result.run.graph_fingerprint == original_graph_fingerprint
+    assert result.run.to_dict()["graph_fingerprint_status"] == "AVAILABLE"
     assert again.event.event_id == result.event.event_id
     assert len(reopened_runs.list_by_investigation(investigation.investigation_id)) == 1
     assert sum(e.event_type == "OBSERVATIONAL_SIMULATION_RUN_RECORDED" for e in restarted.get_history(investigation.investigation_id)) == 1
@@ -220,7 +289,8 @@ def test_permanent_revision_and_lineage_errors_are_not_partial(tmp_path, monkeyp
     original = events.append_event
     monkeypatch.setattr(events, "append_event", lambda event: (_ for _ in ()).throw(InvestigationStoreError("temporary")))
     partial = service.record_observational_simulation_run(
-        investigation.investigation_id, _model_report(discovery), actor="e", source="test", run_id="obs_permanent_test"
+        investigation.investigation_id, _model_report(discovery), actor="e", source="test",
+        run_id="obs_permanent_test", graph_fingerprint=_graph_fingerprint(discovery, _ref, investigation),
     )
     assert partial.status == "PARTIAL_FAILURE"
     monkeypatch.setattr(events, "append_event", original)
@@ -236,6 +306,6 @@ def test_report_must_be_native_and_missing_report_reference_fails(tmp_path):
     registry, service, _events, _runs, _snapshots, _data, _spec, discovery, report_id, _ref, investigation = _setup(tmp_path)
     registry._reports.pop(report_id)
     with pytest.raises(InvestigationReferenceError):
-        service.record_observational_simulation_run(investigation.investigation_id, _model_report(discovery), actor="e", source="test")
+        service.record_observational_simulation_run(investigation.investigation_id, _model_report(discovery), actor="e", source="test", graph_fingerprint=_graph_fingerprint(discovery, _ref, investigation))
     with pytest.raises(TypeError):
-        service.record_observational_simulation_run(investigation.investigation_id, {"status": "SIMULATED"}, actor="e", source="test")
+        service.record_observational_simulation_run(investigation.investigation_id, {"status": "SIMULATED"}, actor="e", source="test", graph_fingerprint="a" * 64)

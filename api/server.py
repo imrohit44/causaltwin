@@ -952,7 +952,7 @@ def create_workflow_prediction_run(
             raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
         selected = investigation.selected_graph
         if isinstance(selected, ObservationalGraphReference):
-            data, specification, discovery_report, _resolved_reference = service.resolve_observational_simulation_context(investigation_id)
+            data, specification, discovery_report, _resolved_reference, graph_fingerprint = service.resolve_observational_simulation_context(investigation_id)
             report = FittedDAGSimulationProvider().simulate(
                 data, discovery_report, specification,
                 treatment=payload.treatment, outcome=payload.outcome,
@@ -962,6 +962,7 @@ def create_workflow_prediction_run(
             )
             result = service.record_observational_simulation_run(
                 investigation_id, report, actor="user", source="api",
+                graph_fingerprint=graph_fingerprint,
             )
             kind = "OBSERVATIONAL_SIMULATION"
         elif isinstance(selected, EngineerDeclaredGraphReference):
