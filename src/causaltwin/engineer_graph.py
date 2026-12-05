@@ -32,6 +32,18 @@ def _require_text(value: object, label: str) -> str:
     return value
 
 
+def _require_dataset_id(value: object) -> str:
+    """Match SessionRegistry's opaque handle convention."""
+    if (
+        not isinstance(value, str)
+        or not value
+        or value.strip() != value
+        or any(ch.isspace() for ch in value)
+    ):
+        raise ValueError("dataset_id must be a non-empty string without whitespace.")
+    return value
+
+
 def _ordered_tuple(value: object, label: str) -> tuple[Any, ...]:
     """Copy an ordered sequence, rejecting scalar and unordered containers."""
     if (
@@ -63,6 +75,7 @@ class EngineerDeclaredDAG:
 
     graph_id: str
     version: str
+    dataset_id: str
     variables: tuple[str, ...]
     edges: tuple[EngineerDeclaredEdge, ...]
     dataset_fingerprint: str
@@ -77,6 +90,7 @@ class EngineerDeclaredDAG:
     def __post_init__(self) -> None:
         _require_identifier(self.graph_id, "graph_id")
         _require_text(self.version, "version")
+        _require_dataset_id(self.dataset_id)
         _require_identifier(self.specification_identifier, "specification_identifier")
         _require_text(self.specification_version, "specification_version")
         _require_text(self.author, "author")
@@ -158,6 +172,7 @@ class EngineerDeclaredDAG:
             "graph_id": self.graph_id,
             "version": self.version,
             "origin": self.origin,
+            "dataset_id": self.dataset_id,
             "variables": list(self.variables),
             "edges": [edge.to_dict() for edge in self.edges],
             "dataset_fingerprint": self.dataset_fingerprint,

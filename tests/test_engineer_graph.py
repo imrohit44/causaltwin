@@ -15,6 +15,7 @@ FINGERPRINT = "a" * 64
 
 def _graph(
     *,
+    dataset_id: str = "ds_4fc3e42ec64e",
     variables: tuple[str, ...] = ("load_setpoint", "load", "failure"),
     edges: tuple[EngineerDeclaredEdge, ...] | None = None,
     declared_at: datetime | None = None,
@@ -23,6 +24,7 @@ def _graph(
     return EngineerDeclaredDAG(
         graph_id="factory_load_path",
         version="1",
+        dataset_id=dataset_id,
         variables=variables,
         edges=edges if edges is not None else (
             EngineerDeclaredEdge("load_setpoint", "load"),
@@ -54,11 +56,43 @@ def test_serialization_and_fingerprint_are_stable_and_include_provenance() -> No
     right = _graph(edges=tuple(reversed(left.edges)))
     serialized = json.dumps(left.to_dict(), sort_keys=True, separators=(",", ":"))
     assert json.loads(serialized)["origin"] == "ENGINEER_DECLARED"
+    assert json.loads(serialized)["dataset_id"] == "ds_4fc3e42ec64e"
     assert left.to_dict() == right.to_dict()
     assert left.fingerprint == right.fingerprint
     assert left.fingerprint == left.fingerprint
     assert _graph(assumptions=("A different explicit assumption.",)).fingerprint != left.fingerprint
     assert _graph(declared_at=datetime(2026, 12, 5, 7, tzinfo=timezone.utc)).fingerprint != left.fingerprint
+    assert _graph(dataset_id="ds_another_dataset").fingerprint != left.fingerprint
+
+
+@pytest.mark.parametrize("dataset_id", ["ds_4fc3e42ec64e", "custom:dataset/v2"])
+def test_valid_dataset_ids_are_serialized(dataset_id: str) -> None:
+    graph = _graph(dataset_id=dataset_id)
+    assert graph.dataset_id == dataset_id
+    assert graph.to_dict()["dataset_id"] == dataset_id
+
+
+@pytest.mark.parametrize("dataset_id", ["", " dataset ", "dataset id", "dataset\nid"])
+def test_invalid_dataset_ids_are_rejected(dataset_id: str) -> None:
+    with pytest.raises(ValueError, match="dataset_id must be a non-empty string without whitespace"):
+        _graph(dataset_id=dataset_id)
+
+
+def test_dataset_id_is_required() -> None:
+    with pytest.raises(TypeError, match="dataset_id"):
+        EngineerDeclaredDAG(
+            graph_id="factory_load_path",
+            version="1",
+            variables=("load_setpoint", "load", "failure"),
+            edges=(EngineerDeclaredEdge("load_setpoint", "load"),),
+            dataset_fingerprint=FINGERPRINT,
+            specification_identifier="factory_telemetry",
+            specification_version="1",
+            author="CausalTwin engineering review",
+            source_reference="engineering-review:factory-load-path",
+            declared_at=datetime(2026, 12, 5, 12, tzinfo=timezone.utc),
+            assumptions=("The declaration is explicit.",),
+        )  # type: ignore[call-arg]
 
 
 def test_duplicate_variables_are_rejected() -> None:
