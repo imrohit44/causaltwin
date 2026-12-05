@@ -180,3 +180,73 @@ def validate_engineer_dag_compatibility(
         checked_variables=graph.variables,
         issues=tuple(issues),
     )
+
+
+def validate_registered_engineer_dag(
+    graph: EngineerDeclaredDAG,
+    registry: "SessionRegistry",
+    *,
+    treatment: str | None = None,
+    outcome: str | None = None,
+) -> CompatibilityReport:
+    """Resolve and validate a declaration against its registered dataset.
+
+    No caller-supplied data or specification is accepted. Each registry lookup
+    uses the declaration's dataset ID, and successful results are never cached.
+    """
+    from causaltwin.dataset_store import DatasetStoreError
+    from causaltwin.mcp.session import SessionRegistry
+
+    graph_id = graph.graph_id if isinstance(graph, EngineerDeclaredDAG) else None
+    dataset_id = graph.dataset_id if isinstance(graph, EngineerDeclaredDAG) else None
+
+    def failure(code: str, message: str, *, error_type: str | None = None) -> CompatibilityReport:
+        details = () if error_type is None else (("error_type", error_type),)
+        issue = CompatibilityIssue(code, message, details=details)
+        return CompatibilityReport(False, dataset_id, graph_id, graph.variables if isinstance(graph, EngineerDeclaredDAG) else (), (issue,))
+
+    if not isinstance(graph, EngineerDeclaredDAG):
+        return failure("invalid_graph", "graph must be an EngineerDeclaredDAG.")
+    if not isinstance(registry, SessionRegistry):
+        return failure("invalid_registry", "registry must be a SessionRegistry.")
+
+    try:
+        data = registry.get_dataset(graph.dataset_id)
+        specification = registry.get_dataset_specification(graph.dataset_id)
+        registered_fingerprint = registry.get_dataset_fingerprint(graph.dataset_id)
+    except KeyError:
+        return failure("dataset_not_found", "The declared dataset ID is not registered.")
+    except (DatasetStoreError, OSError, ValueError, TypeError) as exc:
+        return failure("dataset_unavailable", "The registered dataset or its metadata could not be retrieved safely.", error_type=type(exc).__name__)
+    except Exception as exc:
+        # Registry/storage implementations may surface backend-specific errors.
+        # Return a structured failure without exposing paths or raw exception text.
+        return failure("dataset_unavailable", "The registered dataset or its metadata could not be retrieved safely.", error_type=type(exc).__name__)
+
+    if specification is None:
+        return failure("specification_missing", "The registered dataset has no DatasetSpecification.")
+
+    try:
+        recomputed_fingerprint = compute_dataset_fingerprint(data)
+    except Exception as exc:
+        return failure("dataset_fingerprint_unavailable", "The registered dataset could not be fingerprinted.", error_type=type(exc).__name__)
+
+    report = validate_engineer_dag_compatibility(
+        graph,
+        dataset_id=graph.dataset_id,
+        data=data,
+        specification=specification,
+        treatment=treatment,
+        outcome=outcome,
+    )
+    if registered_fingerprint != recomputed_fingerprint:
+        registry_issue = CompatibilityIssue(
+            "registry_fingerprint_mismatch",
+            "The registry fingerprint does not match the retrieved dataset contents.",
+            details=(("registered", registered_fingerprint), ("recomputed", recomputed_fingerprint)),
+        )
+        return CompatibilityReport(
+            False, report.dataset_id, report.graph_id, report.checked_variables,
+            (*report.issues, registry_issue),
+        )
+    return report
