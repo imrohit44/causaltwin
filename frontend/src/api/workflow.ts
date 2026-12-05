@@ -12,6 +12,13 @@ export type GraphSnapshotId = string & { readonly [graphSnapshotIdBrand]: true }
 export type EngineerGraphId = string & { readonly [engineerGraphIdBrand]: true };
 export type InvestigationEventId = string & { readonly [investigationEventIdBrand]: true };
 
+export function persistedInvestigationId(value: string): PersistedInvestigationId {
+  if (!/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(value)) {
+    throw new Error('Enter a valid persisted investigation ID.');
+  }
+  return value as PersistedInvestigationId;
+}
+
 /** Generic discovery currently names its registered report ID `investigation_id`. */
 export function discoveryReportIdFromGenericInvestigationId(value: string): DiscoveryReportId {
   return value as DiscoveryReportId;
