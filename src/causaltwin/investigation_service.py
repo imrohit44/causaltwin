@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 import hashlib
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any, Mapping
 import uuid
 
@@ -27,6 +28,12 @@ from causaltwin.investigation import (
 from causaltwin.investigation_store import InvestigationStore
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport
+from causaltwin.prediction_run_store import (
+    ConditionalPredictionRun,
+    DuplicatePredictionRunError,
+    PredictionRunStore,
+    PredictionRunStoreError,
+)
 from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
 from causaltwin.specification import DatasetSpecification
 
@@ -51,6 +58,25 @@ class InvestigationReferenceError(ValueError):
     """A referenced graph or analysis artifact is unknown or incompatible."""
 
 
+@dataclass(frozen=True)
+class PredictionRunRecordingResult:
+    """Outcome of storing a report and linking it to investigation history."""
+
+    status: str
+    run: ConditionalPredictionRun
+    event: InvestigationEvent | None
+    reconciliation_required: bool
+    message: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.status not in {"RECORDED", "PARTIAL_FAILURE"}:
+            raise ValueError("status must be RECORDED or PARTIAL_FAILURE.")
+        if (self.status == "RECORDED") != (self.event is not None):
+            raise ValueError("event presence must agree with recording status.")
+        if self.reconciliation_required != (self.status == "PARTIAL_FAILURE"):
+            raise ValueError("reconciliation_required must agree with recording status.")
+
+
 class InvestigationOrchestrator:
     """Coordinate durable investigation state with the existing registries.
 
@@ -73,6 +99,7 @@ class InvestigationOrchestrator:
         engineer_graph_store: EngineerGraphStore,
         *,
         snapshot_store: SQLiteGraphSnapshotStore | None = None,
+        prediction_run_store: PredictionRunStore | None = None,
     ) -> None:
         if not isinstance(registry, SessionRegistry):
             raise TypeError("registry must be a SessionRegistry.")
@@ -82,10 +109,13 @@ class InvestigationOrchestrator:
             raise TypeError("engineer_graph_store must be an EngineerGraphStore.")
         if snapshot_store is not None and not isinstance(snapshot_store, SQLiteGraphSnapshotStore):
             raise TypeError("snapshot_store must be a SQLiteGraphSnapshotStore or None.")
+        if prediction_run_store is not None and not isinstance(prediction_run_store, PredictionRunStore):
+            raise TypeError("prediction_run_store must be a PredictionRunStore or None.")
         self.registry = registry
         self.investigation_store = investigation_store
         self.engineer_graph_store = engineer_graph_store
         self.snapshot_store = snapshot_store
+        self.prediction_run_store = prediction_run_store
 
     @staticmethod
     def _now(value: datetime | None) -> datetime:
@@ -676,3 +706,260 @@ class InvestigationOrchestrator:
         )
         self.investigation_store.append_event(event)
         return event
+
+    @staticmethod
+    def _prediction_report_fingerprint(report: ConditionalPredictionReport) -> tuple[dict[str, Any], str]:
+        payload = report.to_dict()
+        serialized = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+        return payload, hashlib.sha256(serialized.encode("utf-8")).hexdigest()
+
+    def _validate_prediction_report(
+        self,
+        investigation: Investigation,
+        selected: EngineerDeclaredGraphReference,
+        report: ConditionalPredictionReport,
+    ) -> tuple[dict[str, Any], str]:
+        self._validate_graph_reference(investigation, selected)
+        if (
+            report.dataset_id != investigation.dataset_id
+            or report.dataset_fingerprint != investigation.dataset_fingerprint
+            or report.specification_id != investigation.specification_id
+            or report.specification_version != investigation.specification_version
+            or report.engineer_graph_id != selected.graph_id
+            or report.engineer_graph_version != selected.graph_version
+            or report.engineer_graph_fingerprint != selected.graph_fingerprint
+            or report.graph_origin != "ENGINEER_DECLARED"
+        ):
+            raise InvestigationLineageError("Conditional prediction report provenance does not match the selected graph and dataset.")
+        return self._prediction_report_fingerprint(report)
+
+    def _require_prediction_run_store(self) -> PredictionRunStore:
+        if self.prediction_run_store is None:
+            raise InvestigationServiceError("Conditional prediction run persistence is not configured.")
+        return self.prediction_run_store
+
+    @staticmethod
+    def _same_run_result(
+        existing: ConditionalPredictionRun,
+        *,
+        investigation: Investigation,
+        selected: EngineerDeclaredGraphReference,
+        report_fingerprint: str,
+    ) -> bool:
+        return (
+            existing.investigation_id == investigation.investigation_id
+            and existing.dataset_id == investigation.dataset_id
+            and existing.dataset_fingerprint == investigation.dataset_fingerprint
+            and existing.specification_id == investigation.specification_id
+            and existing.specification_version == investigation.specification_version
+            and existing.graph_id == selected.graph_id
+            and existing.graph_version == selected.graph_version
+            and existing.graph_fingerprint == selected.graph_fingerprint
+            and existing.graph_origin == "ENGINEER_DECLARED"
+            and existing.report_fingerprint == report_fingerprint
+        )
+
+    def record_conditional_prediction_run(
+        self,
+        investigation_id: str,
+        report: ConditionalPredictionReport,
+        *,
+        actor: str,
+        source: str,
+        run_id: str | None = None,
+        provenance: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> PredictionRunRecordingResult:
+        """Persist the full report, then append its audit reference to history.
+
+        Supplying ``run_id`` again is the retry path: an identical prior run is
+        reused and its missing event is reconciled without inserting a duplicate.
+        """
+        if not isinstance(report, ConditionalPredictionReport):
+            raise TypeError("report must be a ConditionalPredictionReport.")
+        store = self._require_prediction_run_store()
+        investigation = self._get_current(investigation_id)
+        selected = investigation.selected_graph
+        if not isinstance(selected, EngineerDeclaredGraphReference):
+            raise InvestigationReferenceError("Conditional prediction requires a selected engineer-declared graph.")
+        report_payload, report_fingerprint = self._validate_prediction_report(investigation, selected, report)
+
+        if run_id is None:
+            run_id = f"prediction_run_{uuid.uuid4().hex}"
+        try:
+            existing = store.get(run_id)
+        except PredictionRunStoreError as exc:
+            raise InvestigationServiceError("Conditional prediction run storage could not be read safely.") from exc
+        if existing is not None:
+            if not self._same_run_result(
+                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint
+            ):
+                raise InvestigationReferenceError("run_id already refers to a different prediction result or lineage.")
+            return self._reconcile_prediction_run(existing, actor=actor, source=source, provenance=provenance, now=now)
+
+        created_at = self._now(now)
+        run = ConditionalPredictionRun(
+            run_id=run_id,
+            investigation_id=investigation.investigation_id,
+            investigation_revision=investigation.revision,
+            dataset_id=investigation.dataset_id,
+            dataset_fingerprint=investigation.dataset_fingerprint,
+            specification_id=investigation.specification_id,
+            specification_version=investigation.specification_version,
+            graph_id=selected.graph_id,
+            graph_version=selected.graph_version,
+            graph_fingerprint=selected.graph_fingerprint,
+            graph_origin="ENGINEER_DECLARED",
+            treatment=report.treatment,
+            outcome=report.outcome,
+            baseline_value=report.baseline_value,
+            target_value=report.target_value,
+            created_at=created_at,
+            report=report_payload,
+            report_fingerprint=report_fingerprint,
+        )
+        # Re-resolve the mutable registry boundary immediately before the first
+        # durable write. The dataset and declaration stores are independent.
+        latest = self._get_current(investigation_id)
+        if latest.selected_graph != selected:
+            raise InvestigationLineageError("The selected engineer graph changed while the prediction run was being recorded.")
+        self._validate_graph_reference(latest, selected)
+        try:
+            store.register(run)
+        except DuplicatePredictionRunError:
+            # Another request may have won the unique-ID race. Only an identical
+            # report and lineage can turn this into an idempotent retry.
+            try:
+                existing = store.get(run_id)
+            except PredictionRunStoreError as exc:
+                raise InvestigationServiceError("Prediction run was not confirmed after a duplicate-ID race.") from exc
+            if existing is None or not self._same_run_result(
+                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint
+            ):
+                raise
+            run = existing
+        except PredictionRunStoreError as exc:
+            # A commit may have succeeded before the connection reported an
+            # error. Recover only if the exact immutable payload is now present.
+            try:
+                existing = store.get(run_id)
+            except PredictionRunStoreError:
+                existing = None
+            if existing is None or not self._same_run_result(
+                existing, investigation=investigation, selected=selected, report_fingerprint=report_fingerprint
+            ):
+                raise InvestigationServiceError("Conditional prediction report could not be persisted safely.") from exc
+            run = existing
+        return self._reconcile_prediction_run(run, actor=actor, source=source, provenance=provenance, now=now)
+
+    def _reconcile_prediction_run(
+        self,
+        run: ConditionalPredictionRun,
+        *,
+        actor: str,
+        source: str,
+        provenance: Mapping[str, Any] | None,
+        now: datetime | None,
+    ) -> PredictionRunRecordingResult:
+        try:
+            investigation = self._get_current(run.investigation_id)
+            selected = investigation.selected_graph
+            if not isinstance(selected, EngineerDeclaredGraphReference):
+                raise InvestigationReferenceError("The run requires its engineer-declared graph to remain selected.")
+            if not self._same_run_result(
+                run,
+                investigation=investigation,
+                selected=selected,
+                report_fingerprint=run.report_fingerprint,
+            ):
+                raise InvestigationLineageError("Prediction run lineage no longer matches the current investigation graph and dataset.")
+            self._validate_graph_reference(investigation, selected)
+
+            matching_events = [
+                event for event in self.investigation_store.get_history(run.investigation_id)
+                if event.event_type == "CONDITIONAL_PREDICTION_RUN_RECORDED"
+                and event.payload.get("run_id") == run.run_id
+            ]
+            if matching_events:
+                event = matching_events[0]
+                if event.payload.get("report_fingerprint") != run.report_fingerprint or event.payload.get("status") != run.report.get("status"):
+                    raise InvestigationReferenceError("An existing prediction-run event conflicts with the persisted report.")
+                return PredictionRunRecordingResult("RECORDED", run, event, False)
+
+            event = self._event(
+                investigation,
+                "CONDITIONAL_PREDICTION_RUN_RECORDED",
+                actor=actor,
+                source=source,
+                payload={
+                    "run_id": run.run_id,
+                    "run_investigation_revision": run.investigation_revision,
+                    "status": run.report["status"],
+                    "report_fingerprint": run.report_fingerprint,
+                    "evidence_classification": run.report["evidence_classification"],
+                    "actual_intervention_executed": False,
+                    "formal_identification_claimed": False,
+                },
+                provenance={
+                    **dict(provenance or {}),
+                    "dataset_id": run.dataset_id,
+                    "dataset_fingerprint": run.dataset_fingerprint,
+                    "specification_id": run.specification_id,
+                    "specification_version": run.specification_version,
+                    "graph_id": run.graph_id,
+                    "graph_version": run.graph_version,
+                    "graph_fingerprint": run.graph_fingerprint,
+                },
+                timestamp=self._now(now),
+                event_id=f"prediction_event_{run.run_id}",
+            )
+            self.investigation_store.append_event(event)
+            return PredictionRunRecordingResult("RECORDED", run, event, False)
+        except Exception as exc:
+            # The run is already durable. Preserve it and return its ID so the
+            # caller can retry through reconcile_prediction_run().
+            return PredictionRunRecordingResult(
+                status="PARTIAL_FAILURE",
+                run=run,
+                event=None,
+                reconciliation_required=True,
+                message=(
+                    "Prediction run is persisted, but its investigation event was not confirmed "
+                    f"({type(exc).__name__}). Retry reconciliation with run_id={run.run_id}."
+                ),
+            )
+
+    def reconcile_prediction_run(
+        self,
+        run_id: str,
+        *,
+        actor: str,
+        source: str,
+        provenance: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> PredictionRunRecordingResult:
+        """Retry the history link for a previously persisted prediction run."""
+        store = self._require_prediction_run_store()
+        try:
+            run = store.get(run_id)
+        except PredictionRunStoreError as exc:
+            raise InvestigationServiceError("Conditional prediction run could not be retrieved safely.") from exc
+        if run is None:
+            raise InvestigationNotFoundError(f"Unknown prediction run {run_id!r}.")
+        return self._reconcile_prediction_run(run, actor=actor, source=source, provenance=provenance, now=now)
+
+    def get_prediction_run(self, run_id: str) -> ConditionalPredictionRun | None:
+        """Retrieve a complete, integrity-checked prediction result."""
+        try:
+            return self._require_prediction_run_store().get(run_id)
+        except PredictionRunStoreError as exc:
+            raise InvestigationServiceError("Conditional prediction run could not be retrieved safely.") from exc
+
+    def list_prediction_runs(self, investigation_id: str) -> tuple[ConditionalPredictionRun, ...]:
+        """List complete prediction reports in deterministic store order."""
+        if self.investigation_store.get(investigation_id) is None:
+            raise InvestigationNotFoundError(f"Unknown investigation {investigation_id!r}.")
+        try:
+            return self._require_prediction_run_store().list_by_investigation(investigation_id)
+        except PredictionRunStoreError as exc:
+            raise InvestigationServiceError("Conditional prediction runs could not be listed safely.") from exc
