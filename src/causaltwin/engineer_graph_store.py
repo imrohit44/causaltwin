@@ -82,10 +82,19 @@ class EngineerGraphStore:
                 meta = connection.execute("SELECT schema_version FROM engineer_graph_store_meta WHERE singleton = 1").fetchone()
                 if meta is None:
                     connection.execute("INSERT INTO engineer_graph_store_meta(singleton, schema_version) VALUES (1, ?)", (_SCHEMA_VERSION,))
-                elif int(meta["schema_version"]) != _SCHEMA_VERSION:
-                    raise EngineerGraphStoreError(
-                        f"Unsupported engineer graph schema version {meta['schema_version']}; expected {_SCHEMA_VERSION}."
-                    )
+                else:
+                    raw_version = meta["schema_version"]
+                    try:
+                        parsed_version = int(raw_version)
+                    except (TypeError, ValueError, OverflowError) as exc:
+                        raise EngineerGraphStoreError("Stored engineer graph schema version is invalid.") from exc
+                    if isinstance(raw_version, bool) or not isinstance(raw_version, int):
+                        cause = ValueError("schema_version metadata must be stored as an integer.")
+                        raise EngineerGraphStoreError("Stored engineer graph schema version is invalid.") from cause
+                    if parsed_version != _SCHEMA_VERSION:
+                        raise EngineerGraphStoreError(
+                            f"Unsupported engineer graph schema version {parsed_version}; expected {_SCHEMA_VERSION}."
+                        )
                 connection.execute("""CREATE TABLE IF NOT EXISTS engineer_declared_graphs (
                     graph_id TEXT PRIMARY KEY,
                     version TEXT NOT NULL,

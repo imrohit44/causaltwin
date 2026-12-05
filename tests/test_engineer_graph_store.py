@@ -122,3 +122,17 @@ def test_default_path_is_configurable_and_not_temporary(monkeypatch: pytest.Monk
     monkeypatch.delenv("CAUSALTWIN_ENGINEER_GRAPH_DB")
     assert "temp" not in str(default_engineer_graph_database_path()).lower()
 
+
+def test_nonnumeric_schema_version_is_reported_as_store_error(tmp_path) -> None:
+    path = tmp_path / "bad-schema-version.sqlite3"
+    EngineerGraphStore(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute(
+            "UPDATE engineer_graph_store_meta SET schema_version = ? WHERE singleton = 1",
+            ("not-a-version",),
+        )
+
+    with pytest.raises(EngineerGraphStoreError, match="schema version is invalid") as captured:
+        EngineerGraphStore(path)
+    assert isinstance(captured.value.__cause__, ValueError)
+
