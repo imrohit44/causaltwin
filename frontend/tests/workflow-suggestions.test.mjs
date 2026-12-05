@@ -80,6 +80,71 @@ test('outcome confirmation uses its event-bound value and refreshes after a succ
   assert.equal(refreshCount, 1);
 });
 
+test('mapping display shows exact source and target and excludes mappings consumed by confirmation events', () => {
+  const pending = suggestionEvent('mapping_event_1', 'VARIABLE_MAPPING_SUGGESTED', {
+    mapping: { source_column: 'sensor_temp', variable_id: 'temperature', status: 'SUGGESTED' },
+  });
+  const consumed = suggestionEvent('mapping_event_2', 'VARIABLE_MAPPING_SUGGESTED', {
+    mapping: { source_column: 'sensor_pressure', variable_id: 'pressure', status: 'SUGGESTED' },
+  });
+  const confirmed = suggestionEvent('mapping_confirmed_1', 'VARIABLE_MAPPING_CONFIRMED', {
+    mapping: { source_column: 'sensor_pressure', variable_id: 'pressure', status: 'CONFIRMED' },
+  }, { suggestion_event_id: 'mapping_event_2' });
+  const malformed = suggestionEvent('mapping_event_3', 'VARIABLE_MAPPING_SUGGESTED', {
+    mapping: { source_column: 'ignored' },
+  });
+  const result = helpers.pendingVariableMappingSuggestions([pending, consumed, confirmed, malformed]);
+  assert.deepEqual(result.map(item => [item.event.event_id, item.mapping.source_column, item.mapping.variable_id]), [
+    ['mapping_event_1', 'sensor_temp', 'temperature'],
+  ]);
+});
+
+test('mapping confirmation sends the exact suggested mapping and event ID, then refreshes investigation and history', async () => {
+  const suggestion = {
+    event: suggestionEvent('mapping_event_7', 'VARIABLE_MAPPING_SUGGESTED', {
+      mapping: { source_column: 'sensor_temp', variable_id: 'temperature', status: 'SUGGESTED' },
+    }),
+    mapping: { source_column: 'sensor_temp', variable_id: 'temperature' },
+  };
+  const calls = [];
+  let refreshCount = 0;
+  await withFetch(async (url, init = {}) => {
+    calls.push({ url, init });
+    return new Response(JSON.stringify({ investigation: { investigation_id: 'inv_saved', revision: 5 }, revision: 5 }));
+  }, async () => {
+    await helpers.confirmVariableMappingSuggestion(api.persistedInvestigationId('inv_saved'), suggestion,
+      '2026-12-05T12:30:00.000Z', async () => { refreshCount += 1; });
+  });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, '/api/workflow-investigations/inv_saved/variable-mapping-confirmations');
+  assert.equal(calls[0].init.method, 'POST');
+  assert.deepEqual(JSON.parse(calls[0].init.body), {
+    source_column: 'sensor_temp', variable_id: 'temperature', suggestion_event_id: 'mapping_event_7',
+    confirmed_at: '2026-12-05T12:30:00.000Z', actor: 'user',
+  });
+  assert.equal(refreshCount, 1);
+});
+
+test('stale mapping confirmation remains a visible conflict and does not report a refresh', async () => {
+  const suggestion = {
+    event: suggestionEvent('used_mapping_event', 'VARIABLE_MAPPING_SUGGESTED', {
+      mapping: { source_column: 'sensor_temp', variable_id: 'temperature', status: 'SUGGESTED' },
+    }),
+    mapping: { source_column: 'sensor_temp', variable_id: 'temperature' },
+  };
+  let refreshed = false;
+  await withFetch(async () => new Response(JSON.stringify({ detail: {
+    code: 'workflow_conflict', message: 'The mapping suggestion is no longer pending confirmation.',
+  } }), { status: 409 }), async () => {
+    await assert.rejects(
+      helpers.confirmVariableMappingSuggestion(api.persistedInvestigationId('inv_saved'), suggestion,
+        '2026-12-05T12:30:00.000Z', async () => { refreshed = true; }),
+      error => error instanceof api.WorkflowApiError && error.status === 409 && error.message.includes('mapping suggestion'),
+    );
+  });
+  assert.equal(refreshed, false);
+});
+
 test('submission gate prevents duplicate confirmation while the first request is in flight', async () => {
   const gate = helpers.createWorkflowSubmissionGate();
   let release;
@@ -89,6 +154,19 @@ test('submission gate prevents duplicate confirmation while the first request is
   const duplicate = await gate(async () => { calls += 1; });
   assert.equal(duplicate, false);
   assert.equal(calls, 1);
+  release();
+  assert.equal(await first, true);
+});
+
+test('submission gate prevents duplicate mapping confirmations while the first request is in flight', async () => {
+  const gate = helpers.createWorkflowSubmissionGate();
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  let confirmationRequests = 0;
+  const first = gate(async () => { confirmationRequests += 1; await wait; });
+  const duplicate = await gate(async () => { confirmationRequests += 1; });
+  assert.equal(duplicate, false);
+  assert.equal(confirmationRequests, 1);
   release();
   assert.equal(await first, true);
 });

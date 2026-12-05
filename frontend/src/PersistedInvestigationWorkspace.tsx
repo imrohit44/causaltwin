@@ -4,6 +4,7 @@ import {
   persistedInvestigationId,
   suggestWorkflowObjective,
   suggestWorkflowOutcome,
+  suggestWorkflowVariableMapping,
   WorkflowApiError,
   type InvestigationEvent,
   type InvestigationSnapshot,
@@ -24,12 +25,14 @@ import {
   appendSuggestionEvent,
   confirmObjectiveSuggestion as confirmObjectiveEvent,
   confirmOutcomeSuggestion as confirmOutcomeEvent,
+  confirmVariableMappingSuggestion as confirmVariableMappingEvent,
   createWorkflowSubmissionGate,
   pendingObjectiveSuggestions,
   pendingOutcomeSuggestions,
+  pendingVariableMappingSuggestions,
 } from './workflowSuggestions';
 
-type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | '';
+type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | 'mapping-suggest' | 'mapping-confirm' | '';
 
 function storage(): WorkflowRecoveryStorage | null {
   try { return window.localStorage; } catch { return null; }
@@ -61,6 +64,8 @@ export default function PersistedInvestigationWorkspace() {
   const [actionNotice, setActionNotice] = useState('');
   const [objectiveDraft, setObjectiveDraft] = useState('');
   const [outcomeDraft, setOutcomeDraft] = useState('');
+  const [mappingSourceDraft, setMappingSourceDraft] = useState('');
+  const [mappingVariableDraft, setMappingVariableDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<BusyAction>('');
   const recovered = useRef(false);
@@ -68,6 +73,7 @@ export default function PersistedInvestigationWorkspace() {
   if (!actionGate.current) actionGate.current = createWorkflowSubmissionGate();
   const objectiveSuggestionItems = pendingObjectiveSuggestions(events);
   const outcomeSuggestionItems = pendingOutcomeSuggestions(events);
+  const mappingSuggestionItems = pendingVariableMappingSuggestions(events);
 
   const installLoaded = (record: InvestigationSnapshot, history: InvestigationEvent[]) => {
     setInvestigation(record);
@@ -253,6 +259,33 @@ export default function PersistedInvestigationWorkspace() {
     });
   });
 
+  const recordVariableMappingSuggestion = () => runSuggestionAction('mapping-suggest', async () => {
+    const sourceColumn = mappingSourceDraft.trim();
+    const variableId = mappingVariableDraft.trim();
+    if (!sourceColumn || !variableId) throw new Error('Enter both a registered source column and a declared variable identifier.');
+    const result = await suggestWorkflowVariableMapping(investigation!.investigation_id, {
+      source_column: sourceColumn,
+      variable_id: variableId,
+      actor: 'user',
+    });
+    setInvestigation(null); setEvents([]);
+    const loaded = await loadWorkflowInvestigation(investigation!.investigation_id);
+    installLoaded(loaded.investigation, loaded.events);
+    setMappingSourceDraft(''); setMappingVariableDraft('');
+    setActionNotice(result.suggestion_event
+      ? 'Mapping recorded as an unconfirmed suggestion. Review its exact source, target, and event before confirming.'
+      : 'Mapping suggestion was recorded and the record refreshed. The endpoint returned no suggestion event; inspect the loaded history before confirming.');
+  });
+
+  const confirmVariableMapping = (suggestion: (typeof mappingSuggestionItems)[number]) => runSuggestionAction('mapping-confirm', async () => {
+    await confirmVariableMappingEvent(investigation!.investigation_id, suggestion, new Date().toISOString(), async () => {
+      setInvestigation(null); setEvents([]);
+      const loaded = await loadWorkflowInvestigation(investigation!.investigation_id);
+      installLoaded(loaded.investigation, loaded.events);
+      setActionNotice(`Mapping confirmed in revision ${loaded.investigation.revision}. Investigation and event history were refreshed.`);
+    });
+  });
+
   return <div className="persisted-workspace">
     <div className="workflow-intro"><Database size={18}/><div><b>Persisted investigation workflow</b><p>Create and reopen a durable problem-solving record. This workspace does not replace the generic discovery report or its analysis controls.</p></div></div>
 
@@ -304,7 +337,7 @@ export default function PersistedInvestigationWorkspace() {
           <div><small>Selected graph</small><b>{investigation.selected_graph?.kind ?? 'None attached'}</b></div>
           <div><small>Last updated</small><b>{new Date(investigation.updated_at).toLocaleString()}</b></div>
         </div>
-        <p className="muted">This page records and confirms objective and outcome suggestions. Suggestions are user-entered candidates; this API does not generate an interpretation or infer an outcome automatically.</p>
+        <p className="muted">This page records and confirms objective, outcome, and variable-mapping suggestions. Suggestions are user-entered candidates; this API does not generate an interpretation or infer a mapping automatically.</p>
         <details><summary>Investigation provenance and assumptions</summary><pre className="json">{JSON.stringify({ provenance: investigation.provenance, assumptions: investigation.assumptions, selected_graph: investigation.selected_graph }, null, 2)}</pre></details>
       </section>
 
@@ -343,6 +376,32 @@ export default function PersistedInvestigationWorkspace() {
             <details><summary>Returned suggestion event</summary><pre className="json">{JSON.stringify({ payload: event.payload, provenance: event.provenance }, null, 2)}</pre></details>
             <button className="primary" disabled={Boolean(busy)} onClick={() => void confirmOutcome({ event, value })}>{busy === 'outcome-confirm' ? <><LoaderCircle size={14} className="spin"/> Confirming…</> : 'Confirm this exact outcome'}</button>
           </div>)}
+        </article>
+
+        <article className="card">
+          <div className="card-head"><div><span className="section-kicker">DATASET VARIABLE MAPPING</span><h2>Record a mapping suggestion</h2></div></div>
+          <p className="muted">Enter the exact source-column name in the registered dataset and the target variable identifier declared in its DatasetSpec. The backend validates both; this form does not rename or transform measurement data.</p>
+          <form className="workflow-form" onSubmit={event => { event.preventDefault(); void recordVariableMappingSuggestion(); }}>
+            <label>Source column identifier<input value={mappingSourceDraft} onChange={event => setMappingSourceDraft(event.target.value)} placeholder="CSV column name"/></label>
+            <label>Target variable identifier<input value={mappingVariableDraft} onChange={event => setMappingVariableDraft(event.target.value)} placeholder="DatasetSpec variable identifier"/></label>
+            <button className="outline" disabled={Boolean(busy) || !mappingSourceDraft.trim() || !mappingVariableDraft.trim()}>{busy === 'mapping-suggest' ? <><LoaderCircle size={14} className="spin"/> Recording suggestion…</> : 'Record mapping suggestion'}</button>
+          </form>
+          {mappingSuggestionItems.length === 0 ? <p className="muted">There are no unconfirmed mapping suggestions.</p> : mappingSuggestionItems.map(suggestion => <div className="workflow-suggestion" key={suggestion.event.event_id}>
+            <div className="workflow-suggestion-label"><b>Unconfirmed variable mapping</b><span>Not confirmed</span></div>
+            <p><code>{suggestion.mapping.source_column}</code><span aria-hidden="true"> → </span><code>{suggestion.mapping.variable_id}</code></p>
+            <small>Recorded in revision {suggestion.event.revision} · {suggestion.event.actor} · {new Date(suggestion.event.timestamp).toLocaleString()} · <code>{suggestion.event.event_id}</code></small>
+            <details><summary>Returned mapping metadata</summary><pre className="json">{JSON.stringify({ mapping: suggestion.event.payload.mapping, provenance: suggestion.event.provenance }, null, 2)}</pre></details>
+            <button className="primary" disabled={Boolean(busy)} onClick={() => void confirmVariableMapping(suggestion)}>{busy === 'mapping-confirm' ? <><LoaderCircle size={14} className="spin"/> Confirming…</> : 'Confirm this exact mapping'}</button>
+          </div>)}
+          <div className="workflow-confirmed-mappings">
+            <b>Confirmed mappings</b>
+            {investigation.variable_mappings.filter(mapping => mapping.status === 'CONFIRMED').length === 0
+              ? <p className="muted">No variable mappings are confirmed.</p>
+              : <ul>{investigation.variable_mappings.filter(mapping => mapping.status === 'CONFIRMED').map(mapping => <li key={`${mapping.source_column}:${mapping.variable_id}`}>
+                <code>{mapping.source_column}</code><span aria-hidden="true"> → </span><code>{mapping.variable_id}</code>
+                <small>Confirmed by {mapping.confirmed_by} · {mapping.confirmed_at ? new Date(mapping.confirmed_at).toLocaleString() : 'timestamp unavailable'}</small>
+              </li>)}</ul>}
+          </div>
         </article>
       </section>
 
