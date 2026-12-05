@@ -1,1 +1,1 @@
-{"root":["./src/app.tsx","./src/genericworkspace.tsx","./src/landingpage.tsx","./src/persistedinvestigationworkspace.tsx","./src/main.tsx","./src/workflowrecovery.ts","./src/api/generic.ts","./src/api/workflow.ts"],"version":"5.7.3"}
+{"root":["./src/app.tsx","./src/genericworkspace.tsx","./src/landingpage.tsx","./src/persistedinvestigationworkspace.tsx","./src/main.tsx","./src/workflowrecovery.ts","./src/workflowsuggestions.ts","./src/api/generic.ts","./src/api/workflow.ts"],"version":"5.7.3"}

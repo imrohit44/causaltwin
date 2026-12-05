@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Clock3, Database, LoaderCircle, RefreshCw, Save, Search } from 'lucide-react';
 import {
   persistedInvestigationId,
+  suggestWorkflowObjective,
+  suggestWorkflowOutcome,
   WorkflowApiError,
   type InvestigationEvent,
   type InvestigationSnapshot,
@@ -18,8 +20,16 @@ import {
   type WorkflowRecoveryContext,
   type WorkflowRecoveryStorage,
 } from './workflowRecovery';
+import {
+  appendSuggestionEvent,
+  confirmObjectiveSuggestion as confirmObjectiveEvent,
+  confirmOutcomeSuggestion as confirmOutcomeEvent,
+  createWorkflowSubmissionGate,
+  pendingObjectiveSuggestions,
+  pendingOutcomeSuggestions,
+} from './workflowSuggestions';
 
-type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | '';
+type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | '';
 
 function storage(): WorkflowRecoveryStorage | null {
   try { return window.localStorage; } catch { return null; }
@@ -48,9 +58,16 @@ export default function PersistedInvestigationWorkspace() {
   const [events, setEvents] = useState<InvestigationEvent[]>([]);
   const [context, setContext] = useState<WorkflowRecoveryContext | null>(null);
   const [recoveryMessage, setRecoveryMessage] = useState('');
+  const [actionNotice, setActionNotice] = useState('');
+  const [objectiveDraft, setObjectiveDraft] = useState('');
+  const [outcomeDraft, setOutcomeDraft] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState<BusyAction>('');
   const recovered = useRef(false);
+  const actionGate = useRef<ReturnType<typeof createWorkflowSubmissionGate> | null>(null);
+  if (!actionGate.current) actionGate.current = createWorkflowSubmissionGate();
+  const objectiveSuggestionItems = pendingObjectiveSuggestions(events);
+  const outcomeSuggestionItems = pendingOutcomeSuggestions(events);
 
   const installLoaded = (record: InvestigationSnapshot, history: InvestigationEvent[]) => {
     setInvestigation(record);
@@ -171,10 +188,76 @@ export default function PersistedInvestigationWorkspace() {
     } catch { setError('Could not clear saved recovery information from browser storage.'); }
   };
 
+  const runSuggestionAction = async (action: BusyAction, operation: () => Promise<void>) => {
+    if (!investigation) return;
+    await actionGate.current!(async () => {
+      setBusy(action); setError(''); setActionNotice('');
+      try {
+        await operation();
+      } catch (reason) {
+        const message = errorText(reason);
+        setError(message);
+        if (reason instanceof WorkflowApiError && reason.status === 404) {
+          setInvestigation(null); setEvents([]);
+        } else if (reason instanceof WorkflowApiError && reason.status === 409) {
+          // A consumed suggestion or stale revision may have changed server state.
+          // Refresh so the visible pending suggestions match the current history.
+          try {
+            const loaded = await loadWorkflowInvestigation(investigation.investigation_id);
+            installLoaded(loaded.investigation, loaded.events);
+            setActionNotice('The server record was refreshed after the conflict. Review the current suggestion history before trying again.');
+          } catch (refreshError) {
+            setInvestigation(null); setEvents([]);
+            setError(`${message} Current server state could not be reloaded: ${errorText(refreshError)}`);
+          }
+        }
+      } finally {
+        setBusy('');
+      }
+    });
+  };
+
+  const recordObjectiveSuggestion = () => runSuggestionAction('objective-suggest', async () => {
+    const value = objectiveDraft.trim();
+    if (!value) throw new Error('Enter an objective candidate to record as an unconfirmed suggestion.');
+    const result = await suggestWorkflowObjective(investigation!.investigation_id, { objective: value, actor: 'user' });
+    setEvents(current => appendSuggestionEvent(current, result.event));
+    setObjectiveDraft('');
+    setActionNotice('Objective recorded as a suggestion. It is not confirmed until you explicitly confirm this event.');
+  });
+
+  const confirmObjective = (suggestion: { event: InvestigationEvent; value: string }) => runSuggestionAction('objective-confirm', async () => {
+    await confirmObjectiveEvent(investigation!.investigation_id, suggestion, new Date().toISOString(), async () => {
+      setInvestigation(null); setEvents([]);
+      const loaded = await loadWorkflowInvestigation(investigation!.investigation_id);
+      installLoaded(loaded.investigation, loaded.events);
+      setActionNotice(`Objective confirmed in revision ${loaded.investigation.revision}. Investigation and event history were refreshed.`);
+    });
+  });
+
+  const recordOutcomeSuggestion = () => runSuggestionAction('outcome-suggest', async () => {
+    const value = outcomeDraft.trim();
+    if (!value) throw new Error('Enter a declared variable identifier to record as an outcome suggestion.');
+    const result = await suggestWorkflowOutcome(investigation!.investigation_id, { outcome_variable: value, actor: 'user' });
+    setEvents(current => appendSuggestionEvent(current, result.event));
+    setOutcomeDraft('');
+    setActionNotice('Outcome recorded as a suggestion. It is not confirmed until you explicitly confirm this event.');
+  });
+
+  const confirmOutcome = (suggestion: { event: InvestigationEvent; value: string }) => runSuggestionAction('outcome-confirm', async () => {
+    await confirmOutcomeEvent(investigation!.investigation_id, suggestion, new Date().toISOString(), async () => {
+      setInvestigation(null); setEvents([]);
+      const loaded = await loadWorkflowInvestigation(investigation!.investigation_id);
+      installLoaded(loaded.investigation, loaded.events);
+      setActionNotice(`Outcome confirmed in revision ${loaded.investigation.revision}. Investigation and event history were refreshed.`);
+    });
+  });
+
   return <div className="persisted-workspace">
     <div className="workflow-intro"><Database size={18}/><div><b>Persisted investigation workflow</b><p>Create and reopen a durable problem-solving record. This workspace does not replace the generic discovery report or its analysis controls.</p></div></div>
 
     {recoveryMessage && <div className="workflow-notice" role="status">{recoveryMessage}<button className="text-button" onClick={clearSavedContext}>Clear browser recovery data</button></div>}
+    {actionNotice && <div className="workflow-notice" role="status">{actionNotice}</div>}
     {error && <div className="workflow-error" role="alert"><AlertTriangle size={16}/><span>{error}</span><button className="text-button" onClick={() => setError('')}>Dismiss</button></div>}
 
     {context && <section className="card workflow-current">
@@ -221,8 +304,46 @@ export default function PersistedInvestigationWorkspace() {
           <div><small>Selected graph</small><b>{investigation.selected_graph?.kind ?? 'None attached'}</b></div>
           <div><small>Last updated</small><b>{new Date(investigation.updated_at).toLocaleString()}</b></div>
         </div>
-        <p className="muted">This page only creates and reloads workflow records. Objective/outcome confirmation, mapping, graph attachment, and prediction controls are not part of this UI step.</p>
+        <p className="muted">This page records and confirms objective and outcome suggestions. Suggestions are user-entered candidates; this API does not generate an interpretation or infer an outcome automatically.</p>
         <details><summary>Investigation provenance and assumptions</summary><pre className="json">{JSON.stringify({ provenance: investigation.provenance, assumptions: investigation.assumptions, selected_graph: investigation.selected_graph }, null, 2)}</pre></details>
+      </section>
+
+      <section className="workflow-forms workflow-objective-outcome">
+        <article className="card">
+          <div className="card-head"><div><span className="section-kicker">OBJECTIVE</span><h2>Record an objective candidate</h2></div></div>
+          <p className="muted">Enter a proposed objective for the problem statement. Submitting records it as an unconfirmed suggestion; it does not change confirmed investigation state.</p>
+          <form className="workflow-form" onSubmit={event => { event.preventDefault(); void recordObjectiveSuggestion(); }}>
+            <label>Objective suggestion<textarea rows={3} value={objectiveDraft} onChange={event => setObjectiveDraft(event.target.value)} placeholder="For example, reduce the frequency of the reported failure."/></label>
+            <button className="outline" disabled={Boolean(busy) || !objectiveDraft.trim()}>{busy === 'objective-suggest' ? <><LoaderCircle size={14} className="spin"/> Recording suggestion…</> : 'Record objective suggestion'}</button>
+          </form>
+          {investigation.confirmed_objective && <div className="workflow-confirmed"><b>Confirmed objective</b><span>{investigation.confirmed_objective}</span></div>}
+          {objectiveSuggestionItems.length === 0 ? <p className="muted">There are no unconfirmed objective suggestions.</p> : objectiveSuggestionItems.map(({ event, value }) => <div className="workflow-suggestion" key={event.event_id}>
+            <div className="workflow-suggestion-label"><b>Unconfirmed objective suggestion</b><span>Not confirmed</span></div>
+            <p>{value}</p>
+            <small>Recorded in revision {event.revision} · {event.actor} · {new Date(event.timestamp).toLocaleString()} · <code>{event.event_id}</code></small>
+            <p className="muted">The backend returned the submitted suggestion and event metadata; it returned no separate explanation or generated interpretation.</p>
+            <details><summary>Returned suggestion event</summary><pre className="json">{JSON.stringify({ payload: event.payload, provenance: event.provenance }, null, 2)}</pre></details>
+            <button className="primary" disabled={Boolean(busy)} onClick={() => void confirmObjective({ event, value })}>{busy === 'objective-confirm' ? <><LoaderCircle size={14} className="spin"/> Confirming…</> : 'Confirm this exact objective'}</button>
+          </div>)}
+        </article>
+
+        <article className="card">
+          <div className="card-head"><div><span className="section-kicker">OUTCOME VARIABLE</span><h2>Record an outcome candidate</h2></div></div>
+          <p className="muted">Enter a declared variable identifier. The backend checks that it exists when suggesting and checks the declared observed-outcome role when confirming.</p>
+          <form className="workflow-form" onSubmit={event => { event.preventDefault(); void recordOutcomeSuggestion(); }}>
+            <label>Outcome variable identifier<input value={outcomeDraft} onChange={event => setOutcomeDraft(event.target.value)} placeholder="e.g. failure"/></label>
+            <button className="outline" disabled={Boolean(busy) || !outcomeDraft.trim()}>{busy === 'outcome-suggest' ? <><LoaderCircle size={14} className="spin"/> Recording suggestion…</> : 'Record outcome suggestion'}</button>
+          </form>
+          {investigation.confirmed_outcome_variable && <div className="workflow-confirmed"><b>Confirmed outcome</b><span>{investigation.confirmed_outcome_variable}</span></div>}
+          {outcomeSuggestionItems.length === 0 ? <p className="muted">There are no unconfirmed outcome suggestions.</p> : outcomeSuggestionItems.map(({ event, value }) => <div className="workflow-suggestion" key={event.event_id}>
+            <div className="workflow-suggestion-label"><b>Unconfirmed outcome suggestion</b><span>Not confirmed</span></div>
+            <p><code>{value}</code></p>
+            <small>Recorded in revision {event.revision} · {event.actor} · {new Date(event.timestamp).toLocaleString()} · <code>{event.event_id}</code></small>
+            <p className="muted">No separate explanation is returned by this endpoint. Confirmation is still subject to the DatasetSpec outcome-role check.</p>
+            <details><summary>Returned suggestion event</summary><pre className="json">{JSON.stringify({ payload: event.payload, provenance: event.provenance }, null, 2)}</pre></details>
+            <button className="primary" disabled={Boolean(busy)} onClick={() => void confirmOutcome({ event, value })}>{busy === 'outcome-confirm' ? <><LoaderCircle size={14} className="spin"/> Confirming…</> : 'Confirm this exact outcome'}</button>
+          </div>)}
+        </article>
       </section>
 
       <section className="card workflow-history">
