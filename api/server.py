@@ -26,6 +26,13 @@ from causaltwin.discovery.config import DiscoveryConfig
 from causaltwin.discovery.engine import CausalDiscoveryEngine
 from causaltwin.mcp.investigation import investigate_failure
 from causaltwin.mcp.session import SessionRegistry
+from causaltwin.engineer_graph import EngineerDeclaredDAG, EngineerDeclaredEdge
+from causaltwin.engineer_graph_validation import CompatibilityReport, validate_registered_engineer_dag
+from causaltwin.engineer_graph_store import (
+    DuplicateEngineerGraphError,
+    EngineerGraphStore,
+    EngineerGraphStoreError,
+)
 from causaltwin.scm.builder import SCMBuilder
 from causaltwin.scm.estimator import CausalEffectEstimator
 from causaltwin.scm.identifier import InterventionIdentifier
@@ -159,6 +166,37 @@ class GraphSnapshotCompareRequest(BaseModel):
             raise ValueError("Snapshot IDs must be non-empty.")
         if self.earlier_snapshot_id == self.later_snapshot_id:
             raise ValueError("Choose two distinct snapshots.")
+        return self
+
+
+class EngineerGraphEdgeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    source: StrictStr
+    target: StrictStr
+
+
+class EngineerGraphRegistrationRequest(BaseModel):
+    """Engineer-supplied graph declaration; dataset lineage is always server-derived."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    graph_id: StrictStr
+    graph_version: StrictStr
+    variable_ids: list[StrictStr]
+    edges: list[EngineerGraphEdgeRequest]
+    author: StrictStr
+    source: StrictStr
+    declared_at: StrictStr
+    assumptions: list[StrictStr]
+
+    @model_validator(mode="after")
+    def validate_declaration(self) -> "EngineerGraphRegistrationRequest":
+        try:
+            timestamp = datetime.fromisoformat(self.declared_at.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("declared_at must be an ISO-8601 timestamp.") from exc
+        if timestamp.tzinfo is None or timestamp.utcoffset() is None:
+            raise ValueError("declared_at must include a timezone offset.")
         return self
 
 
@@ -485,19 +523,23 @@ class InvestigationRequest(BaseModel):
 
 @asynccontextmanager
 async def application_lifespan(application: FastAPI):
-    """Initialize durable dataset and graph-snapshot stores for the API process."""
+    """Initialize local dataset, graph-snapshot and engineer-graph stores."""
     registry: SessionRegistry = application.state.session_registry
     store = registry.graph_snapshot_store or SQLiteGraphSnapshotStore()
     dataset_store = registry.dataset_store or SQLiteDatasetStore()
+    engineer_graph_store = EngineerGraphStore()
     registry.set_graph_snapshot_store(store)
     registry.set_dataset_store(dataset_store)
     application.state.graph_snapshot_store = store
     application.state.dataset_store = dataset_store
+    application.state.engineer_graph_store = engineer_graph_store
     try:
         yield
     finally:
+        engineer_graph_store.close()
         application.state.graph_snapshot_store = None
         application.state.dataset_store = None
+        application.state.engineer_graph_store = None
 
 
 app = FastAPI(lifespan=application_lifespan)
@@ -511,6 +553,16 @@ async def dataset_store_error_handler(request: Request, exc: DatasetStoreError) 
     return JSONResponse(
         status_code=500,
         content={"detail": {"code": "dataset_store_error", "message": "The stored dataset is unavailable or corrupted. Upload it again or contact the service owner."}},
+    )
+
+
+@app.exception_handler(EngineerGraphStoreError)
+async def engineer_graph_store_error_handler(request: Request, exc: EngineerGraphStoreError) -> JSONResponse:
+    """Hide local database details from API clients."""
+    logger.error("Engineer graph persistence failure: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": {"code": "engineer_graph_store_error", "message": "The engineer-declared graph could not be stored or retrieved safely."}},
     )
 
 
@@ -734,6 +786,104 @@ async def ingest_specified_dataset(
             "Upload validation establishes schema/value compatibility only; it does not establish causal identifiability, sample sufficiency, positivity, or model accuracy.",
             "Generic dataset registration does not make the current factory-specific investigation pipeline generic.",
             *([result.event_ingestion["reason"]] if result.event_ingestion["status"] == "UNSUPPORTED" else []),
+        ],
+    }
+
+
+@app.post("/api/datasets/{dataset_id}/engineer-graphs")
+def register_engineer_graph(
+    dataset_id: str,
+    payload: EngineerGraphRegistrationRequest,
+    request: Request,
+) -> dict[str, Any]:
+    """Validate and persist an engineer declaration bound to registered lineage."""
+    registry: SessionRegistry = request.app.state.session_registry
+    try:
+        data = registry.get_dataset(dataset_id)
+        specification = registry.get_dataset_specification(dataset_id)
+        dataset_fingerprint = registry.get_dataset_fingerprint(dataset_id)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": "The requested dataset is not registered."}) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_dataset_id", "message": str(exc)}) from exc
+
+    if specification is None:
+        raise HTTPException(
+            status_code=409,
+            detail={"code": "dataset_specification_required", "message": "Engineer-declared graphs require a registered DatasetSpecification."},
+        )
+
+    try:
+        graph = EngineerDeclaredDAG(
+            graph_id=payload.graph_id,
+            version=payload.graph_version,
+            dataset_id=dataset_id,
+            variables=payload.variable_ids,
+            edges=tuple(EngineerDeclaredEdge(source=edge.source, target=edge.target) for edge in payload.edges),
+            dataset_fingerprint=dataset_fingerprint,
+            specification_identifier=specification.identifier,
+            specification_version=specification.version,
+            author=payload.author,
+            source_reference=payload.source,
+            declared_at=datetime.fromisoformat(payload.declared_at.replace("Z", "+00:00")),
+            assumptions=payload.assumptions,
+        )
+    except (TypeError, ValueError) as exc:
+        raise HTTPException(status_code=422, detail={"code": "invalid_engineer_graph", "message": str(exc)}) from exc
+
+    compatibility = validate_registered_engineer_dag(graph, registry)
+    compatibility_payload = {
+        "compatible": compatibility.compatible,
+        "dataset_id": compatibility.dataset_id,
+        "graph_id": compatibility.graph_id,
+        "checked_variables": list(compatibility.checked_variables),
+        "issues": [
+            {"code": issue.code, "message": issue.message, "variable": issue.variable, "details": dict(issue.details)}
+            for issue in compatibility.issues
+        ],
+    }
+    compatibility_codes = {issue.code for issue in compatibility.issues}
+    if compatibility_codes & {"dataset_unavailable", "dataset_fingerprint_unavailable"}:
+        raise HTTPException(
+            status_code=500,
+            detail={"code": "engineer_graph_validation_unavailable", "message": "Registered dataset lineage could not be verified safely."},
+        )
+    if "dataset_not_found" in compatibility_codes:
+        raise HTTPException(status_code=404, detail={"code": "unknown_dataset", "message": "The requested dataset is no longer registered."})
+    if not compatibility.compatible:
+        lineage_codes = {
+            "dataset_id_mismatch", "dataset_fingerprint_mismatch", "registry_fingerprint_mismatch",
+            "specification_id_mismatch", "specification_version_mismatch",
+        }
+        lineage_conflict = any(issue.code in lineage_codes for issue in compatibility.issues)
+        raise HTTPException(
+            status_code=409 if lineage_conflict else 422,
+            detail={
+                "code": "engineer_graph_lineage_conflict" if lineage_conflict else "engineer_graph_incompatible",
+                "message": "The declaration does not match the registered dataset lineage." if lineage_conflict else "The declaration contains variables or data that are incompatible with the registered specification.",
+                "compatibility": compatibility_payload,
+            },
+        )
+
+    store: EngineerGraphStore | None = getattr(request.app.state, "engineer_graph_store", None)
+    if store is None:
+        raise HTTPException(status_code=500, detail={"code": "engineer_graph_store_unavailable", "message": "Engineer graph storage is not available."})
+    try:
+        store.register(graph)
+        stored_graph = store.get(graph.graph_id)
+        if stored_graph is None:
+            raise EngineerGraphStoreError("Stored engineer graph was not retrievable after registration.")
+    except DuplicateEngineerGraphError as exc:
+        raise HTTPException(status_code=409, detail={"code": "duplicate_engineer_graph_id", "message": "This graph_id is already registered; declarations are immutable. Use a new graph_id for a new version."}) from exc
+
+    return {
+        "status": "REGISTERED",
+        "declaration": stored_graph.to_dict(),
+        "graph_fingerprint": stored_graph.fingerprint,
+        "compatibility": compatibility_payload,
+        "limitations": [
+            "This is an engineer-declared graph, not a graph discovered from observational data.",
+            "Compatibility checks do not establish causal identification or validate the truth of declared edges.",
         ],
     }
 
