@@ -1,5 +1,5 @@
 import { ArrowRight, Check, CircleHelp, Command, Database, Terminal } from 'lucide-react';
-import { InfoCallout, SectionHeader } from '../components/Documentation';
+import { CodeBlock, InfoCallout, SectionHeader } from '../components/Documentation';
 
 const journey = [
   ['Factory demonstration', 'In Overview & Data, choose Load Factory Demo. The active synthetic dataset is the 10,000-row seed-42 factory run. The API reports the known simulator change at row 5,000 as ground-truth metadata.', 'Factory Demonstration'],
@@ -11,7 +11,7 @@ const journey = [
 ];
 
 function Code({ children, language = 'text' }: { children: string; language?: string }) {
-  return <pre className="start-code" data-language={language}><code>{children}</code></pre>;
+  return <CodeBlock code={children} language={language} />;
 }
 
 type TreeLine = { branch: string; name: string; kind: 'folder' | 'file'; description?: string };

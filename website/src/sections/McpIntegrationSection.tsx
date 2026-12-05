@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowRight, Braces, Cable, ShieldCheck } from 'lucide-react';
-import { InfoCallout, SectionHeader } from '../components/Documentation';
+import { CodeBlock, InfoCallout, SectionHeader } from '../components/Documentation';
 
 const tools = [
   ['load_telemetry', 'Load factory telemetry from the simulator or a local CSV.', 'source: csv | simulator', 'path for CSV; sample_count, seed for simulator', 'Registers an in-memory dataset and returns its ID, row count, columns, dtypes, and fingerprint. CSVs must use the supported factory observable columns; paths must be local.'],
@@ -65,9 +65,9 @@ export default function McpIntegrationSection() {
     <article id="mcp-connection" className="mcp-subsection">
       <h3>Connect a local client</h3>
       <p>The package declares <code>causaltwin-mcp</code> as the entry point for <code>causaltwin.mcp.server:main</code>. From the repository root, create the project environment and install the package:</p>
-      <div className="mcp-code-grid"><div><b>Windows PowerShell</b><pre><code>{'py -m venv .venv\n.\\.venv\\Scripts\\python.exe -m pip install -e ".[dev]"\n.\\.venv\\Scripts\\causaltwin-mcp.exe'}</code></pre></div><div><b>macOS / Linux</b><pre><code>{'python3 -m venv .venv\n.venv/bin/python -m pip install -e ".[dev]"\n.venv/bin/causaltwin-mcp'}</code></pre></div></div>
+      <div className="mcp-code-grid"><div><b>Windows PowerShell</b><CodeBlock language="powershell" code={'py -m venv .venv\n.\\.venv\\Scripts\\python.exe -m pip install -e ".[dev]"\n.\\.venv\\Scripts\\causaltwin-mcp.exe'} /></div><div><b>macOS / Linux</b><CodeBlock language="shell" code={'python3 -m venv .venv\n.venv/bin/python -m pip install -e ".[dev]"\n.venv/bin/causaltwin-mcp'} /></div></div>
       <p>For a client configuration, use the executable's absolute path. This Cursor project-level example matches the Windows checkout path shown in the repository README; update it if the checkout is elsewhere:</p>
-      <pre className="mcp-config"><code>{'{\n  "mcpServers": {\n    "causaltwin": {\n      "type": "stdio",\n      "command": "D:\\\\SpectoV\\\\.venv\\\\Scripts\\\\causaltwin-mcp.exe",\n      "args": []\n    }\n  }\n}'}</code></pre>
+      <CodeBlock language="json" code={'{\n  "mcpServers": {\n    "causaltwin": {\n      "type": "stdio",\n      "command": "D:\\\\SpectoV\\\\.venv\\\\Scripts\\\\causaltwin-mcp.exe",\n      "args": []\n    }\n  }\n}'} />
       <p className="mcp-footnote">This configuration example has not been launched in Cursor. The repository also documents Claude Desktop's local stdio configuration; that example is likewise untested in the client. No hosted MCP URL is provided or required. Stop a manually launched server with Ctrl+C; client-managed processes are stopped when the client shuts down or disconnects the server.</p>
       <InfoCallout label="CSV input"><p>For <code>load_telemetry</code>, provide a local CSV path accessible to the server process. The MCP CSV loader accepts the factory observable-column allowlist; generic specification-driven datasets use the separate HTTP workflow.</p></InfoCallout>
     </article>
