@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.responses import Response
 from starlette.staticfiles import StaticFiles
 
@@ -40,6 +40,7 @@ from causaltwin.generic_ingestion import (
 from causaltwin.event_data import align_event_stream, ingest_event_csv
 from causaltwin.specification import DatasetSpecification, assess_dataset_capabilities
 from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
+from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +67,7 @@ class UploadMappingRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     mapping: dict[StrictStr, StrictStr]
+    synthetic_machine_load_setpoint: StrictBool = False
 
 
 class GenericDiscoveryRequest(BaseModel):
@@ -308,7 +310,19 @@ def _parse_upload_csv(content: bytes) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=normalized)
 
 
-def _map_uploaded_telemetry(data: pd.DataFrame, mapping: dict[str, str]) -> pd.DataFrame:
+_SYNTHETIC_FACTORY_V2_COLUMNS = {
+    "time_step", "machine_load", "ambient_temperature", "coolant_setpoint",
+    "coolant_flow", "temperature", "vibration", "pressure", "failure", "regime",
+}
+
+
+def _map_uploaded_telemetry(
+    data: pd.DataFrame,
+    mapping: dict[str, str],
+    *,
+    synthetic_machine_load_setpoint: bool = False,
+    filename: str | None = None,
+) -> tuple[pd.DataFrame, dict[str, Any]]:
     """Validate a one-to-one mapping and convert all mapped telemetry to numeric values."""
     sources = list(mapping.keys())
     targets = list(mapping.values())
@@ -318,13 +332,37 @@ def _map_uploaded_telemetry(data: pd.DataFrame, mapping: dict[str, str]) -> pd.D
         raise HTTPException(status_code=422, detail={"code": "unknown_source_column", "message": "A selected mapping refers to a CSV column that is not present."})
     if any(target not in OBSERVABLE_COLUMNS for target in targets):
         raise HTTPException(status_code=422, detail={"code": "unsupported_variable", "message": f"Mappings may target only supported variables: {list(OBSERVABLE_COLUMNS)}."})
-    missing = [column for column in OBSERVABLE_COLUMNS if column not in targets]
+    is_factory_v2 = (
+        Path(filename or "").name.lower() == "causaltwin_industrial_dataset_v2.csv"
+        and set(map(str, data.columns)) == _SYNTHETIC_FACTORY_V2_COLUMNS
+    )
+    if is_factory_v2:
+        mismatched_named_sources = [
+            source for source, target in mapping.items()
+            if source in OBSERVABLE_COLUMNS and source != target
+        ]
+        if mismatched_named_sources:
+            raise HTTPException(status_code=422, detail={"code": "factory_sample_mapping_mismatch", "message": "For this synthetic sample, columns already named as canonical variables must map to themselves. Use the labelled simulated setpoint option for the missing machine_load_setpoint."})
+        if mapping.get("time_step") == "machine_load_setpoint":
+            raise HTTPException(status_code=422, detail={"code": "invalid_setpoint_source", "message": "time_step is an ordering variable, not a measured machine_load_setpoint. Select the labelled simulated setpoint option or use the generic dataset workflow."})
+    if synthetic_machine_load_setpoint:
+        permitted = (
+            Path(filename or "").name.lower() == "causaltwin_industrial_dataset_v2.csv"
+            and set(map(str, data.columns)) == _SYNTHETIC_FACTORY_V2_COLUMNS
+            and "machine_load_setpoint" not in targets
+            and mapping.get("machine_load") == "machine_load"
+        )
+        if not permitted:
+            raise HTTPException(status_code=422, detail={"code": "synthetic_setpoint_not_allowed", "message": "A simulated setpoint is available only for the named synthetic CausalTwin v2 sample with its original columns and an exact machine_load mapping."})
+    missing = [column for column in OBSERVABLE_COLUMNS if column not in targets and not (synthetic_machine_load_setpoint and column == "machine_load_setpoint")]
     if missing:
         raise HTTPException(status_code=422, detail={"code": "missing_required_variables", "message": f"This analysis needs mappings for: {', '.join(missing)}.", "missing_variables": missing})
     mapped = data.loc[:, sources].copy()
     mapped.columns = targets
     errors = []
     for column in OBSERVABLE_COLUMNS:
+        if synthetic_machine_load_setpoint and column == "machine_load_setpoint" and column not in mapped.columns:
+            continue
         original = mapped[column]
         converted = pd.to_numeric(original, errors="coerce")
         empty = original.astype(str).str.strip().eq("") | original.isna()
@@ -342,7 +380,33 @@ def _map_uploaded_telemetry(data: pd.DataFrame, mapping: dict[str, str]) -> pd.D
     failure = mapped["failure"].to_numpy(dtype=np.float64)
     if not np.isin(failure, [0.0, 1.0]).all():
         raise HTTPException(status_code=422, detail={"code": "invalid_failure_values", "message": "Failure must contain only 0 (no failure) or 1 (failure)."})
-    return mapped.loc[:, list(OBSERVABLE_COLUMNS)].reset_index(drop=True)
+    synthetic_columns: list[str] = []
+    if synthetic_machine_load_setpoint:
+        load = mapped["machine_load"].to_numpy(dtype=np.float64)
+        variation = 0.01 * np.sin(2.0 * np.pi * np.arange(len(mapped), dtype=np.float64) / 97.0)
+        mapped["machine_load_setpoint"] = np.clip(load + variation, 0.1, 1.0)
+        synthetic_columns.append("machine_load_setpoint")
+    extra_columns = [str(column) for column in data.columns if column not in sources]
+    source_metadata = {
+        "source_to_canonical_mapping": dict(mapping),
+        "unmapped_source_columns": extra_columns,
+        "unmapped_source_data": {
+            str(column): [_source_scalar(value) for value in data[column].tolist()]
+            for column in extra_columns
+        },
+        "synthetic_columns": synthetic_columns,
+        "synthetic_setpoint_method": "machine_load + 0.01*sin(2*pi*row/97), clipped to [0.1, 1.0]" if synthetic_columns else None,
+        "source_filename": Path(filename).name if filename else None,
+    }
+    return mapped.loc[:, list(OBSERVABLE_COLUMNS)].reset_index(drop=True), source_metadata
+
+
+def _source_scalar(value: Any) -> Any:
+    if value is None or pd.isna(value):
+        return None
+    if hasattr(value, "item"):
+        value = value.item()
+    return value if isinstance(value, (str, int, float, bool)) else str(value)
 
 
 class InvestigationRequest(BaseModel):
@@ -417,19 +481,33 @@ class InvestigationRequest(BaseModel):
 
 @asynccontextmanager
 async def application_lifespan(application: FastAPI):
-    """Initialize durable graph snapshot storage once for each API process."""
-    store = SQLiteGraphSnapshotStore()
+    """Initialize durable dataset and graph-snapshot stores for the API process."""
     registry: SessionRegistry = application.state.session_registry
+    store = registry.graph_snapshot_store or SQLiteGraphSnapshotStore()
+    dataset_store = registry.dataset_store or SQLiteDatasetStore()
     registry.set_graph_snapshot_store(store)
+    registry.set_dataset_store(dataset_store)
     application.state.graph_snapshot_store = store
+    application.state.dataset_store = dataset_store
     try:
         yield
     finally:
         application.state.graph_snapshot_store = None
+        application.state.dataset_store = None
 
 
 app = FastAPI(lifespan=application_lifespan)
 app.state.session_registry = SessionRegistry()
+
+
+@app.exception_handler(DatasetStoreError)
+async def dataset_store_error_handler(request: Request, exc: DatasetStoreError) -> JSONResponse:
+    """Return a clear, non-sensitive error when persisted dataset state is unusable."""
+    logger.error("Dataset persistence failure: %s", exc)
+    return JSONResponse(
+        status_code=500,
+        content={"detail": {"code": "dataset_store_error", "message": "The stored dataset is unavailable or corrupted. Upload it again or contact the service owner."}},
+    )
 
 
 @app.get("/api/health")
@@ -469,11 +547,16 @@ async def upload_mapped_data(
     except Exception as exc:
         logger.info("Rejected uploaded CSV mapping: %s", exc)
         raise HTTPException(status_code=422, detail={"code": "invalid_mapping_json", "message": "The column mapping could not be read. Select one target per CSV column."}) from exc
-    mapped = _map_uploaded_telemetry(data, mapping_payload.mapping)
+    mapped, source_metadata = _map_uploaded_telemetry(
+        data,
+        mapping_payload.mapping,
+        synthetic_machine_load_setpoint=mapping_payload.synthetic_machine_load_setpoint,
+        filename=file.filename,
+    )
     from causaltwin.scm.builder import compute_dataset_fingerprint
 
     registry: SessionRegistry = request.app.state.session_registry
-    dataset_id = registry.register_dataset(mapped)
+    dataset_id = registry.register_dataset(mapped, source_metadata=source_metadata)
     return {
         "dataset_id": dataset_id,
         "source": "user_uploaded",
@@ -483,6 +566,13 @@ async def upload_mapped_data(
         "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()},
         "preview": mapped.head(12).to_dict(orient="records"),
         "dataset_fingerprint": compute_dataset_fingerprint(mapped),
+        "mapping_metadata": {
+            "source_to_canonical_mapping": source_metadata["source_to_canonical_mapping"],
+            "unmapped_source_columns": source_metadata["unmapped_source_columns"],
+            "synthetic_columns": source_metadata["synthetic_columns"],
+            "synthetic_setpoint_method": source_metadata["synthetic_setpoint_method"],
+        },
+        "warnings": (["machine_load_setpoint is simulated from machine_load and is not a measured telemetry column."] if source_metadata["synthetic_columns"] else []),
         "simulator_context_available": False,
         "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."],
     }
@@ -515,11 +605,16 @@ async def upload_mapped_data(request: Request, file: UploadFile = File(...), map
         mapping_payload = UploadMappingRequest.model_validate_json(mapping_json)
     except Exception as exc:
         raise HTTPException(status_code=422, detail={"code": "invalid_mapping_json", "message": "The column mapping could not be read. Select one target per CSV column."}) from exc
-    mapped = _map_uploaded_telemetry(data, mapping_payload.mapping)
+    mapped, source_metadata = _map_uploaded_telemetry(
+        data,
+        mapping_payload.mapping,
+        synthetic_machine_load_setpoint=mapping_payload.synthetic_machine_load_setpoint,
+        filename=file.filename,
+    )
     from causaltwin.scm.builder import compute_dataset_fingerprint
     registry: SessionRegistry = request.app.state.session_registry
-    dataset_id = registry.register_dataset(mapped)
-    return {"dataset_id": dataset_id, "source": "user_uploaded", "filename": Path(file.filename or "uploaded.csv").name, "row_count": len(mapped), "columns": list(mapped.columns), "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()}, "preview": mapped.head(12).to_dict(orient="records"), "dataset_fingerprint": compute_dataset_fingerprint(mapped), "simulator_context_available": False, "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."]}
+    dataset_id = registry.register_dataset(mapped, source_metadata=source_metadata)
+    return {"dataset_id": dataset_id, "source": "user_uploaded", "filename": Path(file.filename or "uploaded.csv").name, "row_count": len(mapped), "columns": list(mapped.columns), "dtypes": {column: str(dtype) for column, dtype in mapped.dtypes.items()}, "preview": mapped.head(12).to_dict(orient="records"), "dataset_fingerprint": compute_dataset_fingerprint(mapped), "mapping_metadata": {"source_to_canonical_mapping": source_metadata["source_to_canonical_mapping"], "unmapped_source_columns": source_metadata["unmapped_source_columns"], "synthetic_columns": source_metadata["synthetic_columns"], "synthetic_setpoint_method": source_metadata["synthetic_setpoint_method"]}, "warnings": (["machine_load_setpoint is simulated from machine_load and is not a measured telemetry column."] if source_metadata["synthetic_columns"] else []), "simulator_context_available": False, "limitations": ["No built-in simulator intervention comparison is available for uploaded telemetry."]}
 
 
 @app.post("/api/datasets/ingest")

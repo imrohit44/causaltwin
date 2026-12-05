@@ -110,3 +110,23 @@
 @media(max-width:850px){.landing-menu-toggle{display:grid;place-items:center}.landing-nav{position:absolute;top:69px;left:0;right:0;display:none;align-items:stretch;gap:0;padding:9px 24px 16px;border-bottom:1px solid #304147;background:#111c20}.landing-nav.is-open{display:grid}.landing-nav>a{padding:11px 4px;border-bottom:1px solid #25353a}.landing-nav .landing-nav-workspace{justify-content:center;margin-top:10px;padding:10px;border:1px solid #49635a}.landing-hero h1{font-size:clamp(40px,5.5vw,58px)}}
 @media(min-width:701px) and (max-width:900px){.problem-section,.capability-section,.landing-demo{grid-template-columns:1fr;gap:30px}.problem-visual,.demo-screen{width:100%}.landing-hero{min-height:620px}}
 @media(max-width:700px){.landing-nav{top:60px;padding-right:18px;padding-left:18px}}
+
+/* Reviewed CSV mapping and persistence provenance */
+.mapping-missing{display:block;margin:4px 0;color:#d4a36f;font:600 9px 'DM Mono',monospace;letter-spacing:.35px;text-transform:uppercase}
+.mapping-grid select option:disabled{color:#71807a}
+.mapping-review{margin:14px 0;padding:12px;border:1px solid #344a42;border-radius:6px;background:#1d2b27;color:#d5e2db;font-size:11px}
+.mapping-review> b{font:600 9px 'DM Mono',monospace;letter-spacing:.7px;text-transform:uppercase;color:#9cc8b4}
+.mapping-review ul{display:grid;gap:6px;margin:10px 0;padding:0;list-style:none}
+.mapping-review li{display:flex;align-items:center;gap:9px;min-width:0;color:#8fb8a4}
+.mapping-review li code{color:#d0dbd5;font:10px 'DM Mono',monospace;overflow-wrap:anywhere}
+.mapping-review li b{color:#c5d6ce;font-size:10px}
+.mapping-review li small{color:#d0a870;font:8px 'DM Mono',monospace}
+.mapping-review p{margin:8px 0 0;color:#91a29a;font-size:10px;line-height:1.5}
+.synthetic-setpoint-option{display:flex;align-items:flex-start;gap:8px;margin-top:9px;padding:9px;border:1px solid #766047;border-radius:5px;background:#2b2922}
+.synthetic-setpoint-option>input{margin-top:2px;accent-color:#c5a36d}
+.synthetic-setpoint-option>span{display:grid;gap:4px}
+.synthetic-setpoint-option b{color:#e3d1ae;font-size:10px}
+.synthetic-setpoint-option small{color:#b7a98f;font-size:9px;line-height:1.45}
+.mapping-warning{margin-top:12px;padding:10px 12px;border-left:2px solid #c29b61;background:#29271f;color:#e1d0ad}
+.mapping-warning p{margin:5px 0 0;color:#b5a88d;font-size:10px;line-height:1.5}
+.synthetic-label{display:block;color:#d0a870;font:8px 'DM Mono',monospace}

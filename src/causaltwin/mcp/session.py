@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+import json
 import uuid
 
 import pandas as pd
@@ -19,6 +20,7 @@ from causaltwin.scm.identifier import InterventionIdentificationResult
 from causaltwin.scm.models import PartialSCM
 from causaltwin.specification import DatasetSpecification
 from causaltwin.snapshot_store import DuplicateSnapshotIdError, SQLiteGraphSnapshotStore
+from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
 
 
 def _validate_handle_id(handle_id: object, label: str) -> str:
@@ -33,9 +35,11 @@ def _validate_handle_id(handle_id: object, label: str) -> str:
 @dataclass(frozen=True)
 class _DatasetEntry:
     dataset_id: str
-    data: pd.DataFrame
+    data: pd.DataFrame | None
     fingerprint: str
+    row_count: int
     specification: DatasetSpecification | None = None
+    source_metadata: dict[str, object] | None = None
 
 
 @dataclass(frozen=True)
@@ -94,9 +98,9 @@ class _GraphSnapshotEntry:
 
 
 class SessionRegistry:
-    """Isolated, in-memory registry storing exact CausalTwin Python artifacts and lineage."""
+    """Registry for session artifacts with optional durable dataset contents."""
 
-    def __init__(self, *, graph_snapshot_store: SQLiteGraphSnapshotStore | None = None) -> None:
+    def __init__(self, *, graph_snapshot_store: SQLiteGraphSnapshotStore | None = None, dataset_store: SQLiteDatasetStore | None = None) -> None:
         self._datasets: dict[str, _DatasetEntry] = {}
         self._simulator_scenarios: dict[str, _SimulatorScenarioEntry] = {}
         self._reports: dict[str, _ReportEntry] = {}
@@ -105,9 +109,26 @@ class SessionRegistry:
         self._event_streams: dict[str, _EventStreamEntry] = {}
         self._graph_snapshots: dict[str, _GraphSnapshotEntry] = {}
         self._graph_snapshot_store: SQLiteGraphSnapshotStore | None = None
+        self._dataset_store = dataset_store
         self._current_dataset_id: str | None = None
         if graph_snapshot_store is not None:
             self.set_graph_snapshot_store(graph_snapshot_store)
+
+    def set_dataset_store(self, store: SQLiteDatasetStore) -> None:
+        """Attach durable storage and migrate any datasets already registered."""
+        if not isinstance(store, SQLiteDatasetStore):
+            raise TypeError("store must be a SQLiteDatasetStore.")
+        if self._dataset_store is store:
+            return
+        for entry in self._datasets.values():
+            if entry.data is not None:
+                spec_json = None if entry.specification is None else json.dumps(entry.specification.to_dict(), allow_nan=False, separators=(",", ":"))
+                store.insert(entry.dataset_id, entry.data, entry.fingerprint, specification_json=spec_json, source_metadata=entry.source_metadata or {})
+        self._dataset_store = store
+
+    @property
+    def dataset_store(self) -> SQLiteDatasetStore | None:
+        return self._dataset_store
 
     @property
     def graph_snapshot_store(self) -> SQLiteGraphSnapshotStore | None:
@@ -143,6 +164,7 @@ class SessionRegistry:
         *,
         dataset_id: str | None = None,
         specification: DatasetSpecification | None = None,
+        source_metadata: dict[str, object] | None = None,
     ) -> str:
         """Register an observable DataFrame and return its opaque dataset_id."""
         if not isinstance(data, pd.DataFrame):
@@ -156,54 +178,94 @@ class SessionRegistry:
                 f"Forbidden simulator/ground-truth columns cannot be registered: {hidden_present}."
             )
 
-        handle = (
-            self._next_handle("ds", self._datasets)
-            if dataset_id is None
-            else _validate_handle_id(dataset_id, "dataset_id")
-        )
-        if handle in self._datasets:
-            raise ValueError(f"Duplicate dataset_id {handle!r}.")
-
         fingerprint = compute_dataset_fingerprint(snapshot)
+        metadata = copy.deepcopy(source_metadata or {})
+        specification_json = None if specification is None else json.dumps(specification.to_dict(), allow_nan=False, separators=(",", ":"))
+        if dataset_id is None:
+            while True:
+                handle = self._next_handle("ds", self._datasets)
+                try:
+                    if self._dataset_store is not None:
+                        self._dataset_store.insert(handle, snapshot, fingerprint, specification_json=specification_json, source_metadata=metadata)
+                    break
+                except ValueError:
+                    continue
+        else:
+            handle = _validate_handle_id(dataset_id, "dataset_id")
+            if handle in self._datasets:
+                raise ValueError(f"Duplicate dataset_id {handle!r}.")
+            if self._dataset_store is not None:
+                self._dataset_store.insert(handle, snapshot, fingerprint, specification_json=specification_json, source_metadata=metadata)
         self._datasets[handle] = _DatasetEntry(
             dataset_id=handle,
-            data=snapshot,
+            data=None if self._dataset_store is not None else snapshot,
             fingerprint=fingerprint,
+            row_count=len(snapshot),
             specification=specification,
+            source_metadata=metadata,
         )
         self._current_dataset_id = handle
         return handle
 
     def get_dataset(self, dataset_id: str) -> pd.DataFrame:
         """Retrieve the exact registered DataFrame for `dataset_id`."""
+        handle, entry = self._resolve_dataset(dataset_id)
+        if entry.data is not None:
+            return entry.data.copy(deep=True)
+        if self._dataset_store is None:
+            raise DatasetStoreError("The registered dataset contents are unavailable.")
+        stored = self._dataset_store.get(handle)
+        if stored is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        data = stored["data"]
+        if compute_dataset_fingerprint(data) != entry.fingerprint or stored["fingerprint"] != entry.fingerprint:
+            raise DatasetStoreError(f"Stored dataset {handle!r} failed its fingerprint check; upload it again.")
+        return data.copy(deep=True)
+
+    def _resolve_dataset(self, dataset_id: str) -> tuple[str, _DatasetEntry]:
         handle = _validate_handle_id(dataset_id, "dataset_id")
         entry = self._datasets.get(handle)
-        if entry is None:
+        if entry is not None:
+            return handle, entry
+        if self._dataset_store is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
-        return entry.data.copy(deep=True)
+        stored = self._dataset_store.get(handle)
+        if stored is None:
+            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        specification = None
+        if stored["specification_json"] is not None:
+            try:
+                from causaltwin.generic_ingestion import dataset_specification_from_json
+                specification = dataset_specification_from_json(stored["specification_json"])
+            except (TypeError, ValueError) as exc:
+                raise DatasetStoreError(
+                    f"Stored dataset {handle!r} has an invalid specification; upload it again."
+                ) from exc
+        data = stored["data"]
+        fingerprint = compute_dataset_fingerprint(data)
+        if fingerprint != stored["fingerprint"]:
+            raise DatasetStoreError(f"Stored dataset {handle!r} failed its fingerprint check; upload it again.")
+        entry = _DatasetEntry(
+            dataset_id=handle, data=None, fingerprint=fingerprint, row_count=len(data),
+            specification=specification, source_metadata=stored["source_metadata"],
+        )
+        self._datasets[handle] = entry
+        self._current_dataset_id = handle
+        return handle, entry
 
     def get_dataset_specification(self, dataset_id: str) -> DatasetSpecification | None:
         """Retrieve a dataset's explicitly registered specification, if it has one."""
-        handle = _validate_handle_id(dataset_id, "dataset_id")
-        entry = self._datasets.get(handle)
-        if entry is None:
-            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        _, entry = self._resolve_dataset(dataset_id)
         return entry.specification
 
     def get_dataset_fingerprint(self, dataset_id: str) -> str:
         """Return the immutable fingerprint associated with a registered dataset."""
-        handle = _validate_handle_id(dataset_id, "dataset_id")
-        entry = self._datasets.get(handle)
-        if entry is None:
-            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        _, entry = self._resolve_dataset(dataset_id)
         return entry.fingerprint
 
     def register_event_stream(self, dataset_id: str, stream: object) -> str:
         """Store event records separately and bind them to the exact dataset contract."""
-        handle = _validate_handle_id(dataset_id, "dataset_id")
-        entry = self._datasets.get(handle)
-        if entry is None:
-            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        handle, entry = self._resolve_dataset(dataset_id)
         if entry.specification is None or entry.specification.events is None:
             raise ValueError("Dataset has no declared event specification.")
         stream_id = self._next_handle("evt", self._event_streams)
@@ -218,6 +280,8 @@ class SessionRegistry:
         handle = _validate_handle_id(dataset_id, "dataset_id")
         stream_key = _validate_handle_id(stream_id, "event_stream_id")
         dataset = self._datasets.get(handle)
+        if dataset is None and self._dataset_store is not None:
+            _, dataset = self._resolve_dataset(handle)
         stream = self._event_streams.get(stream_key)
         if dataset is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
@@ -234,6 +298,8 @@ class SessionRegistry:
         """Append an immutable, provenance-bound graph snapshot."""
         handle = _validate_handle_id(dataset_id, "dataset_id")
         dataset = self._datasets.get(handle)
+        if dataset is None and self._dataset_store is not None:
+            _, dataset = self._resolve_dataset(handle)
         if dataset is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
         specification = dataset.specification
@@ -276,6 +342,8 @@ class SessionRegistry:
                 raise KeyError(f"Unknown snapshot_id {snapshot_key!r} for dataset_id {handle!r}.")
             return stored
         dataset = self._datasets.get(handle)
+        if dataset is None and self._dataset_store is not None:
+            _, dataset = self._resolve_dataset(handle)
         entry = self._graph_snapshots.get(snapshot_key)
         if dataset is None:
             raise KeyError(f"Unknown dataset_id {handle!r}.")
@@ -292,8 +360,7 @@ class SessionRegistry:
         handle = _validate_handle_id(dataset_id, "dataset_id")
         if self._graph_snapshot_store is not None:
             return self._graph_snapshot_store.list(handle, series_id=series_id)
-        if handle not in self._datasets:
-            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        self._resolve_dataset(handle)
         entries = [entry for entry in self._graph_snapshots.values() if entry.dataset_id == handle and (series_id is None or entry.series_id == series_id)]
         entries.sort(key=lambda entry: (entry.window_start_row, entry.window_end_row, entry.snapshot_id))
         return tuple(copy.deepcopy(entry.snapshot) for entry in entries)
@@ -308,8 +375,7 @@ class SessionRegistry:
     ) -> None:
         """Associate authorized simulator configuration with its registered dataset."""
         handle = _validate_handle_id(dataset_id, "dataset_id")
-        if handle not in self._datasets:
-            raise KeyError(f"Unknown dataset_id {handle!r}.")
+        self._resolve_dataset(handle)
         if not isinstance(configuration, dict):
             raise TypeError("configuration must be a dictionary.")
         if isinstance(seed, bool) or not isinstance(seed, int) or seed < 0:
@@ -320,7 +386,7 @@ class SessionRegistry:
             or n_observations <= 0
         ):
             raise ValueError("n_observations must be a positive integer.")
-        if n_observations != len(self._datasets[handle].data):
+        if n_observations != self._datasets[handle].row_count:
             raise ValueError(
                 "n_observations must match the registered simulator dataset row count."
             )
@@ -341,8 +407,7 @@ class SessionRegistry:
                 raise KeyError("No dataset is selected in this session.")
         else:
             handle = _validate_handle_id(dataset_id, "dataset_id")
-            if handle not in self._datasets:
-                raise KeyError(f"Unknown dataset_id {handle!r}.")
+            self._resolve_dataset(handle)
 
         scenario = self._simulator_scenarios.get(handle)
         if scenario is None:
@@ -369,14 +434,13 @@ class SessionRegistry:
             raise TypeError("report must be a DiscoveryReport.")
         report_snapshot = copy.deepcopy(report)
         ds_handle = _validate_handle_id(dataset_id, "dataset_id")
-        ds_entry = self._datasets.get(ds_handle)
-        if ds_entry is None:
-            raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
+        _, ds_entry = self._resolve_dataset(ds_handle)
+        data = self.get_dataset(ds_handle)
 
         validate_discovery_report(
             report_snapshot,
-            row_count=len(ds_entry.data),
-            data_columns=tuple(str(column) for column in ds_entry.data.columns),
+            row_count=len(data),
+            data_columns=tuple(str(column) for column in data.columns),
             dataset_fingerprint=ds_entry.fingerprint,
         )
 
@@ -435,9 +499,7 @@ class SessionRegistry:
         ds_handle = _validate_handle_id(dataset_id, "dataset_id")
         rep_handle = _validate_handle_id(report_id, "report_id")
 
-        ds_entry = self._datasets.get(ds_handle)
-        if ds_entry is None:
-            raise KeyError(f"Unknown dataset_id {ds_handle!r}.")
+        _, ds_entry = self._resolve_dataset(ds_handle)
         rep_entry = self._reports.get(rep_handle)
         if rep_entry is None:
             raise KeyError(f"Unknown report_id {rep_handle!r}.")
@@ -594,8 +656,11 @@ class SessionRegistry:
 
     def list_handles(self) -> dict[str, tuple[str, ...]]:
         """Return registered opaque handle IDs grouped by artifact type."""
+        dataset_ids = set(self._datasets)
+        if self._dataset_store is not None:
+            dataset_ids.update(self._dataset_store.list_ids())
         return {
-            "dataset_ids": tuple(self._datasets.keys()),
+            "dataset_ids": tuple(sorted(dataset_ids)),
             "report_ids": tuple(self._reports.keys()),
             "model_ids": tuple(self._scms.keys()),
             "identification_ids": tuple(self._identifications.keys()),
