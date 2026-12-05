@@ -78,6 +78,15 @@ test('prediction stays disabled until graph, confirmed objective/outcome, and us
   assert.equal(workflow.predictionReadiness(investigation({ variable_mappings: [] })).ready, false);
 });
 
+test('prediction readiness continues to accept both separately discriminated graph origins', () => {
+  for (const selected_graph of [
+    { kind: 'OBSERVATIONAL_DISCOVERY', report_id: 'report1', snapshot_id: 'snapshot1' },
+    { kind: 'ENGINEER_DECLARED', graph_id: 'engineer1', graph_version: '1', graph_fingerprint: 'a'.repeat(64) },
+  ]) {
+    assert.equal(workflow.predictionReadiness(investigation({ selected_graph })).ready, true);
+  }
+});
+
 test('observational native statuses and null outputs remain observational', () => {
   for (const status of ['SIMULATED', 'ABSTAINED', 'UNSUPPORTED']) {
     const run = observationalRun(status);

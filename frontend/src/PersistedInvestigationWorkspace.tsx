@@ -32,6 +32,7 @@ import {
   pendingVariableMappingSuggestions,
 } from './workflowSuggestions';
 import WorkflowPredictionPanel from './WorkflowPredictionPanel';
+import WorkflowGraphAttachmentPanel from './WorkflowGraphAttachmentPanel';
 type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | 'mapping-suggest' | 'mapping-confirm' | '';
 
 function storage(): WorkflowRecoveryStorage | null {
@@ -411,6 +412,13 @@ export default function PersistedInvestigationWorkspace() {
           </div>
         </article>
       </section>
+
+      <WorkflowGraphAttachmentPanel
+        key={`graph-${investigation.investigation_id}`}
+        investigation={investigation}
+        disabled={Boolean(busy)}
+        refreshInvestigationHistory={refreshAfterPrediction}
+      />
 
       <WorkflowPredictionPanel
         key={investigation.investigation_id}

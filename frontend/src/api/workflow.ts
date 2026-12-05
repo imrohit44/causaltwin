@@ -143,6 +143,58 @@ export interface AttachWorkflowGraphResponse extends InvestigationSnapshotRespon
   graph_origin: WorkflowGraphReference['kind'] | null;
 }
 
+export interface EngineerDeclaredEdgeRequest {
+  source: string;
+  target: string;
+}
+
+/** Matches POST /api/datasets/{dataset_id}/engineer-graphs exactly. */
+export interface EngineerGraphRegistrationRequest {
+  graph_id: EngineerGraphId;
+  graph_version: string;
+  variable_ids: string[];
+  edges: EngineerDeclaredEdgeRequest[];
+  author: string;
+  source: string;
+  declared_at: string;
+  assumptions: string[];
+}
+
+export interface EngineerGraphCompatibilityIssue {
+  code: string;
+  message: string;
+  variable: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface EngineerGraphRegistrationResponse {
+  status: 'REGISTERED';
+  declaration: {
+    graph_id: EngineerGraphId;
+    version: string;
+    origin: 'ENGINEER_DECLARED';
+    dataset_id: string;
+    variables: string[];
+    edges: EngineerDeclaredEdgeRequest[];
+    dataset_fingerprint: string;
+    specification_identifier: string;
+    specification_version: string;
+    author: string;
+    source_reference: string;
+    declared_at: string;
+    assumptions: string[];
+  };
+  graph_fingerprint: string;
+  compatibility: {
+    compatible: boolean;
+    dataset_id: string;
+    graph_id: EngineerGraphId;
+    checked_variables: string[];
+    issues: EngineerGraphCompatibilityIssue[];
+  };
+  limitations: string[];
+}
+
 export interface ConditionalPredictionReason {
   code: string;
   message: string;
@@ -459,6 +511,13 @@ export function confirmWorkflowVariableMapping(id: PersistedInvestigationId, bod
 
 export function attachWorkflowGraph(id: PersistedInvestigationId, body: AttachWorkflowGraphRequest): Promise<AttachWorkflowGraphResponse> {
   return requestWorkflow(`${base}/${idPath(id)}/graph`, json('PUT', body));
+}
+
+export function registerWorkflowEngineerGraph(
+  datasetId: string,
+  body: EngineerGraphRegistrationRequest,
+): Promise<EngineerGraphRegistrationResponse> {
+  return requestWorkflow(`/api/datasets/${idPath(datasetId)}/engineer-graphs`, json('POST', body));
 }
 
 export function createWorkflowPredictionRun(
