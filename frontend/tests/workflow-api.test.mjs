@@ -97,6 +97,29 @@ test('HTTP 202 partial persistence becomes an explicit retryable error, not a co
   });
 });
 
+test('mixed run detail and reconciliation preserve each native discriminator and status', async () => {
+  const observational = { kind: 'OBSERVATIONAL_SIMULATION', run: {
+    run_id: 'obs1', investigation_id: 'inv1', status: 'ABSTAINED', graph_fingerprint: null,
+    graph_fingerprint_status: 'UNAVAILABLE_LEGACY', report: { status: 'ABSTAINED', baseline_outcome: null },
+  } };
+  const engineer = { kind: 'ENGINEER_DECLARED_CONDITIONAL', run: {
+    run_id: 'cond1', investigation_id: 'inv1', graph_origin: 'ENGINEER_DECLARED',
+    report: { status: 'UNSUPPORTED', provenance: { graph_origin: 'ENGINEER_DECLARED' } },
+  } };
+  const responses = [observational, engineer, {
+    kind: 'OBSERVATIONAL_SIMULATION', recording_status: 'RECORDED', run_id: 'obs1',
+    investigation_id: 'inv1', report_status: 'ABSTAINED', report_fingerprint: 'f'.repeat(64),
+    reconciliation_required: false, message: null,
+  }];
+  await withFetch(async () => response(responses.shift()), async () => {
+    assert.deepEqual(await api.getWorkflowPredictionRun('inv1', 'obs1'), observational);
+    assert.deepEqual(await api.getWorkflowPredictionRun('inv1', 'cond1'), engineer);
+    const reconciled = await api.reconcileWorkflowPredictionRun('inv1', 'obs1');
+    assert.equal(reconciled.kind, 'OBSERVATIONAL_SIMULATION');
+    assert.equal(reconciled.report_status, 'ABSTAINED');
+  });
+});
+
 test('workflow errors preserve HTTP status, backend message, and structured details', async () => {
   for (const status of [404, 409, 422, 500]) {
     const payload = { detail: { code: `error_${status}`, message: `backend ${status}`, conflict_field: 'dataset' } };

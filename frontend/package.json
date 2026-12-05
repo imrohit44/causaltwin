@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc -b && vite build",
     "check": "tsc --noEmit",
-    "test:workflow": "node --test tests/workflow-api.test.mjs tests/workflow-recovery.test.mjs tests/workflow-suggestions.test.mjs && tsc --noEmit --strict --target ES2020 --module ESNext --moduleResolution Bundler --lib ES2020,DOM --skipLibCheck tests/workflow-types.test.ts"
+    "test:workflow": "node --test tests/workflow-api.test.mjs tests/workflow-recovery.test.mjs tests/workflow-suggestions.test.mjs tests/workflow-prediction.test.mjs && tsc --noEmit --strict --target ES2020 --module ESNext --moduleResolution Bundler --lib ES2020,DOM --skipLibCheck tests/workflow-types.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",

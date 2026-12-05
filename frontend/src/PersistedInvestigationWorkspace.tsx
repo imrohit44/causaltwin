@@ -31,6 +31,7 @@ import {
   pendingOutcomeSuggestions,
   pendingVariableMappingSuggestions,
 } from './workflowSuggestions';
+import WorkflowPredictionPanel from './WorkflowPredictionPanel';
 type BusyAction = 'recover' | 'create' | 'open' | 'refresh' | 'objective-suggest' | 'objective-confirm' | 'outcome-suggest' | 'outcome-confirm' | 'mapping-suggest' | 'mapping-confirm' | '';
 
 function storage(): WorkflowRecoveryStorage | null {
@@ -285,6 +286,13 @@ export default function PersistedInvestigationWorkspace() {
     });
   });
 
+  const refreshAfterPrediction = async () => {
+    const currentId = investigation?.investigation_id;
+    if (!currentId) return;
+    const loaded = await loadWorkflowInvestigation(currentId);
+    installLoaded(loaded.investigation, loaded.events);
+  };
+
   return <div className="persisted-workspace">
     <div className="workflow-intro"><Database size={18}/><div><b>Persisted investigation workflow</b><p>Create and reopen a durable problem-solving record. This workspace does not replace the generic discovery report or its analysis controls.</p></div></div>
 
@@ -403,6 +411,14 @@ export default function PersistedInvestigationWorkspace() {
           </div>
         </article>
       </section>
+
+      <WorkflowPredictionPanel
+        key={investigation.investigation_id}
+        investigation={investigation}
+        events={events}
+        disabled={Boolean(busy)}
+        refreshInvestigationHistory={refreshAfterPrediction}
+      />
 
       <section className="card workflow-history">
         <div className="card-head"><div><span className="section-kicker">APPEND-ONLY HISTORY</span><h2>Investigation events</h2></div><span className="badge neutral">{events.length} events</span></div>

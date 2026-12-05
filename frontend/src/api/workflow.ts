@@ -266,6 +266,9 @@ export interface ObservationalSimulationRun {
   specification_version: string;
   discovery_report_id: DiscoveryReportId;
   graph_snapshot_id: GraphSnapshotId | null;
+  /** Null only for pre-v2 records whose execution graph was never fingerprinted. */
+  graph_fingerprint: string | null;
+  graph_fingerprint_status: 'AVAILABLE' | 'UNAVAILABLE_LEGACY';
   status: ObservationalSimulationStatus;
   created_at: string;
   report: ModelBasedSimulationReport;
@@ -330,7 +333,7 @@ export interface ReconcilePredictionRunResponse {
   kind: WorkflowPredictionRun['kind'];
   run_id: string;
   investigation_id: PersistedInvestigationId;
-  report_status: PredictionStatus;
+  report_status: PredictionStatus | ObservationalSimulationStatus;
   report_fingerprint: string;
   reconciliation_required: false;
   message: string | null;
