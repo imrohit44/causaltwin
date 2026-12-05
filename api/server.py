@@ -38,7 +38,11 @@ from causaltwin.generic_ingestion import (
     validate_generic_csv,
 )
 from causaltwin.event_data import align_event_stream, ingest_event_csv
-from causaltwin.specification import DatasetSpecification, assess_dataset_capabilities
+from causaltwin.specification import (
+    FACTORY_DATASET_SPECIFICATION,
+    DatasetSpecification,
+    assess_dataset_capabilities,
+)
 from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
 from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
 
@@ -1919,7 +1923,9 @@ def load_demo_dataset(request: Request, sample_count: int = Query(default=10000,
         data = FactorySimulator(config, seed=actual_seed).run(n_samples=sample_count)
         data = data.loc[:, [c for c in data.columns if c in _OBSERVABLE_COLUMNS]]
         registry: SessionRegistry = request.app.state.session_registry
-        dataset_id = registry.register_dataset(data)
+        dataset_id = registry.register_dataset(
+            data, specification=FACTORY_DATASET_SPECIFICATION
+        )
         registry.register_simulator_scenario(dataset_id, configuration=config.to_dict(), seed=actual_seed, n_observations=len(data))
     except (TypeError, ValueError, RuntimeError) as exc:
         logger.exception("Unable to generate factory demo telemetry")

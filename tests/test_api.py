@@ -475,11 +475,18 @@ def test_uploaded_dataset_reaches_existing_investigation_and_keeps_abstention(cl
 
 
 def test_demo_dataset_still_registers_simulator_context(client: TestClient) -> None:
+    from causaltwin.specification import FACTORY_DATASET_SPECIFICATION
+
     demo = client.get("/api/demo/dataset?sample_count=1000&seed=42")
     assert demo.status_code == 200
     payload = demo.json()
     assert payload["synthetic"] is True
     assert payload["row_count"] == 1000
+    assert set(payload["columns"]) == set(FACTORY_DATASET_SPECIFICATION.variable_map)
+    registered_specification = app.state.session_registry.get_dataset_specification(
+        payload["dataset_id"]
+    )
+    assert registered_specification == FACTORY_DATASET_SPECIFICATION
     assert app.state.session_registry.get_simulator_scenario(payload["dataset_id"])["seed"] == 42
 
 
