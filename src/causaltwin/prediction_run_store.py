@@ -294,6 +294,17 @@ class PredictionRunStore:
             with closing(self._connect()) as connection:
                 connection.execute("BEGIN IMMEDIATE")
                 try:
+                    # Both run types share one configured SQLite file and one
+                    # run-ID namespace. Checking inside BEGIN IMMEDIATE makes
+                    # cross-type duplicate prevention atomic with either insert.
+                    observational_table = connection.execute(
+                        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
+                        ("observational_simulation_runs",),
+                    ).fetchone()
+                    if observational_table is not None and connection.execute(
+                        "SELECT 1 FROM observational_simulation_runs WHERE run_id = ?", (run.run_id,)
+                    ).fetchone() is not None:
+                        raise DuplicatePredictionRunError(f"Prediction run ID {run.run_id!r} already exists.")
                     connection.execute(
                         """INSERT INTO conditional_prediction_runs(
                             run_id, investigation_id, investigation_revision, dataset_id, dataset_fingerprint,
@@ -307,6 +318,9 @@ class PredictionRunStore:
                          run.created_at.isoformat(), report_json, run.report_fingerprint),
                     )
                     connection.commit()
+                except DuplicatePredictionRunError:
+                    connection.rollback()
+                    raise
                 except sqlite3.IntegrityError as exc:
                     connection.rollback()
                     if "run_id" in str(exc).lower() or "unique constraint" in str(exc).lower():
