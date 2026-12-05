@@ -33,6 +33,13 @@ from causaltwin.simulation.conditional_prediction import (
 from causaltwin.specification import DatasetSpecification
 
 _MIN_REGIME_WINDOW_ROWS = 30
+_UTC_ZONE_ALIASES = {"UTC", "Etc/UTC", "Etc/GMT", "GMT", "GMT0", "Zulu", "Z"}
+
+
+def _timezone_identity(zone: Any) -> str:
+    """Return a stable zone label across pandas, datetime and zoneinfo objects."""
+    identity = getattr(zone, "key", None) or getattr(zone, "zone", None) or str(zone)
+    return "UTC" if identity in _UTC_ZONE_ALIASES else str(identity)
 
 
 def _topological_order(
@@ -179,7 +186,7 @@ class EngineerDeclaredDAGSimulationProvider:
                     expected_zone = ZoneInfo(time.timezone)
                 except Exception:
                     return fail("timestamp_timezone_invalid", "Declared timezone cannot be resolved safely.")
-                if values.dt.tz != expected_zone:
+                if _timezone_identity(values.dt.tz) != _timezone_identity(expected_zone):
                     return fail("timestamp_timezone_mismatch", "Parsed timestamp timezone does not match the declared timezone.")
             if not values.is_monotonic_increasing:
                 return fail("timestamps_not_monotonic", "Rows are not in monotonic timestamp order.")
@@ -198,7 +205,7 @@ class EngineerDeclaredDAGSimulationProvider:
             if isinstance(data.index, pd.DatetimeIndex) and time.timezone is not None:
                 if data.index.tz is None:
                     return fail("timestamp_timezone_naive", "Declared timezone is present but time index is timezone-naive.")
-                if data.index.tz != ZoneInfo(time.timezone):
+                if _timezone_identity(data.index.tz) != _timezone_identity(ZoneInfo(time.timezone)):
                     return fail("timestamp_timezone_mismatch", "Time-index timezone does not match the declared timezone.")
             if time.expected_cadence is not None:
                 if isinstance(data.index, pd.DatetimeIndex):
@@ -372,6 +379,7 @@ class EngineerDeclaredDAGSimulationProvider:
         regime = RegimeMonitor(RegimeMonitorConfig(columns=variables, min_observations=_MIN_REGIME_WINDOW_ROWS)).assess(
             monitored.iloc[:half], monitored.iloc[half:]
         )
+        time_diagnostic = regime_diagnostic
         regime_diagnostic = {
             "status": regime.status,
             "result": regime.to_dict(),
@@ -379,6 +387,7 @@ class EngineerDeclaredDAGSimulationProvider:
             "second_window": {"start_row": half, "end_row": rows},
             "monitored_variables": list(regime.monitored_columns),
             "findings": [
+                *(time_diagnostic.get("findings", []) if time_diagnostic else []),
                 *[item.to_dict() for item in regime.distribution_changes],
                 *[item.to_dict() for item in regime.relationship_changes],
             ],
@@ -386,6 +395,8 @@ class EngineerDeclaredDAGSimulationProvider:
             "reason": "The heuristic monitor found no threshold-crossing changes." if regime.status == "STABLE" else "The heuristic monitor did not return a stable result.",
             "interpretation": "The two-half monitor is a heuristic screen and cannot establish stationarity or future stability.",
         }
+        if time_diagnostic is not None and "cadence" in time_diagnostic:
+            regime_diagnostic["cadence"] = time_diagnostic["cadence"]
         if regime.status == "INSUFFICIENT_DATA":
             return abstain("regime_monitor_insufficient_data", "The existing heuristic regime monitor could not assess both halves of the ordered dataset.", details={"regime_status": regime.status, "n_reference_rows": regime.n_reference_rows, "n_current_rows": regime.n_current_rows})
         if regime.status != "STABLE":

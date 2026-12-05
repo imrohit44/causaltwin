@@ -10,6 +10,7 @@ import pytest
 
 from causaltwin._fingerprints import compute_dataset_fingerprint
 from causaltwin.engineer_graph import EngineerDeclaredDAG, EngineerDeclaredEdge
+from causaltwin.generic_ingestion import _parse_timestamps
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport
 from causaltwin.simulation.engineer_declared import EngineerDeclaredDAGSimulationProvider
@@ -343,6 +344,7 @@ def test_disconnected_variables_are_not_fitted(monkeypatch) -> None:
         (TimeSpecification(timestamp_column="ts", timezone="America/New_York"), None, "timestamp_timezone_mismatch"),
         (TimeSpecification(timestamp_column="ts", timezone="UTC"), "missing", "timestamps_missing"),
         (TimeSpecification(use_index=True, gap_handling_policy="reject"), None, "gap_policy_without_cadence"),
+        (TimeSpecification(use_index=True, gap_handling_policy="resample"), None, "gap_policy_without_cadence"),
         (TimeSpecification(timestamp_column="ts", timezone="UTC"), "duplicate", "duplicate_timestamps"),
         (TimeSpecification(timestamp_column="ts", timezone="UTC"), "unordered", "timestamps_not_monotonic"),
     ],
@@ -387,6 +389,57 @@ def test_unhashable_treatment_and_outcome_arguments_abstain_cleanly(field) -> No
     assert result.status == "ABSTAINED"
     assert result.paired_difference is None and result.baseline_outcome is None
     assert result.reasons[0].code == f"invalid_{field}_argument"
+
+
+@pytest.mark.parametrize("timezone_name", ["UTC", "America/New_York"])
+def test_ingestion_normalized_timezones_are_accepted(timezone_name) -> None:
+    data = _data()
+    data["ts"] = pd.date_range("2026-01-01", periods=len(data), freq="s").astype(str)
+    time = TimeSpecification(timestamp_column="ts", timezone=timezone_name)
+    issues, warnings = [], []
+    data, _ = _parse_timestamps(data, time, issues, warnings)
+    assert not issues
+    assert data["ts"].dt.tz is not None
+    spec = replace(_spec(time=None), time=time)
+    result = _simulate(data=data, spec=spec, graph=_graph(data, spec), registry=_registry(data, spec))
+    assert result.status == "CONDITIONALLY_PREDICTED", result.reasons
+    assert result.row_window == (0, len(data))
+
+
+@pytest.mark.parametrize(
+    ("policy", "expected_status", "expected_reason"),
+    [
+        ("reject", "UNSUPPORTED", "timestamp_gaps_rejected"),
+        ("warn", "CONDITIONALLY_PREDICTED", None),
+        ("allow", "CONDITIONALLY_PREDICTED", None),
+        ("resample", "UNSUPPORTED", "timestamp_resampling_unsupported"),
+    ],
+)
+def test_cadence_gap_policies_are_reported_without_implied_resampling(policy, expected_status, expected_reason) -> None:
+    data = _data()
+    stamps = pd.date_range("2026-01-01", periods=len(data), freq="s").astype(str).to_series(index=data.index)
+    stamps.iloc[120:] = (pd.to_datetime(stamps.iloc[120:]) + pd.Timedelta(seconds=10)).astype(str)
+    data["ts"] = stamps
+    time = TimeSpecification(
+        timestamp_column="ts", timezone="UTC", expected_cadence=1,
+        cadence_unit="seconds", gap_handling_policy=policy,
+    )
+    issues, warnings = [], []
+    data, _ = _parse_timestamps(data, time, issues, warnings)
+    spec = replace(_spec(time=None), time=time)
+    result = _simulate(data=data, spec=spec, graph=_graph(data, spec), registry=_registry(data, spec))
+    assert result.status == expected_status, result.reasons
+    assert result.baseline_outcome is None if expected_status != "CONDITIONALLY_PREDICTED" else result.baseline_outcome is not None
+    diagnostic = result.regime_diagnostic
+    assert diagnostic["cadence"] == {"expected": 1, "unit": "seconds", "gap_count": 1, "policy": policy}
+    if expected_reason:
+        assert diagnostic["reason_code"] == expected_reason
+        assert result.paired_difference is None
+    elif policy == "warn":
+        assert any(item["code"] == "timestamp_gaps" for item in diagnostic["findings"])
+    else:
+        assert diagnostic["status"] == "STABLE"
+        assert diagnostic["findings"] == ()
 
 
 def test_discovered_provider_regression_interface_and_results_unchanged() -> None:
