@@ -6,6 +6,7 @@ and do not themselves establish causal identification or prediction validity.
 
 from __future__ import annotations
 
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 import hashlib
@@ -29,6 +30,16 @@ def _require_text(value: object, label: str) -> str:
     if not isinstance(value, str) or not value.strip() or value != value.strip():
         raise ValueError(f"{label} must be a non-empty string without surrounding whitespace.")
     return value
+
+
+def _ordered_tuple(value: object, label: str) -> tuple[Any, ...]:
+    """Copy an ordered sequence, rejecting scalar and unordered containers."""
+    if (
+        isinstance(value, (str, bytes, bytearray, Mapping))
+        or not isinstance(value, Sequence)
+    ):
+        raise TypeError(f"{label} must be an ordered sequence (for example, a list or tuple).")
+    return tuple(value)
 
 
 @dataclass(frozen=True)
@@ -76,7 +87,7 @@ class EngineerDeclaredDAG:
         ):
             raise ValueError("dataset_fingerprint must be a lowercase SHA-256 hex digest.")
 
-        variables = tuple(self.variables)
+        variables = _ordered_tuple(self.variables, "variables")
         if not variables:
             raise ValueError("variables must contain at least one variable identifier.")
         for variable in variables:
@@ -102,7 +113,7 @@ class EngineerDeclaredDAG:
                 )
         self._validate_acyclic(variables, edges)
 
-        assumptions = tuple(self.assumptions)
+        assumptions = _ordered_tuple(self.assumptions, "assumptions")
         if not assumptions:
             raise ValueError("assumptions must explicitly list at least one assumption.")
         for assumption in assumptions:

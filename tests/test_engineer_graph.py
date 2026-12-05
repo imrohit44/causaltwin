@@ -66,6 +66,44 @@ def test_duplicate_variables_are_rejected() -> None:
         _graph(variables=("load", "load"), edges=())
 
 
+def test_ordered_list_and_tuple_inputs_are_accepted_and_copied() -> None:
+    variables = ["load_setpoint", "load", "failure"]
+    edges = [EngineerDeclaredEdge("load_setpoint", "load"), EngineerDeclaredEdge("load", "failure")]
+    assumptions = ["The declared ordering reflects reviewed process knowledge."]
+    graph = _graph(variables=variables, edges=edges, assumptions=assumptions)  # type: ignore[arg-type]
+    variables.append("extra")
+    edges.append(EngineerDeclaredEdge("failure", "extra"))
+    assumptions.append("Added after construction.")
+    assert graph.variables == ("load_setpoint", "load", "failure")
+    assert len(graph.edges) == 2
+    assert graph.assumptions == ("The declared ordering reflects reviewed process knowledge.",)
+
+    tuple_graph = _graph(
+        variables=("load_setpoint", "load", "failure"),
+        assumptions=("The declaration is explicit.",),
+    )
+    assert tuple_graph.variables == ("load_setpoint", "load", "failure")
+    assert tuple_graph.assumptions == ("The declaration is explicit.",)
+
+
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        "load",
+        b"load",
+        bytearray(b"load"),
+        {"load_setpoint", "load", "failure"},
+        frozenset({"load_setpoint", "load", "failure"}),
+        {"load": "assumption"},
+    ],
+    ids=("string", "bytes", "bytearray", "set", "frozenset", "mapping"),
+)
+@pytest.mark.parametrize("field_name", ["variables", "assumptions"])
+def test_unordered_or_scalar_inputs_are_rejected(invalid, field_name: str) -> None:
+    with pytest.raises(TypeError, match=rf"{field_name} must be an ordered sequence"):
+        _graph(**{field_name: invalid})
+
+
 def test_duplicate_edges_are_rejected() -> None:
     edge = EngineerDeclaredEdge("load_setpoint", "load")
     with pytest.raises(ValueError, match="duplicate"):
