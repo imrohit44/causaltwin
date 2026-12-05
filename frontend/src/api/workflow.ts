@@ -61,9 +61,13 @@ export interface EngineerDeclaredGraphReference {
 export type WorkflowGraphReference = ObservationalDiscoveryGraphReference | EngineerDeclaredGraphReference;
 
 /** The attachment request contains identifiers only; lineage is resolved by the backend. */
-export type AttachWorkflowGraphRequest =
-  | { kind: 'OBSERVATIONAL_DISCOVERY'; report_id?: DiscoveryReportId; snapshot_id?: GraphSnapshotId; actor?: string }
-  | { kind: 'ENGINEER_DECLARED'; graph_id: EngineerGraphId; actor?: string };
+export type AttachWorkflowGraphReferenceRequest =
+  | { kind: 'OBSERVATIONAL_DISCOVERY'; report_id?: DiscoveryReportId; snapshot_id?: GraphSnapshotId }
+  | { kind: 'ENGINEER_DECLARED'; graph_id: EngineerGraphId };
+export interface AttachWorkflowGraphRequest {
+  actor?: string;
+  reference: AttachWorkflowGraphReferenceRequest;
+}
 
 export interface InvestigationSnapshot {
   investigation_id: PersistedInvestigationId;
@@ -137,6 +141,52 @@ export interface WorkflowMappingSuggestionResponse extends InvestigationSnapshot
 
 export interface AttachWorkflowGraphResponse extends InvestigationSnapshotResponse {
   graph_origin: WorkflowGraphReference['kind'] | null;
+}
+
+export interface EngineerGraphDeclarationRequest {
+  graph_id: EngineerGraphId;
+  graph_version: string;
+  variable_ids: string[];
+  edges: Array<{ source: string; target: string }>;
+  author: string;
+  source: string;
+  declared_at: string;
+  assumptions: string[];
+}
+
+export interface EngineerGraphCompatibilityIssue {
+  code: string;
+  message: string;
+  variable: string | null;
+  details: Record<string, unknown>;
+}
+
+export interface EngineerGraphRegistrationResponse {
+  status: 'REGISTERED';
+  declaration: {
+    graph_id: EngineerGraphId;
+    version: string;
+    dataset_id: string;
+    variables: string[];
+    edges: Array<{ source: string; target: string }>;
+    dataset_fingerprint: string;
+    specification_identifier: string;
+    specification_version: string;
+    author: string;
+    source_reference: string;
+    declared_at: string;
+    assumptions: string[];
+    origin: 'ENGINEER_DECLARED';
+  };
+  graph_fingerprint: string;
+  compatibility: {
+    compatible: boolean;
+    dataset_id: string;
+    graph_id: string;
+    checked_variables: string[];
+    issues: EngineerGraphCompatibilityIssue[];
+  };
+  limitations: string[];
 }
 
 export interface ConditionalPredictionReason {
@@ -387,6 +437,10 @@ export function confirmWorkflowVariableMapping(id: PersistedInvestigationId, bod
 
 export function attachWorkflowGraph(id: PersistedInvestigationId, body: AttachWorkflowGraphRequest): Promise<AttachWorkflowGraphResponse> {
   return requestWorkflow(`${base}/${idPath(id)}/graph`, json('PUT', body));
+}
+
+export function registerEngineerGraph(datasetId: string, body: EngineerGraphDeclarationRequest): Promise<EngineerGraphRegistrationResponse> {
+  return requestWorkflow(`/api/datasets/${idPath(datasetId)}/engineer-graphs`, json('POST', body));
 }
 
 export function createWorkflowPredictionRun(
