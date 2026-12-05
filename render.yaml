@@ -5,6 +5,20 @@ services:
     buildCommand: python -m pip install -e .
     startCommand: uvicorn api.server:app --host 0.0.0.0 --port $PORT --workers 1
     healthCheckPath: /api/health
+    disk:
+      name: causaltwin-data
+      mountPath: /var/data
+      sizeGB: 1
     envVars:
       - key: WEB_CONCURRENCY
         value: "1"
+      - key: CAUSALTWIN_DATASET_DB
+        value: /var/data/datasets.sqlite3
+      - key: CAUSALTWIN_GRAPH_SNAPSHOT_DB
+        value: /var/data/graph-snapshots.sqlite3
+      - key: CAUSALTWIN_ENGINEER_GRAPH_DB
+        value: /var/data/engineer-graphs.sqlite3
+      - key: CAUSALTWIN_INVESTIGATION_DB
+        value: /var/data/investigations.sqlite3
+      - key: CAUSALTWIN_PREDICTION_RUN_DB
+        value: /var/data/prediction-runs.sqlite3
