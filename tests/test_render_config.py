@@ -11,6 +11,10 @@ from causaltwin.engineer_graph_store import default_engineer_graph_database_path
 from causaltwin.investigation_store import default_investigation_database_path
 from causaltwin.prediction_run_store import default_prediction_run_database_path
 from causaltwin.snapshot_store import default_snapshot_database_path
+from causaltwin.storage_config import (
+    PersistentStorageConfigurationError,
+    RENDER_SQLITE_PATH_VARIABLES,
+)
 
 
 def test_render_backend_preserves_service_commands_and_configures_unique_durable_database_paths(monkeypatch):
@@ -25,7 +29,7 @@ def test_render_backend_preserves_service_commands_and_configures_unique_durable
     assert service["runtime"] == "python"
     assert service["buildCommand"] == "python -m pip install -e ."
     assert service["startCommand"] == "uvicorn api.server:app --host 0.0.0.0 --port $PORT --workers 1"
-    assert service["healthCheckPath"] == "/api/health"
+    assert service["healthCheckPath"] == "/api/ready"
     assert service["disk"] == {"name": "causaltwin-data", "mountPath": "/var/data", "sizeGB": 1}
 
     env = {item["key"]: item["value"] for item in service["envVars"]}
@@ -51,3 +55,64 @@ def test_render_backend_preserves_service_commands_and_configures_unique_durable
     for variable, path_getter in defaults.items():
         monkeypatch.setenv(variable, expected[variable])
         assert path_getter() == Path(expected[variable]).resolve()
+
+
+def _configure_render_storage(monkeypatch, mount: Path) -> dict[str, Path]:
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setattr("causaltwin.storage_config.RENDER_DATA_MOUNT", mount)
+    mount.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr("causaltwin.storage_config.os.path.ismount", lambda _path: True)
+    configured = {}
+    for index, variable in enumerate(RENDER_SQLITE_PATH_VARIABLES):
+        path = mount / f"store-{index}.sqlite3"
+        monkeypatch.setenv(variable, str(path))
+        configured[variable] = path.resolve()
+    return configured
+
+
+def test_render_paths_do_not_fall_back_to_ephemeral_home_defaults(tmp_path, monkeypatch):
+    mount = tmp_path / "persistent"
+    configured = _configure_render_storage(monkeypatch, mount)
+    monkeypatch.delenv("CAUSALTWIN_INVESTIGATION_DB")
+
+    try:
+        default_dataset_database_path()
+    except PersistentStorageConfigurationError as exc:
+        assert "CAUSALTWIN_INVESTIGATION_DB" in str(exc)
+    else:
+        raise AssertionError("Render storage silently accepted a missing database path")
+
+    monkeypatch.setenv("CAUSALTWIN_INVESTIGATION_DB", str(configured["CAUSALTWIN_INVESTIGATION_DB"]))
+    assert default_dataset_database_path() == configured["CAUSALTWIN_DATASET_DB"]
+
+
+def test_render_paths_must_be_distinct_and_inside_the_mounted_disk(tmp_path, monkeypatch):
+    mount = tmp_path / "persistent"
+    configured = _configure_render_storage(monkeypatch, mount)
+    monkeypatch.setenv("CAUSALTWIN_ENGINEER_GRAPH_DB", str(configured["CAUSALTWIN_DATASET_DB"]))
+    try:
+        default_dataset_database_path()
+    except PersistentStorageConfigurationError as exc:
+        assert "distinct" in str(exc)
+    else:
+        raise AssertionError("Render accepted colliding SQLite database paths")
+
+    configured = _configure_render_storage(monkeypatch, mount)
+    monkeypatch.setenv("CAUSALTWIN_DATASET_DB", str(tmp_path / "ephemeral.sqlite3"))
+    try:
+        default_dataset_database_path()
+    except PersistentStorageConfigurationError as exc:
+        assert "under /var/data" in str(exc)
+    else:
+        raise AssertionError("Render accepted a SQLite path outside the persistent mount")
+
+
+def test_render_requires_the_persistent_mount_to_be_present(tmp_path, monkeypatch):
+    _configure_render_storage(monkeypatch, tmp_path / "persistent")
+    monkeypatch.setattr("causaltwin.storage_config.os.path.ismount", lambda _path: False)
+    try:
+        default_prediction_run_database_path()
+    except PersistentStorageConfigurationError as exc:
+        assert "not mounted" in str(exc)
+    else:
+        raise AssertionError("Render accepted an unmounted data directory")

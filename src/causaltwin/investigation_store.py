@@ -18,6 +18,7 @@ from causaltwin.investigation import (
     event_from_dict,
     investigation_from_dict,
 )
+from causaltwin.storage_config import resolve_sqlite_database_path
 
 _SCHEMA_VERSION = 1
 
@@ -39,16 +40,15 @@ class InvestigationRevisionError(ValueError):
 
 
 def default_investigation_database_path() -> Path:
-    configured = os.environ.get("CAUSALTWIN_INVESTIGATION_DB")
-    if configured:
-        return Path(configured).expanduser().resolve()
     if os.name == "nt":
         root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        return (root / "CausalTwin" / "investigations.sqlite3").resolve()
-    if os.sys.platform == "darwin":
-        return (Path.home() / "Library" / "Application Support" / "CausalTwin" / "investigations.sqlite3").resolve()
-    root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return (root / "causaltwin" / "investigations.sqlite3").expanduser().resolve()
+        default = root / "CausalTwin" / "investigations.sqlite3"
+    elif os.sys.platform == "darwin":
+        default = Path.home() / "Library" / "Application Support" / "CausalTwin" / "investigations.sqlite3"
+    else:
+        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        default = root / "causaltwin" / "investigations.sqlite3"
+    return resolve_sqlite_database_path("CAUSALTWIN_INVESTIGATION_DB", default)
 
 
 def _strict_json(value: Any) -> str:

@@ -16,6 +16,7 @@ import sqlite3
 from typing import Any
 
 from causaltwin.engineer_graph import EngineerDeclaredDAG, EngineerDeclaredEdge
+from causaltwin.storage_config import resolve_sqlite_database_path
 
 _SCHEMA_VERSION = 1
 
@@ -30,16 +31,15 @@ class DuplicateEngineerGraphError(ValueError):
 
 def default_engineer_graph_database_path() -> Path:
     """Resolve a configurable, durable per-user application data path."""
-    configured = os.environ.get("CAUSALTWIN_ENGINEER_GRAPH_DB")
-    if configured:
-        return Path(configured).expanduser().resolve()
     if os.name == "nt":
         root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        return (root / "CausalTwin" / "engineer-graphs.sqlite3").resolve()
-    if os.sys.platform == "darwin":
-        return (Path.home() / "Library" / "Application Support" / "CausalTwin" / "engineer-graphs.sqlite3").resolve()
-    root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return (root / "causaltwin" / "engineer-graphs.sqlite3").expanduser().resolve()
+        default = root / "CausalTwin" / "engineer-graphs.sqlite3"
+    elif os.sys.platform == "darwin":
+        default = Path.home() / "Library" / "Application Support" / "CausalTwin" / "engineer-graphs.sqlite3"
+    else:
+        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        default = root / "causaltwin" / "engineer-graphs.sqlite3"
+    return resolve_sqlite_database_path("CAUSALTWIN_ENGINEER_GRAPH_DB", default)
 
 
 def _strict_json(payload: Any) -> str:

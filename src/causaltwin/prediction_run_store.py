@@ -15,6 +15,7 @@ import re
 import sqlite3
 from types import MappingProxyType
 from typing import Any, Literal
+from causaltwin.storage_config import resolve_sqlite_database_path
 
 _SCHEMA_VERSION = 1
 _RUN_ID = re.compile(r"^[A-Za-z_][A-Za-z0-9_.-]*$")
@@ -198,16 +199,15 @@ class ConditionalPredictionRun:
 
 
 def default_prediction_run_database_path() -> Path:
-    configured = os.environ.get("CAUSALTWIN_PREDICTION_RUN_DB")
-    if configured:
-        return Path(configured).expanduser().resolve()
     if os.name == "nt":
         root = Path(os.environ.get("LOCALAPPDATA", Path.home() / "AppData" / "Local"))
-        return (root / "CausalTwin" / "prediction-runs.sqlite3").resolve()
-    if os.sys.platform == "darwin":
-        return (Path.home() / "Library" / "Application Support" / "CausalTwin" / "prediction-runs.sqlite3").resolve()
-    root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return (root / "causaltwin" / "prediction-runs.sqlite3").expanduser().resolve()
+        default = root / "CausalTwin" / "prediction-runs.sqlite3"
+    elif os.sys.platform == "darwin":
+        default = Path.home() / "Library" / "Application Support" / "CausalTwin" / "prediction-runs.sqlite3"
+    else:
+        root = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        default = root / "causaltwin" / "prediction-runs.sqlite3"
+    return resolve_sqlite_database_path("CAUSALTWIN_PREDICTION_RUN_DB", default)
 
 
 class PredictionRunStore:

@@ -7,7 +7,9 @@ import csv
 import io
 import math
 import logging
-from contextlib import asynccontextmanager
+import os
+import sqlite3
+from contextlib import asynccontextmanager, closing
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -801,7 +803,40 @@ def _workflow_event_response(event: Any, *, state_effect: str) -> dict[str, Any]
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
+    """Liveness endpoint: the API process is responding."""
     return {"status": "ok"}
+
+
+@app.get("/api/ready")
+def readiness(request: Request) -> Any:
+    """Readiness endpoint: required local persistence stores are accessible."""
+    stores = (
+        getattr(request.app.state, name, None)
+        for name in (
+            "dataset_store", "graph_snapshot_store", "engineer_graph_store",
+            "investigation_store", "prediction_run_store", "observational_run_store",
+        )
+    )
+    try:
+        for store in stores:
+            if store is None or not getattr(store, "path", None):
+                raise OSError("A required persistent store is not initialized.")
+            path = Path(store.path)
+            if not path.is_file():
+                raise OSError("A required persistent database is unavailable.")
+            with closing(sqlite3.connect(path, timeout=2)) as connection:
+                connection.execute("SELECT 1").fetchone()
+        if os.environ.get("RENDER", "").strip().lower() == "true":
+            from causaltwin.storage_config import RENDER_DATA_MOUNT
+            if not RENDER_DATA_MOUNT.is_dir() or not os.path.ismount(str(RENDER_DATA_MOUNT)):
+                raise OSError("The configured persistent data mount is unavailable.")
+    except (OSError, sqlite3.Error):
+        return JSONResponse(
+            status_code=503,
+            content={"status": "not_ready", "persistence": "unavailable",
+                     "message": "Required persistent storage is unavailable."},
+        )
+    return {"status": "ready", "persistence": "ready"}
 
 
 @app.post("/api/workflow-investigations", status_code=201)

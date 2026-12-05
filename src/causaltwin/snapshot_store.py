@@ -8,6 +8,7 @@ from pathlib import Path
 import sqlite3
 from contextlib import closing
 from typing import Any
+from causaltwin.storage_config import resolve_sqlite_database_path
 
 SCHEMA_VERSION = 1
 
@@ -22,18 +23,18 @@ class DuplicateSnapshotIdError(ValueError):
 
 def default_snapshot_database_path() -> Path:
     """Resolve the platform's normal per-user application data directory."""
-    configured = os.environ.get("CAUSALTWIN_GRAPH_SNAPSHOT_DB")
-    if configured:
-        return Path(configured).expanduser().resolve()
     if os.name == "nt":
         root = os.environ.get("LOCALAPPDATA")
         if root:
-            return (Path(root) / "CausalTwin" / "graph-snapshots.sqlite3").resolve()
-        return (Path.home() / "AppData" / "Local" / "CausalTwin" / "graph-snapshots.sqlite3").resolve()
-    if os.sys.platform == "darwin":
-        return (Path.home() / "Library" / "Application Support" / "CausalTwin" / "graph-snapshots.sqlite3").resolve()
-    data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
-    return (data_home / "causaltwin" / "graph-snapshots.sqlite3").expanduser().resolve()
+            default = Path(root) / "CausalTwin" / "graph-snapshots.sqlite3"
+        else:
+            default = Path.home() / "AppData" / "Local" / "CausalTwin" / "graph-snapshots.sqlite3"
+    elif os.sys.platform == "darwin":
+        default = Path.home() / "Library" / "Application Support" / "CausalTwin" / "graph-snapshots.sqlite3"
+    else:
+        data_home = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share"))
+        default = data_home / "causaltwin" / "graph-snapshots.sqlite3"
+    return resolve_sqlite_database_path("CAUSALTWIN_GRAPH_SNAPSHOT_DB", default)
 
 
 class SQLiteGraphSnapshotStore:
