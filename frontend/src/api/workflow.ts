@@ -60,10 +60,13 @@ export interface EngineerDeclaredGraphReference {
 
 export type WorkflowGraphReference = ObservationalDiscoveryGraphReference | EngineerDeclaredGraphReference;
 
-/** The attachment request contains identifiers only; lineage is resolved by the backend. */
-export type AttachWorkflowGraphRequest =
-  | { kind: 'OBSERVATIONAL_DISCOVERY'; report_id?: DiscoveryReportId; snapshot_id?: GraphSnapshotId; actor?: string }
-  | { kind: 'ENGINEER_DECLARED'; graph_id: EngineerGraphId; actor?: string };
+/** Identifiers only; lineage is resolved by the backend. Graph kind stays inside the wrapper. */
+export interface AttachWorkflowGraphRequest {
+  actor: string;
+  reference:
+    | { kind: 'OBSERVATIONAL_DISCOVERY'; report_id?: DiscoveryReportId; snapshot_id?: GraphSnapshotId }
+    | { kind: 'ENGINEER_DECLARED'; graph_id: EngineerGraphId };
+}
 
 export interface InvestigationSnapshot {
   investigation_id: PersistedInvestigationId;
@@ -105,6 +108,7 @@ export type WorkflowEventType =
   | 'GRAPH_ASSUMPTIONS_CONFIRMED'
   | 'ANALYSIS_RUN_ATTACHED'
   | 'CONDITIONAL_PREDICTION_RUN_RECORDED'
+  | 'OBSERVATIONAL_SIMULATION_RUN_RECORDED'
   | 'RECOMMENDATION_EVALUATED'
   | 'VERIFICATION_MEASUREMENT_RECORDED';
 
@@ -224,7 +228,56 @@ export interface ConditionalPredictionRun extends PredictionRunSummary {
   report: ConditionalPredictionReport;
 }
 
-export interface CreatePredictionRunResponse {
+export type ObservationalSimulationStatus = 'SIMULATED' | 'ABSTAINED' | 'UNSUPPORTED';
+
+/** Native ModelBasedSimulationReport.to_dict() payload; fields are not remapped. */
+export interface ModelBasedSimulationReport {
+  status: ObservationalSimulationStatus;
+  treatment: string;
+  outcome: string;
+  target_value: number;
+  baseline_value: number;
+  reasons: string[];
+  baseline_outcome: Record<string, unknown> | null;
+  intervention_outcome: Record<string, unknown> | null;
+  estimated_difference: number | null;
+  paired_difference_distribution: Record<string, unknown> | null;
+  uncertainty: Record<string, unknown> | null;
+  mechanisms: Record<string, unknown>[];
+  graph_provenance: Record<string, unknown> | null;
+  identification: Record<string, unknown> | null;
+  support_gate: Record<string, unknown> | null;
+  simulation_metadata: Record<string, unknown> | null;
+  assumptions: string[];
+  limitations: string[];
+  actual_intervention_executed: false;
+  [key: string]: unknown;
+}
+
+export interface ObservationalSimulationRun {
+  run_id: string;
+  prediction_kind: 'OBSERVATIONAL_MODEL_SIMULATION';
+  graph_origin: 'OBSERVATIONAL_DISCOVERY';
+  investigation_id: PersistedInvestigationId;
+  investigation_revision: number;
+  dataset_id: string;
+  dataset_fingerprint: string;
+  specification_id: string;
+  specification_version: string;
+  discovery_report_id: DiscoveryReportId;
+  graph_snapshot_id: GraphSnapshotId | null;
+  status: ObservationalSimulationStatus;
+  created_at: string;
+  report: ModelBasedSimulationReport;
+  report_fingerprint: string;
+}
+
+export type WorkflowPredictionRun =
+  | { kind: 'OBSERVATIONAL_SIMULATION'; run: ObservationalSimulationRun }
+  | { kind: 'ENGINEER_DECLARED_CONDITIONAL'; run: ConditionalPredictionRun };
+
+export interface EngineerCreatePredictionRunResponse {
+  kind: 'ENGINEER_DECLARED_CONDITIONAL';
   recording_status: 'RECORDED';
   run_id: string;
   investigation_id: PersistedInvestigationId;
@@ -237,11 +290,28 @@ export interface CreatePredictionRunResponse {
   real_world_outcome_verified: false;
 }
 
-export interface PartialReconciliationResponse {
-  recording_status: 'PARTIAL_FAILURE';
+export interface ObservationalCreatePredictionRunResponse {
+  kind: 'OBSERVATIONAL_SIMULATION';
+  recording_status: 'RECORDED';
   run_id: string;
   investigation_id: PersistedInvestigationId;
-  report_status?: PredictionStatus;
+  report_status: ObservationalSimulationStatus;
+  report_fingerprint: string;
+  run: ObservationalSimulationRun;
+  reconciliation_required: false;
+  reconciliation_path: null;
+  message: string | null;
+  real_world_outcome_verified: false;
+}
+
+export type CreatePredictionRunResponse = EngineerCreatePredictionRunResponse | ObservationalCreatePredictionRunResponse;
+
+export interface PartialReconciliationResponse {
+  recording_status: 'PARTIAL_FAILURE';
+  kind?: WorkflowPredictionRun['kind'];
+  run_id: string;
+  investigation_id: PersistedInvestigationId;
+  report_status?: PredictionStatus | ObservationalSimulationStatus;
   report_fingerprint?: string;
   reconciliation_required: true;
   reconciliation_path?: string | null;
@@ -250,15 +320,14 @@ export interface PartialReconciliationResponse {
 
 export interface PredictionRunListResponse {
   investigation_id: PersistedInvestigationId;
-  runs: ConditionalPredictionRun[];
+  runs: WorkflowPredictionRun[];
 }
 
-export interface PredictionRunResponse {
-  run: ConditionalPredictionRun;
-}
+export type PredictionRunResponse = WorkflowPredictionRun;
 
 export interface ReconcilePredictionRunResponse {
   recording_status: 'RECORDED';
+  kind: WorkflowPredictionRun['kind'];
   run_id: string;
   investigation_id: PersistedInvestigationId;
   report_status: PredictionStatus;

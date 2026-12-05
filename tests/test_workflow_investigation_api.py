@@ -18,6 +18,7 @@ from causaltwin.discovery.models import DiscoveryReport
 from causaltwin.investigation_store import InvestigationStoreError
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport, PredictionReason
+from causaltwin.simulation.generic import ModelBasedSimulationReport
 from causaltwin.specification import DatasetSpecification, VariableSpecification, VariableValidation
 
 
@@ -91,6 +92,51 @@ def _attach_graph(client: TestClient, investigation_id: str, graph_id: str = "wo
         "actor": "reviewer", "reference": {"kind": "ENGINEER_DECLARED", "graph_id": graph_id},
     })
     assert response.status_code == 200, response.text
+
+
+def _register_observational_report(dataset_id: str, data: pd.DataFrame, spec: DatasetSpecification) -> tuple[str, DiscoveryReport]:
+    report = DiscoveryReport(
+        status="SUCCESS", algorithm="pc", ci_test="fisherz", alpha=0.05,
+        n_rows_input=len(data), n_rows_used=len(data), variables=("input", "outcome"), edges=(),
+        sampling_strategy="all_rows", subsampled=False, regime_label=None,
+        enforce_setpoint_tiers=False, assumptions=("Observational assumptions.",), limitations=(),
+        source_dataset_fingerprint=compute_dataset_fingerprint(data),
+        dataset_specification_identifier=spec.identifier, dataset_specification_version=spec.version,
+    )
+    report_id = server.app.state.session_registry.register_report(report, dataset_id=dataset_id)
+    return report_id, report
+
+
+def _observational_model_report(status: str, discovery: DiscoveryReport) -> ModelBasedSimulationReport:
+    graph_provenance = {
+        "algorithm": discovery.algorithm,
+        "ci_test": discovery.ci_test,
+        "background_knowledge_constraints_enabled": discovery.enforce_setpoint_tiers,
+        "orientation_provenance": "observational discovery only",
+        "edge_count": len(discovery.edges),
+    }
+    if status == "SIMULATED":
+        graph_provenance.update({
+            "orientation_provenance": "returned graph endpoints from discovery; no background constraints used",
+            "edges": [edge.to_dict() for edge in discovery.edges],
+            "graph_representation": "fully directed acyclic graph required",
+            "model_variables": list(discovery.variables),
+        })
+        return ModelBasedSimulationReport(
+            status=status, treatment="input", outcome="outcome", target_value=1.0, baseline_value=0.0,
+            reasons=(), baseline_outcome={"mean": 0.2}, intervention_outcome={"mean": 0.3},
+            estimated_difference=0.1, paired_difference_distribution={"mean": 0.1},
+            uncertainty={"status": "NOT_ESTIMATED"}, mechanisms=({"variable": "outcome", "method": "ols"},),
+            graph_provenance=graph_provenance, identification={"status": "IDENTIFIED"},
+            support_gate={"status": "SUPPORTED"}, simulation_metadata={"seed": 42},
+            assumptions=("Model assumption.",), limitations=("Not a real intervention.",),
+            actual_intervention_executed=False,
+        )
+    return ModelBasedSimulationReport(
+        status=status, treatment="input", outcome="outcome", target_value=1.0, baseline_value=0.0,
+        reasons=("A model gate prevented prediction.",), graph_provenance=graph_provenance,
+        limitations=("No simulated outcome is available.",), actual_intervention_executed=False,
+    )
 
 
 def _report(status: str, dataset_id: str, data: pd.DataFrame, spec: DatasetSpecification, graph: dict) -> ConditionalPredictionReport:
@@ -264,8 +310,10 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
         _attach_graph(client, investigation_id)
 
     statuses = iter(("CONDITIONALLY_PREDICTED", "ABSTAINED", "UNSUPPORTED"))
+    engineer_provider_calls = []
 
     def fake_simulate(self, graph_arg, registry, **kwargs):
+        engineer_provider_calls.append(graph_arg.graph_id)
         return _report(next(statuses, "CONDITIONALLY_PREDICTED"), dataset_id, data, spec, graph)
 
     monkeypatch.setattr(server.EngineerDeclaredDAGSimulationProvider, "simulate", fake_simulate)
@@ -282,8 +330,11 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
         run_ids.append(body["run_id"])
         listed = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs")
         assert listed.status_code == 200 and len(listed.json()["runs"]) == 1
+        assert listed.json()["runs"][0]["kind"] == "ENGINEER_DECLARED_CONDITIONAL"
+        assert listed.json()["runs"][0]["run"]["run_id"] == body["run_id"]
         retrieved = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs/{body['run_id']}")
         assert retrieved.status_code == 200
+        assert retrieved.json()["kind"] == "ENGINEER_DECLARED_CONDITIONAL"
         if expected_status != "CONDITIONALLY_PREDICTED":
             assert retrieved.json()["run"]["report"]["paired_difference"] is None
 
@@ -308,6 +359,7 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
     })
     assert partial.status_code == 202
     partial_body = partial.json()
+    calls_before_reconcile = len(engineer_provider_calls)
     assert partial_body["reconciliation_required"] is True
     monkeypatch.setattr(store, "append_event", original_append)
 
@@ -341,6 +393,7 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
     )
     assert reconciled.status_code == 200, reconciled.text
     assert reconciled.json()["recording_status"] == "RECORDED"
+    assert len(engineer_provider_calls) == calls_before_reconcile
 
     assert client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs/missing_run").status_code == 404
     assert client.post(f"/api/workflow-investigations/inv_missing/prediction-runs/missing_run/reconcile", json={"actor": "reviewer"}).status_code == 404
@@ -419,4 +472,150 @@ def test_observational_graph_reference_is_resolved_server_side(client: TestClien
     assert reference["kind"] == "OBSERVATIONAL_DISCOVERY"
     assert reference["dataset_fingerprint"] == compute_dataset_fingerprint(data)
     assert reference["specification_id"] == spec.identifier
+
+
+@pytest.mark.parametrize("status", ["SIMULATED", "ABSTAINED", "UNSUPPORTED"])
+def test_observational_prediction_dispatch_persists_native_status_and_mixed_envelope(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch, status: str,
+) -> None:
+    dataset_id, data, spec = _registered_dataset()
+    investigation_id = _create(client, dataset_id)
+    report_id, discovery = _register_observational_report(dataset_id, data, spec)
+    attached = client.put(f"/api/workflow-investigations/{investigation_id}/graph", json={
+        "actor": "user", "reference": {"kind": "OBSERVATIONAL_DISCOVERY", "report_id": report_id},
+    })
+    assert attached.status_code == 200, attached.text
+    assert attached.json()["investigation"]["selected_graph"]["kind"] == "OBSERVATIONAL_DISCOVERY"
+
+    calls: list[tuple[pd.DataFrame, DiscoveryReport, DatasetSpecification]] = []
+
+    def fake_observational(self, observed, registered_report, registered_specification, **kwargs):
+        calls.append((observed, registered_report, registered_specification))
+        assert kwargs["treatment"] == "input" and kwargs["outcome"] == "outcome"
+        return _observational_model_report(status, registered_report)
+
+    def fail_engineer(*_args, **_kwargs):
+        raise AssertionError("Observational graph must not dispatch to the engineer provider.")
+
+    monkeypatch.setattr(server.FittedDAGSimulationProvider, "simulate", fake_observational)
+    monkeypatch.setattr(server.EngineerDeclaredDAGSimulationProvider, "simulate", fail_engineer)
+    response = client.post(f"/api/workflow-investigations/{investigation_id}/prediction-runs", json={
+        "treatment": "input", "outcome": "outcome", "baseline_value": 0.0, "target_value": 1.0,
+        "single_regime_confirmed": True, "temporal_continuity_confirmed": True,
+    })
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["kind"] == "OBSERVATIONAL_SIMULATION"
+    assert body["report_status"] == status
+    assert body["run"]["prediction_kind"] == "OBSERVATIONAL_MODEL_SIMULATION"
+    assert body["run"]["graph_origin"] == "OBSERVATIONAL_DISCOVERY"
+    assert body["run"]["discovery_report_id"] == report_id
+    assert body["run"]["report"]["status"] == status
+    assert body["run"]["report"] == _observational_model_report(status, discovery).to_dict()
+    assert len(calls) == 1 and calls[0][0].equals(data) and calls[0][1] == discovery and calls[0][2] == spec
+    listed = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs").json()["runs"]
+    assert listed == [{"kind": "OBSERVATIONAL_SIMULATION", "run": body["run"]}]
+    detail = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs/{body['run_id']}")
+    assert detail.status_code == 200
+    assert detail.json() == {"kind": "OBSERVATIONAL_SIMULATION", "run": body["run"]}
+    if status != "SIMULATED":
+        assert body["run"]["report"]["baseline_outcome"] is None
+        assert body["run"]["report"]["estimated_difference"] is None
+
+
+def test_prediction_request_cannot_override_provider_or_graph(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    dataset_id, data, spec = _registered_dataset()
+    investigation_id = _create(client, dataset_id)
+    report_id, _ = _register_observational_report(dataset_id, data, spec)
+    attached = client.put(f"/api/workflow-investigations/{investigation_id}/graph", json={
+        "actor": "user", "reference": {"kind": "OBSERVATIONAL_DISCOVERY", "report_id": report_id},
+    })
+    assert attached.status_code == 200
+    calls = []
+    monkeypatch.setattr(
+        server.FittedDAGSimulationProvider, "simulate",
+        lambda self, *args, **kwargs: (calls.append("observational") or _observational_model_report("ABSTAINED", args[1])),
+    )
+    malformed_provider = client.post(f"/api/workflow-investigations/{investigation_id}/prediction-runs", json={
+        "provider": "ENGINEER_DECLARED", "treatment": "input", "outcome": "outcome",
+        "baseline_value": 0.0, "target_value": 1.0,
+    })
+    assert malformed_provider.status_code == 422
+    graph_override = client.post(f"/api/workflow-investigations/{investigation_id}/prediction-runs", json={
+        "graph_id": "some_other_graph", "treatment": "input", "outcome": "outcome",
+        "baseline_value": 0.0, "target_value": 1.0,
+    })
+    assert graph_override.status_code == 422
+    assert calls == []
+
+
+def test_mixed_run_listing_and_type_specific_reconciliation_do_not_rerun_prediction(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    dataset_id, data, spec = _registered_dataset()
+    investigation_id = _create(client, dataset_id)
+    report_id, discovery = _register_observational_report(dataset_id, data, spec)
+    assert client.put(f"/api/workflow-investigations/{investigation_id}/graph", json={
+        "actor": "user", "reference": {"kind": "OBSERVATIONAL_DISCOVERY", "report_id": report_id},
+    }).status_code == 200
+    provider_calls = []
+    monkeypatch.setattr(
+        server.FittedDAGSimulationProvider, "simulate",
+        lambda self, *args, **kwargs: (provider_calls.append("observational") or _observational_model_report("ABSTAINED", discovery)),
+    )
+    event_store = server.app.state.investigation_store
+    original_append = event_store.append_event
+
+    def fail_observational_event(event):
+        if event.event_type == "OBSERVATIONAL_SIMULATION_RUN_RECORDED":
+            raise InvestigationStoreError("temporary event write failure")
+        return original_append(event)
+
+    monkeypatch.setattr(event_store, "append_event", fail_observational_event)
+    partial = client.post(f"/api/workflow-investigations/{investigation_id}/prediction-runs", json={
+        "treatment": "input", "outcome": "outcome", "baseline_value": 0.0, "target_value": 1.0,
+    })
+    assert partial.status_code == 202, partial.text
+    run_id = partial.json()["run_id"]
+    monkeypatch.setattr(event_store, "append_event", original_append)
+    monkeypatch.setattr(server.FittedDAGSimulationProvider, "simulate", lambda *_args, **_kwargs: (_ for _ in ()).throw(AssertionError("reconcile must not rerun")))
+    reconciled = client.post(
+        f"/api/workflow-investigations/{investigation_id}/prediction-runs/{run_id}/reconcile", json={"actor": "user"}
+    )
+    assert reconciled.status_code == 200 and reconciled.json()["kind"] == "OBSERVATIONAL_SIMULATION"
+    assert provider_calls == ["observational"]
+
+    # Replace the selected origin and add an engineer-declared run to exercise a mixed history.
+    graph = _register_graph(client, dataset_id)
+    assert client.put(f"/api/workflow-investigations/{investigation_id}/graph", json={
+        "actor": "user", "reference": {"kind": "ENGINEER_DECLARED", "graph_id": graph["graph_id"]},
+    }).status_code == 200
+    monkeypatch.setattr(server.EngineerDeclaredDAGSimulationProvider, "simulate", lambda self, graph_arg, registry, **kwargs: _report("ABSTAINED", dataset_id, data, spec, graph))
+    engineer = client.post(f"/api/workflow-investigations/{investigation_id}/prediction-runs", json={
+        "treatment": "input", "outcome": "outcome", "baseline_value": 0.0, "target_value": 1.0,
+    })
+    assert engineer.status_code == 201 and engineer.json()["kind"] == "ENGINEER_DECLARED_CONDITIONAL"
+    runs = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs").json()["runs"]
+    assert {item["kind"] for item in runs} == {"OBSERVATIONAL_SIMULATION", "ENGINEER_DECLARED_CONDITIONAL"}
+    assert len(runs) == 2
+    for item in runs:
+        detail = client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs/{item['run']['run_id']}")
+        assert detail.status_code == 200 and detail.json() == item
+    other_investigation = _create(client, dataset_id)
+    assert client.get(
+        f"/api/workflow-investigations/{other_investigation}/prediction-runs/{run_id}"
+    ).status_code == 409
+    assert client.post(
+        f"/api/workflow-investigations/{other_investigation}/prediction-runs/{run_id}/reconcile",
+        json={"actor": "user"},
+    ).status_code == 409
+
+
+def test_graph_attachment_requires_reference_wrapper(client: TestClient) -> None:
+    dataset_id, _, _ = _registered_dataset()
+    investigation_id = _create(client, dataset_id)
+    flattened = client.put(f"/api/workflow-investigations/{investigation_id}/graph", json={
+        "actor": "user", "kind": "OBSERVATIONAL_DISCOVERY", "report_id": "unknown_report",
+    })
+    assert flattened.status_code == 422
 

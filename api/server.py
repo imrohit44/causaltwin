@@ -58,7 +58,7 @@ from causaltwin.specification import (
 )
 from causaltwin.snapshot_store import SQLiteGraphSnapshotStore, SnapshotStoreError
 from causaltwin.dataset_store import DatasetStoreError, SQLiteDatasetStore
-from causaltwin.investigation import EngineerDeclaredGraphReference
+from causaltwin.investigation import EngineerDeclaredGraphReference, ObservationalGraphReference
 from causaltwin.investigation_store import InvestigationStore, InvestigationStoreError
 from causaltwin.prediction_run_store import PredictionRunStore, PredictionRunStoreError
 from causaltwin.observational_run_store import ObservationalSimulationRunStore
@@ -951,27 +951,42 @@ def create_workflow_prediction_run(
         if investigation is None:
             raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
         selected = investigation.selected_graph
-        if not isinstance(selected, EngineerDeclaredGraphReference):
-            raise HTTPException(409, detail={"code": "engineer_graph_required", "message": "Attach an engineer-declared graph before requesting a conditional prediction."})
-        graph = request.app.state.engineer_graph_store.get(selected.graph_id)
-        if graph is None:
-            raise HTTPException(404, detail={"code": "engineer_graph_not_found", "message": "The attached engineer-declared graph was not found."})
-        provider = EngineerDeclaredDAGSimulationProvider()
-        report = provider.simulate(
-            graph, request.app.state.session_registry, treatment=payload.treatment, outcome=payload.outcome,
-            baseline_value=float(payload.baseline_value), target_value=float(payload.target_value),
-            single_regime_confirmed=payload.single_regime_confirmed,
-            temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
-        )
-        result = service.record_conditional_prediction_run(
-            investigation_id, report, actor="user", source="api",
-        )
+        if isinstance(selected, ObservationalGraphReference):
+            data, specification, discovery_report, _resolved_reference = service.resolve_observational_simulation_context(investigation_id)
+            report = FittedDAGSimulationProvider().simulate(
+                data, discovery_report, specification,
+                treatment=payload.treatment, outcome=payload.outcome,
+                baseline_value=float(payload.baseline_value), target_value=float(payload.target_value),
+                single_regime_confirmed=payload.single_regime_confirmed,
+                temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+            )
+            result = service.record_observational_simulation_run(
+                investigation_id, report, actor="user", source="api",
+            )
+            kind = "OBSERVATIONAL_SIMULATION"
+        elif isinstance(selected, EngineerDeclaredGraphReference):
+            graph = request.app.state.engineer_graph_store.get(selected.graph_id)
+            if graph is None:
+                raise HTTPException(404, detail={"code": "engineer_graph_not_found", "message": "The attached engineer-declared graph was not found."})
+            report = EngineerDeclaredDAGSimulationProvider().simulate(
+                graph, request.app.state.session_registry, treatment=payload.treatment, outcome=payload.outcome,
+                baseline_value=float(payload.baseline_value), target_value=float(payload.target_value),
+                single_regime_confirmed=payload.single_regime_confirmed,
+                temporal_continuity_confirmed=payload.temporal_continuity_confirmed,
+            )
+            result = service.record_conditional_prediction_run(
+                investigation_id, report, actor="user", source="api",
+            )
+            kind = "ENGINEER_DECLARED_CONDITIONAL"
+        else:
+            raise HTTPException(409, detail={"code": "graph_required", "message": "Attach an observational or engineer-declared graph before requesting a prediction."})
         status_code = 201 if result.status == "RECORDED" else 202
         body = {
+            "kind": kind,
             "recording_status": result.status,
             "run_id": result.run.run_id,
             "investigation_id": investigation_id,
-            "report_status": result.run.report["status"],
+            "report_status": result.run.status if kind == "OBSERVATIONAL_SIMULATION" else result.run.report["status"],
             "report_fingerprint": result.run.report_fingerprint,
             "run": result.run.to_dict(),
             "reconciliation_required": result.reconciliation_required,
@@ -989,8 +1004,8 @@ def create_workflow_prediction_run(
 @app.get("/api/workflow-investigations/{investigation_id}/prediction-runs")
 def list_workflow_prediction_runs(investigation_id: str, request: Request) -> dict[str, Any]:
     try:
-        runs = _workflow_service(request).list_prediction_runs(investigation_id)
-        return {"investigation_id": investigation_id, "runs": [run.to_dict() for run in runs]}
+        runs = _workflow_service(request).list_all_prediction_runs(investigation_id)
+        return {"investigation_id": investigation_id, "runs": [{"kind": kind, "run": run.to_dict()} for kind, run in runs]}
     except Exception as exc:
         raise _workflow_error(exc) from exc
 
@@ -998,15 +1013,11 @@ def list_workflow_prediction_runs(investigation_id: str, request: Request) -> di
 @app.get("/api/workflow-investigations/{investigation_id}/prediction-runs/{run_id}")
 def get_workflow_prediction_run(investigation_id: str, run_id: str, request: Request) -> dict[str, Any]:
     try:
-        service = _workflow_service(request)
-        if service.get(investigation_id) is None:
-            raise HTTPException(404, detail={"code": "investigation_not_found", "message": "Investigation was not found."})
-        run = service.get_prediction_run(run_id)
-        if run is None:
+        resolved = _workflow_service(request).get_investigation_prediction_run(investigation_id, run_id)
+        if resolved is None:
             raise HTTPException(404, detail={"code": "prediction_run_not_found", "message": "Prediction run was not found."})
-        if run.investigation_id != investigation_id:
-            raise HTTPException(409, detail={"code": "prediction_run_ownership_conflict", "message": "Prediction run belongs to another investigation."})
-        return {"run": run.to_dict()}
+        kind, run = resolved
+        return {"kind": kind, "run": run.to_dict()}
     except HTTPException:
         raise
     except Exception as exc:
@@ -1018,13 +1029,15 @@ def reconcile_workflow_prediction_run(
     investigation_id: str, run_id: str, payload: WorkflowReconcileRequest, request: Request
 ) -> JSONResponse:
     try:
-        result = _workflow_service(request).reconcile_prediction_run(
-            run_id, investigation_id=investigation_id, actor=payload.actor, source="api",
+        kind, result = _workflow_service(request).reconcile_investigation_prediction_run(
+            investigation_id, run_id, actor=payload.actor, source="api",
         )
         status_code = 200 if result.status == "RECORDED" else 202
         return JSONResponse(status_code=status_code, content={
+            "kind": kind,
             "recording_status": result.status, "run_id": result.run.run_id,
-            "investigation_id": investigation_id, "report_status": result.run.report["status"],
+            "investigation_id": investigation_id,
+            "report_status": result.run.status if kind == "OBSERVATIONAL_SIMULATION" else result.run.report["status"],
             "report_fingerprint": result.run.report_fingerprint,
             "reconciliation_required": result.reconciliation_required, "message": result.message,
         })

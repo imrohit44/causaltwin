@@ -1243,6 +1243,64 @@ class InvestigationOrchestrator:
         except PredictionRunStoreError as exc:
             raise InvestigationServiceError("Conditional prediction runs could not be listed safely.") from exc
 
+    def list_all_prediction_runs(self, investigation_id: str) -> tuple[tuple[str, Any], ...]:
+        """List both native run types with an explicit evidence discriminator."""
+        if self.investigation_store.get(investigation_id) is None:
+            raise InvestigationNotFoundError(f"Unknown investigation {investigation_id!r}.")
+        conditional = self.list_prediction_runs(investigation_id)
+        observational = self.list_observational_simulation_runs(investigation_id)
+        items = [("ENGINEER_DECLARED_CONDITIONAL", run) for run in conditional]
+        items.extend(("OBSERVATIONAL_SIMULATION", run) for run in observational)
+        items.sort(key=lambda item: (
+            item[1].investigation_revision, item[1].created_at, item[1].run_id, item[0]
+        ))
+        return tuple(items)
+
+    def get_investigation_prediction_run(
+        self, investigation_id: str, run_id: str
+    ) -> tuple[str, ConditionalPredictionRun | ObservationalSimulationRun] | None:
+        """Retrieve a run of either type while enforcing investigation ownership."""
+        if self.investigation_store.get(investigation_id) is None:
+            raise InvestigationNotFoundError(f"Unknown investigation {investigation_id!r}.")
+        conditional = self.get_prediction_run(run_id)
+        observational = self.get_observational_simulation_run(run_id)
+        if conditional is not None:
+            kind, run = "ENGINEER_DECLARED_CONDITIONAL", conditional
+        elif observational is not None:
+            kind, run = "OBSERVATIONAL_SIMULATION", observational
+        else:
+            return None
+        if run.investigation_id != investigation_id:
+            raise InvestigationStateConflictError("Prediction run belongs to another investigation.")
+        return kind, run
+
+    def reconcile_investigation_prediction_run(
+        self,
+        investigation_id: str,
+        run_id: str,
+        *,
+        actor: str,
+        source: str,
+        provenance: Mapping[str, Any] | None = None,
+        now: datetime | None = None,
+    ) -> tuple[str, PredictionRunRecordingResult | ObservationalSimulationRecordingResult]:
+        """Reconcile an existing run through its own type-specific path."""
+        resolved = self.get_investigation_prediction_run(investigation_id, run_id)
+        if resolved is None:
+            raise InvestigationNotFoundError(f"Unknown prediction run {run_id!r}.")
+        kind, _run = resolved
+        if kind == "OBSERVATIONAL_SIMULATION":
+            result = self.reconcile_observational_simulation_run(
+                run_id, investigation_id=investigation_id, actor=actor, source=source,
+                provenance=provenance, now=now,
+            )
+        else:
+            result = self.reconcile_prediction_run(
+                run_id, investigation_id=investigation_id, actor=actor, source=source,
+                provenance=provenance, now=now,
+            )
+        return kind, result
+
     def _require_observational_run_store(self) -> ObservationalSimulationRunStore:
         if self.observational_run_store is None:
             raise InvestigationServiceError("Observational simulation run persistence is not configured.")
@@ -1350,6 +1408,38 @@ class InvestigationOrchestrator:
         discovery_payload, discovery_edges = self._resolve_observational_discovery(investigation, selected)
         self._validate_observational_report_graph(report, discovery_payload, discovery_edges)
         return investigation, selected, discovery_payload, discovery_edges
+
+    def resolve_observational_simulation_context(
+        self, investigation_id: str
+    ) -> tuple[Any, DatasetSpecification, Any, ObservationalGraphReference]:
+        """Resolve current measurement data and the exact attached discovery report.
+
+        This is the server-side input boundary for the observational provider;
+        clients cannot choose a report, dataset, or graph at prediction time.
+        """
+        investigation = self._get_current(investigation_id)
+        selected = investigation.selected_graph
+        if not isinstance(selected, ObservationalGraphReference):
+            raise InvestigationReferenceError("Observational simulation requires an attached observational discovery graph.")
+        data, specification, fingerprint = self._resolve_dataset(investigation.dataset_id)
+        self._require_investigation_lineage(investigation, specification, fingerprint)
+        try:
+            report = self.registry.get_report(selected.report_id, dataset_id=selected.dataset_id)
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown discovery report {selected.report_id!r}.") from exc
+        except ValueError as exc:
+            raise InvestigationLineageError("The discovery report belongs to another dataset.") from exc
+        if report.status != "SUCCESS":
+            raise InvestigationReferenceError("Observational prediction requires a successful discovery report.")
+        self._resolve_observational_discovery(investigation, selected)
+        if selected.snapshot_id is not None:
+            if self.snapshot_store is None:
+                raise InvestigationReferenceError("Snapshot storage is unavailable for the selected graph reference.")
+            snapshot = self.snapshot_store.get(selected.dataset_id, selected.snapshot_id)
+            snapshot_report = snapshot.get("discovery_report") if snapshot else None
+            if not isinstance(snapshot_report, Mapping) or dict(snapshot_report) != report.to_dict():
+                raise InvestigationLineageError("The snapshot's discovery report differs from the registered report.")
+        return data, specification, report, selected
 
     @staticmethod
     def _same_observational_run(
