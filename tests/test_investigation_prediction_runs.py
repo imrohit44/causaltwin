@@ -15,9 +15,10 @@ from causaltwin.investigation_service import (
     InvestigationNotFoundError,
     InvestigationOrchestrator,
     InvestigationReferenceError,
+    InvestigationStateConflictError,
     PredictionRunRecordingResult,
 )
-from causaltwin.investigation_store import InvestigationStore
+from causaltwin.investigation_store import InvestigationStore, InvestigationStoreError
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.prediction_run_store import PredictionRunStore
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport, PredictionReason
@@ -226,3 +227,68 @@ def test_retry_handles_event_commit_with_lost_acknowledgement(tmp_path, monkeypa
     assert reconciled.event.event_id == "prediction_event_lost_ack_run"
     assert len(runs.list_by_investigation(investigation.investigation_id)) == 1
     assert sum(event.event_type == "CONDITIONAL_PREDICTION_RUN_RECORDED" for event in service.get_history(investigation.investigation_id)) == 1
+
+
+def _persist_partial_run(service, investigation_store, graph, investigation, run_id: str) -> None:
+    original_append = investigation_store.append_event
+    investigation_store.append_event = lambda event: (_ for _ in ()).throw(InvestigationStoreError("temporary write failure"))
+    try:
+        result = service.record_conditional_prediction_run(
+            investigation.investigation_id, _report(graph, "ABSTAINED"),
+            actor="system", source="test", run_id=run_id,
+        )
+    finally:
+        investigation_store.append_event = original_append
+    assert result.status == "PARTIAL_FAILURE"
+    assert result.run.run_id == run_id
+
+
+def test_reconciliation_propagates_stale_dataset_and_graph_lineage(tmp_path, monkeypatch):
+    registry, service, investigations, graphs, runs, _data, _spec, graph, investigation = _setup(tmp_path)
+    _persist_partial_run(service, investigations, graph, investigation, "stale_dataset_run")
+    original_dataset = registry.get_dataset
+    monkeypatch.setattr(
+        registry, "get_dataset",
+        lambda dataset_id: original_dataset(dataset_id).assign(outcome=lambda frame: frame.outcome + 1),
+    )
+    with pytest.raises(InvestigationLineageError):
+        service.reconcile_prediction_run(
+            "stale_dataset_run", investigation_id=investigation.investigation_id,
+            actor="system", source="retry",
+        )
+    assert runs.get("stale_dataset_run") is not None
+    monkeypatch.setattr(registry, "get_dataset", original_dataset)
+
+    _persist_partial_run(service, investigations, graph, investigation, "stale_graph_run")
+    changed_graph = EngineerDeclaredDAG(
+        graph_id=graph.graph_id, version="changed", dataset_id=graph.dataset_id,
+        variables=graph.variables, edges=graph.edges, dataset_fingerprint=graph.dataset_fingerprint,
+        specification_identifier=graph.specification_identifier,
+        specification_version=graph.specification_version, author=graph.author,
+        source_reference="changed-reference", declared_at=graph.declared_at,
+        assumptions=graph.assumptions,
+    )
+    original_graph_get = graphs.get
+    monkeypatch.setattr(graphs, "get", lambda graph_id: changed_graph)
+    with pytest.raises(InvestigationLineageError):
+        service.reconcile_prediction_run(
+            "stale_graph_run", investigation_id=investigation.investigation_id,
+            actor="system", source="retry",
+        )
+    assert runs.get("stale_graph_run") is not None
+    monkeypatch.setattr(graphs, "get", original_graph_get)
+
+
+def test_reconciliation_rejects_wrong_owner_and_missing_records(tmp_path):
+    _registry, service, _investigations, graphs, _runs, _data, _spec, graph, investigation = _setup(tmp_path)
+    result = service.record_conditional_prediction_run(
+        investigation.investigation_id, _report(graph, "ABSTAINED"),
+        actor="system", source="test", run_id="owner_run",
+    )
+    assert result.status == "RECORDED"
+    with pytest.raises(InvestigationStateConflictError):
+        service.reconcile_prediction_run(
+            "owner_run", investigation_id="inv_other", actor="system", source="retry",
+        )
+    with pytest.raises(InvestigationNotFoundError):
+        service.reconcile_prediction_run("missing_run", actor="system", source="retry")

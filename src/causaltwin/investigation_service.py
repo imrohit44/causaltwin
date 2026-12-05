@@ -25,7 +25,12 @@ from causaltwin.investigation import (
     ObservationalGraphReference,
     VariableMapping,
 )
-from causaltwin.investigation_store import InvestigationStore
+from causaltwin.investigation_store import (
+    DuplicateInvestigationEventError,
+    InvestigationRevisionError,
+    InvestigationStore,
+    InvestigationStoreError,
+)
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport
 from causaltwin.prediction_run_store import (
@@ -1060,73 +1065,113 @@ class InvestigationOrchestrator:
         provenance: Mapping[str, Any] | None,
         now: datetime | None,
     ) -> PredictionRunRecordingResult:
+        # Validate all durable references before entering the retryable write
+        # boundary. Permanent lineage/state errors must never look like a
+        # transient event-store outage.
+        investigation = self._get_current(run.investigation_id)
+        selected = investigation.selected_graph
+        if not isinstance(selected, EngineerDeclaredGraphReference):
+            raise InvestigationReferenceError("The run requires its engineer-declared graph to remain selected.")
+        if not self._same_run_result(
+            run,
+            investigation=investigation,
+            selected=selected,
+            report_fingerprint=run.report_fingerprint,
+        ):
+            raise InvestigationLineageError("Prediction run lineage no longer matches the current investigation graph and dataset.")
+        self._validate_graph_reference(investigation, selected)
+
         try:
-            investigation = self._get_current(run.investigation_id)
-            selected = investigation.selected_graph
-            if not isinstance(selected, EngineerDeclaredGraphReference):
-                raise InvestigationReferenceError("The run requires its engineer-declared graph to remain selected.")
-            if not self._same_run_result(
-                run,
-                investigation=investigation,
-                selected=selected,
-                report_fingerprint=run.report_fingerprint,
-            ):
-                raise InvestigationLineageError("Prediction run lineage no longer matches the current investigation graph and dataset.")
-            self._validate_graph_reference(investigation, selected)
+            history = self.investigation_store.get_history(run.investigation_id)
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+        matching_events = [
+            event for event in history
+            if event.event_type == "CONDITIONAL_PREDICTION_RUN_RECORDED"
+            and event.payload.get("run_id") == run.run_id
+        ]
+        if matching_events:
+            return self._validate_prediction_run_event(matching_events[0], run)
 
-            matching_events = [
-                event for event in self.investigation_store.get_history(run.investigation_id)
-                if event.event_type == "CONDITIONAL_PREDICTION_RUN_RECORDED"
-                and event.payload.get("run_id") == run.run_id
-            ]
-            if matching_events:
-                event = matching_events[0]
-                if event.payload.get("report_fingerprint") != run.report_fingerprint or event.payload.get("status") != run.report.get("status"):
-                    raise InvestigationReferenceError("An existing prediction-run event conflicts with the persisted report.")
-                return PredictionRunRecordingResult("RECORDED", run, event, False)
-
-            event = self._event(
-                investigation,
-                "CONDITIONAL_PREDICTION_RUN_RECORDED",
-                actor=actor,
-                source=source,
-                payload={
-                    "run_id": run.run_id,
-                    "run_investigation_revision": run.investigation_revision,
-                    "status": run.report["status"],
-                    "report_fingerprint": run.report_fingerprint,
-                    "evidence_classification": run.report["evidence_classification"],
-                    "actual_intervention_executed": False,
-                    "formal_identification_claimed": False,
-                },
-                provenance={
-                    **dict(provenance or {}),
-                    "dataset_id": run.dataset_id,
-                    "dataset_fingerprint": run.dataset_fingerprint,
-                    "specification_id": run.specification_id,
-                    "specification_version": run.specification_version,
-                    "graph_id": run.graph_id,
-                    "graph_version": run.graph_version,
-                    "graph_fingerprint": run.graph_fingerprint,
-                },
-                timestamp=self._now(now),
-                event_id=f"prediction_event_{run.run_id}",
-            )
+        event = self._event(
+            investigation,
+            "CONDITIONAL_PREDICTION_RUN_RECORDED",
+            actor=actor,
+            source=source,
+            payload={
+                "run_id": run.run_id,
+                "run_investigation_revision": run.investigation_revision,
+                "status": run.report["status"],
+                "report_fingerprint": run.report_fingerprint,
+                "evidence_classification": run.report["evidence_classification"],
+                "actual_intervention_executed": False,
+                "formal_identification_claimed": False,
+            },
+            provenance={
+                **dict(provenance or {}),
+                "dataset_id": run.dataset_id,
+                "dataset_fingerprint": run.dataset_fingerprint,
+                "specification_id": run.specification_id,
+                "specification_version": run.specification_version,
+                "graph_id": run.graph_id,
+                "graph_version": run.graph_version,
+                "graph_fingerprint": run.graph_fingerprint,
+            },
+            timestamp=self._now(now),
+            event_id=f"prediction_event_{run.run_id}",
+        )
+        try:
             self.investigation_store.append_event(event)
-            return PredictionRunRecordingResult("RECORDED", run, event, False)
-        except Exception as exc:
-            # The run is already durable. Preserve it and return its ID so the
-            # caller can retry through reconcile_prediction_run().
-            return PredictionRunRecordingResult(
-                status="PARTIAL_FAILURE",
-                run=run,
-                event=None,
-                reconciliation_required=True,
-                message=(
-                    "Prediction run is persisted, but its investigation event was not confirmed "
-                    f"({type(exc).__name__}). Retry reconciliation with run_id={run.run_id}."
-                ),
-            )
+        except DuplicateInvestigationEventError:
+            # Concurrent idempotent reconcilers may race after both observed
+            # no event. Confirm that the existing event is exactly this run.
+            try:
+                history = self.investigation_store.get_history(run.investigation_id)
+            except InvestigationStoreError as exc:
+                return self._partial_prediction_event_failure(run, exc)
+            except KeyError as exc:
+                raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+            matching = next((item for item in history if item.event_id == event.event_id), None)
+            if matching is not None:
+                return self._validate_prediction_run_event(matching, run)
+            raise InvestigationReferenceError("The deterministic prediction event ID conflicts with another event.")
+        except InvestigationRevisionError as exc:
+            raise InvestigationStateConflictError("Investigation changed while the prediction event was being appended.") from exc
+        except KeyError as exc:
+            raise InvestigationNotFoundError(f"Unknown investigation {run.investigation_id!r}.") from exc
+        except (InvestigationStoreError, OSError) as exc:
+            return self._partial_prediction_event_failure(run, exc)
+        return PredictionRunRecordingResult("RECORDED", run, event, False)
+
+    @staticmethod
+    def _validate_prediction_run_event(
+        event: InvestigationEvent, run: ConditionalPredictionRun
+    ) -> PredictionRunRecordingResult:
+        if (
+            event.event_type != "CONDITIONAL_PREDICTION_RUN_RECORDED"
+            or event.payload.get("run_id") != run.run_id
+            or event.payload.get("report_fingerprint") != run.report_fingerprint
+            or event.payload.get("status") != run.report.get("status")
+            or event.investigation_id != run.investigation_id
+        ):
+            raise InvestigationReferenceError("An existing prediction-run event conflicts with the persisted report.")
+        return PredictionRunRecordingResult("RECORDED", run, event, False)
+
+    @staticmethod
+    def _partial_prediction_event_failure(
+        run: ConditionalPredictionRun, exc: Exception
+    ) -> PredictionRunRecordingResult:
+        """Keep the durable run and expose only retryable event-store failures as partial."""
+        return PredictionRunRecordingResult(
+            status="PARTIAL_FAILURE",
+            run=run,
+            event=None,
+            reconciliation_required=True,
+            message=(
+                "Prediction run is persisted, but its investigation event could not be confirmed "
+                f"({type(exc).__name__}). Retry reconciliation with run_id={run.run_id}."
+            ),
+        )
 
     def reconcile_prediction_run(
         self,

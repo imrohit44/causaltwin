@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import datetime, timezone
 
 import numpy as np
@@ -14,6 +15,7 @@ from fastapi.testclient import TestClient
 from api import server
 from causaltwin._fingerprints import compute_dataset_fingerprint
 from causaltwin.discovery.models import DiscoveryReport
+from causaltwin.investigation_store import InvestigationStoreError
 from causaltwin.mcp.session import SessionRegistry
 from causaltwin.simulation.conditional_prediction import ConditionalPredictionReport, PredictionReason
 from causaltwin.specification import DatasetSpecification, VariableSpecification, VariableValidation
@@ -263,7 +265,7 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
 
     def fail_prediction_event(event):
         if event.event_type == "CONDITIONAL_PREDICTION_RUN_RECORDED":
-            raise RuntimeError("injected event outage")
+            raise InvestigationStoreError("injected event-store write failure")
         return original_append(event)
 
     monkeypatch.setattr(store, "append_event", fail_prediction_event)
@@ -275,12 +277,56 @@ def test_graph_attachment_and_conditional_runs_statuses_retrieval_ownership_and_
     partial_body = partial.json()
     assert partial_body["reconciliation_required"] is True
     monkeypatch.setattr(store, "append_event", original_append)
+
+    registry = server.app.state.session_registry
+    original_dataset_get = registry.get_dataset
+    monkeypatch.setattr(
+        registry, "get_dataset",
+        lambda requested_id: original_dataset_get(requested_id).assign(outcome=lambda frame: frame.outcome + 1),
+    )
+    stale_dataset = client.post(
+        f"/api/workflow-investigations/{investigation_id}/prediction-runs/{partial_body['run_id']}/reconcile",
+        json={"actor": "reviewer"},
+    )
+    assert stale_dataset.status_code == 409
+    monkeypatch.setattr(registry, "get_dataset", original_dataset_get)
+
+    graph_store = server.app.state.engineer_graph_store
+    original_graph_get = graph_store.get
+    stored_graph = original_graph_get("workflow_declared_graph")
+    monkeypatch.setattr(graph_store, "get", lambda graph_id: replace(stored_graph, version="mismatched"))
+    stale_graph = client.post(
+        f"/api/workflow-investigations/{investigation_id}/prediction-runs/{partial_body['run_id']}/reconcile",
+        json={"actor": "reviewer"},
+    )
+    assert stale_graph.status_code == 409
+    monkeypatch.setattr(graph_store, "get", original_graph_get)
+
     reconciled = client.post(
         f"/api/workflow-investigations/{investigation_id}/prediction-runs/{partial_body['run_id']}/reconcile",
         json={"actor": "reviewer"},
     )
     assert reconciled.status_code == 200, reconciled.text
     assert reconciled.json()["recording_status"] == "RECORDED"
+
+    assert client.get(f"/api/workflow-investigations/{investigation_id}/prediction-runs/missing_run").status_code == 404
+    assert client.post(f"/api/workflow-investigations/inv_missing/prediction-runs/missing_run/reconcile", json={"actor": "reviewer"}).status_code == 404
+
+    # An unexpected programming/runtime error is not a retryable persistence
+    # outage and must not be mislabeled as a 202 reconciliation response.
+    unexpected_investigation = _create(client, dataset_id)
+    _attach_graph(client, unexpected_investigation)
+
+    def fail_unexpectedly(_event):
+        raise RuntimeError("private implementation detail")
+
+    monkeypatch.setattr(store, "append_event", fail_unexpectedly)
+    unexpected = client.post(
+        f"/api/workflow-investigations/{unexpected_investigation}/prediction-runs",
+        json={"treatment": "input", "outcome": "outcome", "baseline_value": 0.0, "target_value": 1.0},
+    )
+    assert unexpected.status_code == 500
+    assert "private implementation detail" not in unexpected.text
 
 
 def test_unknown_records_and_invalid_graph_attachment_are_mapped(client: TestClient) -> None:
