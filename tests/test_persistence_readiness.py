@@ -4,6 +4,7 @@ from fastapi.testclient import TestClient
 
 from api.server import app
 from causaltwin.mcp.session import SessionRegistry
+from causaltwin.storage_config import RENDER_SQLITE_PATH_VARIABLES
 
 
 def test_health_is_liveness_and_readiness_checks_all_persistent_databases(tmp_path, monkeypatch):
@@ -30,3 +31,34 @@ def test_health_is_liveness_and_readiness_checks_all_persistent_databases(tmp_pa
         unavailable = client.get("/api/ready")
         assert unavailable.status_code == 503
         assert unavailable.json()["persistence"] == "unavailable"
+
+
+def test_render_ephemeral_opt_in_reports_non_durable_readiness(tmp_path, monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv("CAUSALTWIN_ALLOW_EPHEMERAL_SQLITE", "true")
+    for variable in RENDER_SQLITE_PATH_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+    ephemeral_directory = tmp_path / "temporary" / "causaltwin"
+    monkeypatch.setattr(
+        "causaltwin.storage_config.RENDER_EPHEMERAL_SQLITE_DIRECTORY",
+        ephemeral_directory,
+    )
+    monkeypatch.setattr(
+        "causaltwin.storage_config.os.path.ismount",
+        lambda _path: False,
+    )
+    app.state.session_registry = SessionRegistry()
+
+    with TestClient(app) as client:
+        response = client.get("/api/ready")
+        assert response.status_code == 200
+        assert response.json() == {"status": "ready", "persistence": "ephemeral"}
+        paths = [
+            app.state.dataset_store.path,
+            app.state.graph_snapshot_store.path,
+            app.state.engineer_graph_store.path,
+            app.state.investigation_store.path,
+            app.state.prediction_run_store.path,
+        ]
+        assert len({path.resolve() for path in paths}) == 5
+        assert all(path.resolve().parent == ephemeral_directory.resolve() for path in paths)

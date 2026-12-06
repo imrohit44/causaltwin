@@ -14,6 +14,7 @@ from causaltwin.snapshot_store import default_snapshot_database_path
 from causaltwin.storage_config import (
     PersistentStorageConfigurationError,
     RENDER_SQLITE_PATH_VARIABLES,
+    RENDER_EPHEMERAL_SQLITE_FLAG,
 )
 
 
@@ -116,3 +117,63 @@ def test_render_requires_the_persistent_mount_to_be_present(tmp_path, monkeypatc
         assert "not mounted" in str(exc)
     else:
         raise AssertionError("Render accepted an unmounted data directory")
+
+
+def _clear_render_database_paths(monkeypatch):
+    for variable in RENDER_SQLITE_PATH_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+
+
+def test_render_requires_explicit_ephemeral_opt_in_when_no_database_paths_exist(monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.delenv(RENDER_EPHEMERAL_SQLITE_FLAG, raising=False)
+    _clear_render_database_paths(monkeypatch)
+
+    try:
+        default_dataset_database_path()
+    except PersistentStorageConfigurationError as exc:
+        assert "CAUSALTWIN_DATASET_DB" in str(exc)
+        assert "CAUSALTWIN_PREDICTION_RUN_DB" in str(exc)
+    else:
+        raise AssertionError("Render accepted missing paths without explicit ephemeral opt-in")
+
+
+def test_render_ephemeral_opt_in_resolves_all_five_files_under_dedicated_temp_dir(tmp_path, monkeypatch):
+    monkeypatch.setenv("RENDER", "true")
+    monkeypatch.setenv(RENDER_EPHEMERAL_SQLITE_FLAG, "true")
+    _clear_render_database_paths(monkeypatch)
+    temporary_directory = tmp_path / "render-temp" / "causaltwin"
+    monkeypatch.setattr(
+        "causaltwin.storage_config.RENDER_EPHEMERAL_SQLITE_DIRECTORY",
+        temporary_directory,
+    )
+
+    getters = {
+        "CAUSALTWIN_DATASET_DB": default_dataset_database_path,
+        "CAUSALTWIN_GRAPH_SNAPSHOT_DB": default_snapshot_database_path,
+        "CAUSALTWIN_ENGINEER_GRAPH_DB": default_engineer_graph_database_path,
+        "CAUSALTWIN_INVESTIGATION_DB": default_investigation_database_path,
+        "CAUSALTWIN_PREDICTION_RUN_DB": default_prediction_run_database_path,
+    }
+    resolved = {variable: getter() for variable, getter in getters.items()}
+
+    assert temporary_directory.is_dir()
+    assert len(set(resolved.values())) == 5
+    assert all(path.parent == temporary_directory.resolve() for path in resolved.values())
+    assert {path.name for path in resolved.values()} == {
+        "datasets.sqlite3", "graph-snapshots.sqlite3", "engineer-graphs.sqlite3",
+        "investigations.sqlite3", "prediction-runs.sqlite3",
+    }
+
+
+def test_persistent_render_paths_take_precedence_when_fully_configured(tmp_path, monkeypatch):
+    mount = tmp_path / "persistent"
+    configured = _configure_render_storage(monkeypatch, mount)
+    monkeypatch.setenv(RENDER_EPHEMERAL_SQLITE_FLAG, "true")
+    monkeypatch.setattr("causaltwin.storage_config.RENDER_DATA_MOUNT", mount)
+
+    assert default_dataset_database_path() == configured["CAUSALTWIN_DATASET_DB"]
+    assert default_snapshot_database_path() == configured["CAUSALTWIN_GRAPH_SNAPSHOT_DB"]
+    assert default_engineer_graph_database_path() == configured["CAUSALTWIN_ENGINEER_GRAPH_DB"]
+    assert default_investigation_database_path() == configured["CAUSALTWIN_INVESTIGATION_DB"]
+    assert default_prediction_run_database_path() == configured["CAUSALTWIN_PREDICTION_RUN_DB"]

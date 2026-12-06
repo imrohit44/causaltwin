@@ -826,9 +826,26 @@ def readiness(request: Request) -> Any:
                 raise OSError("A required persistent database is unavailable.")
             with closing(sqlite3.connect(path, timeout=2)) as connection:
                 connection.execute("SELECT 1").fetchone()
+        persistence_mode = "ready"
         if os.environ.get("RENDER", "").strip().lower() == "true":
-            from causaltwin.storage_config import RENDER_DATA_MOUNT
-            if not RENDER_DATA_MOUNT.is_dir() or not os.path.ismount(str(RENDER_DATA_MOUNT)):
+            from causaltwin.storage_config import (
+                RENDER_DATA_MOUNT,
+                RENDER_EPHEMERAL_SQLITE_DIRECTORY,
+                render_ephemeral_sqlite_is_active,
+            )
+            if render_ephemeral_sqlite_is_active():
+                ephemeral_root = RENDER_EPHEMERAL_SQLITE_DIRECTORY.resolve()
+                for store in (
+                    request.app.state.dataset_store,
+                    request.app.state.graph_snapshot_store,
+                    request.app.state.engineer_graph_store,
+                    request.app.state.investigation_store,
+                    request.app.state.prediction_run_store,
+                ):
+                    if not Path(store.path).resolve().is_relative_to(ephemeral_root):
+                        raise OSError("A SQLite database is outside the configured ephemeral directory.")
+                persistence_mode = "ephemeral"
+            elif not RENDER_DATA_MOUNT.is_dir() or not os.path.ismount(str(RENDER_DATA_MOUNT)):
                 raise OSError("The configured persistent data mount is unavailable.")
     except (OSError, sqlite3.Error):
         return JSONResponse(
@@ -836,7 +853,7 @@ def readiness(request: Request) -> Any:
             content={"status": "not_ready", "persistence": "unavailable",
                      "message": "Required persistent storage is unavailable."},
         )
-    return {"status": "ready", "persistence": "ready"}
+    return {"status": "ready", "persistence": persistence_mode}
 
 
 @app.post("/api/workflow-investigations", status_code=201)
