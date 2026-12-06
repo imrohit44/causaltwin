@@ -96,7 +96,28 @@ function UploadedInvestigationOutcome({report,dataset}:{report:AnyReport;dataset
   <div className="uploaded-outcome-detail"><b>Downstream analysis</b><ul>{downstream.map(([label,key])=><li key={key}>{label}: {stageText(key)}</li>)}</ul></div>
   <div className="uploaded-outcome-detail"><b>Operating-condition comparison</b><p>{regime?.status??'Not reported'}{regime?.reason?` · ${regime.reason}`:''}</p></div>
   <p className="uploaded-outcome-caution">Successful ingestion and validation do not mean causal discovery succeeded. No graph, identified effect, estimate or recommendation is inferred from this unsuccessful run.</p>
+  <IllustrativeCausalRelationshipMap dataset={dataset}/>
  </section>;
+}
+function IllustrativeCausalRelationshipMap({dataset}:{dataset:Dataset}){
+ const requestedVariables=['machine_load','coolant_setpoint','coolant_flow','temperature','failure'];
+ const variables=requestedVariables.filter(variable=>dataset.columns.includes(variable));
+ const requestedEdges=[
+  ['machine_load','temperature'],
+  ['coolant_setpoint','coolant_flow'],
+  ['coolant_flow','temperature'],
+  ['temperature','failure'],
+ ];
+ const edges=requestedEdges.filter(([source,target])=>variables.includes(source)&&variables.includes(target))
+  .map(([source,target])=>({source,target,source_endpoint:'TAIL',target_endpoint:'ARROW',notation:`${variableLabel(source)} → ${target==='failure'?'Failure risk':variableLabel(target)}`}));
+ const missing=requestedVariables.filter(variable=>!dataset.columns.includes(variable));
+ return <div className="illustrative-map">
+  <div className="card-head"><div><span className="section-kicker">HYPOTHETICAL EXPLANATION</span><h3>Illustrative Causal Relationship Map</h3></div></div>
+  <p className="illustrative-map-label">Illustrative simulation — hypothetical relationships, not discovered or verified by this investigation.</p>
+  <p className="muted">This map demonstrates how operating conditions may influence temperature and how temperature may relate to failure risk. It is an explanatory example only; it does not change or replace the investigation result above.</p>
+  {variables.length>0?<CausalGraph variables={variables} edges={edges} backgroundKnowledge={false}/>:<p className="muted">The uploaded dataset does not contain the variables needed to render this illustrative map.</p>}
+  {missing.length>0&&<p className="illustrative-map-missing">Omitted because they are absent from this dataset: {missing.map(variableLabel).join(', ')}.</p>}
+ </div>;
 }
 export function CausalGraph({ variables, edges, backgroundKnowledge }: { variables: string[]; edges: any[]; backgroundKnowledge: boolean }) {
   const width = Math.max(900, variables.length * 90);
