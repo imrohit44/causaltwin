@@ -1,0 +1,163 @@
+export type ScenarioRegime = 'initial' | 'changed';
+export type ScenarioInputs = { machineLoad: number; coolantSetpoint: number; regime: ScenarioRegime };
+export type ScenarioNode = {
+  id: string; label: string; kind: 'observed' | 'latent'; unit: string;
+  x: number; y: number; role?: string;
+};
+export type ScenarioEdge = { source: string; target: string };
+export type ScenarioResult = {
+  machineLoad: number; coolantSetpoint: number; coolantFlow: number;
+  temperature: number; vibration: number; pressure: number;
+  internalStress: number; failureRisk: number;
+};
+
+/**
+ * A transparent frontend scenario model for interface exploration. Its values
+ * are assumptions for this screen, not measurements or causal-engine output.
+ */
+export const INVESTIGATION_SCENARIO_MODEL = {
+  title: 'Proposed Causal Model',
+  evidenceLabel: 'Illustrative scenario · not discovered from this dataset',
+  baseline: { machineLoad: 0.72, coolantSetpoint: 25, regime: 'initial' as const },
+  controls: {
+    machineLoad: { minimum: 0.1, maximum: 1, step: 0.01, unit: 'fraction' },
+    coolantSetpoint: { minimum: 5, maximum: 40, step: 0.5, unit: 'L/min' },
+  },
+  nodes: [
+    { id: 'machine_load', label: 'Machine Load', kind: 'observed', unit: 'fraction', x: 100, y: 80 },
+    { id: 'coolant_setpoint', label: 'Coolant Setpoint', kind: 'observed', unit: 'L/min', x: 100, y: 250 },
+    { id: 'coolant_flow', label: 'Coolant Flow', kind: 'observed', unit: 'L/min', x: 320, y: 250 },
+    { id: 'temperature', label: 'Temperature', kind: 'observed', unit: '°C', x: 530, y: 80 },
+    { id: 'vibration', label: 'Vibration', kind: 'observed', unit: 'mm/s RMS', x: 320, y: 80 },
+    { id: 'pressure', label: 'Pressure', kind: 'observed', unit: 'bar', x: 530, y: 250 },
+    { id: 'internal_stress', label: 'Internal Stress', kind: 'latent', unit: 'scenario index', x: 735, y: 150, role: 'Latent variable' },
+    { id: 'failure', label: 'Failure', kind: 'observed', unit: 'risk estimate', x: 930, y: 150, role: 'Outcome' },
+  ] satisfies ScenarioNode[],
+  edges: [
+    { source: 'machine_load', target: 'temperature' },
+    { source: 'machine_load', target: 'vibration' },
+    { source: 'coolant_setpoint', target: 'coolant_flow' },
+    { source: 'coolant_flow', target: 'temperature' },
+    { source: 'temperature', target: 'internal_stress' },
+    { source: 'vibration', target: 'internal_stress' },
+    { source: 'internal_stress', target: 'failure' },
+    { source: 'pressure', target: 'failure' },
+  ] satisfies ScenarioEdge[],
+  regimes: {
+    initial: { label: 'Initial operating conditions', coolingResponse: 17 },
+    changed: { label: 'Changed operating conditions', coolingResponse: 9 },
+  },
+  equations: {
+    temperatureBase: 40,
+    temperatureLoadEffect: 32,
+    vibrationBase: 0.4,
+    vibrationLoadEffect: 5.2,
+    pressureBase: 30,
+    pressureLoadEffect: 110,
+    stressLoadWeight: 0.5,
+    stressVibrationWeight: 0.28,
+    stressTemperatureWeight: 0.22,
+    failureRiskIntercept: -4.5,
+    failureStressWeight: 3,
+    failurePressureWeight: 1.2,
+  },
+  normalization: { temperatureMaximum: 115, vibrationMaximum: 8.5, pressureMaximum: 180 },
+  recommendation: {
+    loadReduction: 0.15,
+    title: 'Reduce machine load to mitigate elevated temperature and downstream failure risk.',
+    rationale: 'In this scenario model, machine load feeds the temperature and vibration calculations; both contribute to the latent stress scenario, which contributes to the failure-risk estimate.',
+  },
+  calculationNotes: [
+    'Temperature is calculated from a base value, normalized machine load, coolant setting, and the selected operating-condition assumption.',
+    'Vibration and pressure are calculated from normalized machine load.',
+    'The latent stress scenario combines normalized load, vibration, and temperature; the risk score then combines that value with pressure.',
+  ],
+  limitations: [
+    'This is an illustrative frontend scenario calculation, not an output from causal discovery or the backend simulation provider.',
+    'The scenario parameters have not been calibrated or validated against this uploaded dataset or a physical machine.',
+    'Risk values are not statistical estimates and include no confidence interval or quantified uncertainty.',
+    'The proposed graph is hypothetical and does not establish that these relationships hold in the real system.',
+  ],
+} as const;
+
+function clamp(value: number, minimum: number, maximum: number): number {
+  return Math.min(maximum, Math.max(minimum, value));
+}
+
+export function calculateScenario(inputs: ScenarioInputs): ScenarioResult {
+  const model = INVESTIGATION_SCENARIO_MODEL;
+  const loadRange = model.controls.machineLoad.maximum - model.controls.machineLoad.minimum;
+  const coolantRange = model.controls.coolantSetpoint.maximum - model.controls.coolantSetpoint.minimum;
+  const load = clamp(inputs.machineLoad, model.controls.machineLoad.minimum, model.controls.machineLoad.maximum);
+  const coolant = clamp(inputs.coolantSetpoint, model.controls.coolantSetpoint.minimum, model.controls.coolantSetpoint.maximum);
+  const loadNormalized = (load - model.controls.machineLoad.minimum) / loadRange;
+  const coolantNormalized = (coolant - model.controls.coolantSetpoint.minimum) / coolantRange;
+  const temperature = clamp(
+    model.equations.temperatureBase + model.equations.temperatureLoadEffect * loadNormalized
+      - model.regimes[inputs.regime].coolingResponse * coolantNormalized,
+    20,
+    model.normalization.temperatureMaximum,
+  );
+  const vibration = clamp(
+    model.equations.vibrationBase + model.equations.vibrationLoadEffect * loadNormalized,
+    0.1,
+    model.normalization.vibrationMaximum,
+  );
+  const pressure = clamp(
+    model.equations.pressureBase + model.equations.pressureLoadEffect * loadNormalized,
+    10,
+    model.normalization.pressureMaximum,
+  );
+  const internalStress = model.equations.stressLoadWeight * loadNormalized
+    + model.equations.stressVibrationWeight * vibration / model.normalization.vibrationMaximum
+    + model.equations.stressTemperatureWeight * temperature / model.normalization.temperatureMaximum;
+  const riskLogit = model.equations.failureRiskIntercept
+    + model.equations.failureStressWeight * internalStress
+    + model.equations.failurePressureWeight * pressure / model.normalization.pressureMaximum;
+  return {
+    machineLoad: load,
+    coolantSetpoint: coolant,
+    coolantFlow: coolant,
+    temperature,
+    vibration,
+    pressure,
+    internalStress,
+    failureRisk: 1 / (1 + Math.exp(-riskLogit)),
+  };
+}
+
+export function evaluateInvestigationScenario(inputs: ScenarioInputs) {
+  const model = INVESTIGATION_SCENARIO_MODEL;
+  const baselineInputs: ScenarioInputs = { ...INVESTIGATION_SCENARIO_MODEL.baseline, regime: inputs.regime };
+  const baseline = calculateScenario(baselineInputs);
+  const selected = calculateScenario(inputs);
+  const recommendedInputs: ScenarioInputs = {
+    ...inputs,
+    machineLoad: Math.max(
+      INVESTIGATION_SCENARIO_MODEL.controls.machineLoad.minimum,
+      inputs.machineLoad - INVESTIGATION_SCENARIO_MODEL.recommendation.loadReduction,
+    ),
+  };
+  const recommendationCanReduceLoad = recommendedInputs.machineLoad < inputs.machineLoad;
+  const recommended = calculateScenario(recommendedInputs);
+  const initialRegime = calculateScenario({ ...inputs, regime: 'initial' });
+  const changedRegime = calculateScenario({ ...inputs, regime: 'changed' });
+  return {
+    baseline,
+    selected,
+    recommended,
+    initialRegime,
+    changedRegime,
+    selectedRiskDifferencePp: (selected.failureRisk - baseline.failureRisk) * 100,
+    recommendationTemperatureDifference: recommended.temperature - selected.temperature,
+    recommendationRiskDifferencePp: (recommended.failureRisk - selected.failureRisk) * 100,
+    recommendationTitle: recommendationCanReduceLoad
+      ? model.recommendation.title
+      : 'Machine load is already at the lowest scenario setting.',
+    recommendationRationale: recommendationCanReduceLoad
+      ? model.recommendation.rationale
+      : 'The current scenario is at the lower bound; this model does not propose a further reduction.',
+    regimeTemperatureDifference: changedRegime.temperature - initialRegime.temperature,
+    regimeRiskDifferencePp: (changedRegime.failureRisk - initialRegime.failureRisk) * 100,
+  };
+}
