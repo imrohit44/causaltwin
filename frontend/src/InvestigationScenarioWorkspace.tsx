@@ -19,6 +19,12 @@ function ProposedGraph() {
       <defs><marker id="scenario-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#5f8472"/></marker></defs>
       {model.edges.map(edge => {
         const from = byId.get(edge.source)!, to = byId.get(edge.target)!;
+        if (edge.source === 'machine_load' && edge.target === 'temperature') {
+          return <path key={`${edge.source}-${edge.target}`} d={`M ${from.x + 68} ${from.y} C ${from.x + 150} 10 ${to.x - 150} 10 ${to.x - 68} ${to.y}`} markerEnd="url(#scenario-arrow)" className="scenario-edge" fill="none"/>;
+        }
+        if (edge.source === 'machine_load' && edge.target === 'internal_stress') {
+          return <path key={`${edge.source}-${edge.target}`} d={`M ${from.x + 65} ${from.y + 8} C 280 135 560 190 ${to.x - 70} ${to.y + 5}`} markerEnd="url(#scenario-arrow)" className="scenario-edge" fill="none"/>;
+        }
         const dx = to.x - from.x, dy = to.y - from.y, distance = Math.hypot(dx, dy);
         const ux = dx / distance, uy = dy / distance, clip = 70;
         return <line key={`${edge.source}-${edge.target}`} x1={from.x + ux * clip} y1={from.y + uy * 27} x2={to.x - ux * clip} y2={to.y - uy * 27} markerEnd="url(#scenario-arrow)" className="scenario-edge"/>;
@@ -38,7 +44,7 @@ function Outcome({ label, value, unit }: { label: string; value: string; unit?: 
   return <div className="scenario-outcome"><span>{label}</span><b>{value}{unit ? ` ${unit}` : ''}</b></div>;
 }
 
-export default function InvestigationScenarioWorkspace() {
+export default function InvestigationScenarioWorkspace({ onOpenTest }: { onOpenTest: () => void }) {
   const [inputs, setInputs] = useState<ScenarioInputs>({ ...model.baseline });
   const evaluation = evaluateInvestigationScenario(inputs);
   const change = (key: 'machineLoad' | 'coolantSetpoint', value: number) => {
@@ -48,24 +54,28 @@ export default function InvestigationScenarioWorkspace() {
   const coolantControl = model.controls.coolantSetpoint;
 
   return <div className="investigation-scenario">
+    <nav className="scenario-flow" aria-label="Investigation workflow">
+      <span className="active"><b>01</b> Investigate</span><span><b>02</b> Predict</span><span><b>03</b> Recommend</span>
+      <button type="button" onClick={onOpenTest}><b>04–05</b> Test &amp; verify <ArrowRight size={14}/></button>
+    </nav>
     <section className="card scenario-section">
-      <div className="card-head"><div><span className="section-kicker">GRAPH STRUCTURE</span><h2>{model.title}</h2></div><span className="badge neutral">Proposed relationships</span></div>
-      <p className="muted">This model sketches one possible factory pathway. Arrows are hypotheses for exploration; they do not describe edges discovered or verified by this investigation.</p>
+      <div className="card-head"><div><span className="section-kicker">01 · INVESTIGATE</span><h2>{model.title}</h2></div><span className="badge neutral">Proposed relationships</span></div>
+      <p className="muted">This proposed model treats Machine Load as an upstream operating condition. It can affect Temperature, Vibration, Pressure and latent Internal Stress. Coolant Setpoint acts through Coolant Flow to change Temperature. Temperature is an observable indicator here, not a direct cause of Failure.</p>
       <ProposedGraph/>
     </section>
 
     <section className="card scenario-section">
       <div className="card-head"><div><span className="section-kicker">THREE DIFFERENT IDEAS</span><h2>Correlation, causality and intervention</h2></div></div>
       <div className="scenario-concepts">
-        <article><span>01 · OBSERVATION</span><h3>Observational association</h3><p>Temperature and failure can move together in the recorded data. That pattern alone does not tell us that temperature causes failure.</p></article>
-        <article><span>02 · MECHANISM</span><h3>Proposed causal relationship</h3><p>A causal explanation proposes a mechanism. Here, the hypothetical graph connects temperature to latent internal stress, then to failure.</p></article>
-        <article><span>03 · WHAT-IF</span><h3>Intervention</h3><p>An intervention deliberately sets a variable in a model and evaluates the downstream scenario. These calculations are illustrative and are not executed on equipment.</p></article>
+        <article><span>OBSERVATION</span><h3>Temperature and Failure can co-vary</h3><p>Machine Load can raise both Temperature and the modeled failure pathways. Their association alone does not show that Temperature causes Failure.</p></article>
+        <article><span>PROPOSED PATHWAYS</span><h3>Follow the mechanism</h3><p>Machine Load and Vibration feed latent Internal Stress, which contributes to Failure. Pressure also contributes to Failure in this scenario model.</p></article>
+        <article><span>INTERVENTION</span><h3>Change a cause candidate</h3><p>Raising coolant can lower Temperature without changing modeled Failure Risk. Lowering Machine Load affects the stress and pressure pathways.</p></article>
       </div>
     </section>
 
     <section className="card scenario-section">
-      <div className="card-head"><div><span className="section-kicker">INTERVENTION ANALYSIS</span><h2>What-if controls</h2></div><SlidersHorizontal size={17} className="scenario-icon"/></div>
-      <p className="muted">Adjust the proposed operating inputs to recalculate the scenario. Values below are assumptions entered into this frontend model, not observations from the uploaded dataset.</p>
+      <div className="card-head"><div><span className="section-kicker">02 · PREDICT</span><h2>Predict a change</h2></div><SlidersHorizontal size={17} className="scenario-icon"/></div>
+      <p className="muted">Adjust Machine Load or Coolant Setpoint. The scenario model recalculates downstream values; these are not results from the uploaded dataset or causal-engine predictions.</p>
       <div className="scenario-controls">
         <label><span>Machine Load <b>{number(inputs.machineLoad, 2)}</b></span><input type="range" min={loadControl.minimum} max={loadControl.maximum} step={loadControl.step} value={inputs.machineLoad} onChange={event => change('machineLoad', Number(event.target.value))}/><small>{loadControl.unit}</small></label>
         <label><span>Coolant Setpoint <b>{number(inputs.coolantSetpoint, 1)} L/min</b></span><input type="range" min={coolantControl.minimum} max={coolantControl.maximum} step={coolantControl.step} value={inputs.coolantSetpoint} onChange={event => change('coolantSetpoint', Number(event.target.value))}/><small>{coolantControl.unit}</small></label>
@@ -84,13 +94,13 @@ export default function InvestigationScenarioWorkspace() {
     </section>
 
     <section className="card scenario-section">
-      <div className="card-head"><div><span className="section-kicker">SCENARIO-BASED SUGGESTION</span><h2>Recommended Intervention</h2></div></div>
+      <div className="card-head"><div><span className="section-kicker">03 · RECOMMEND</span><h2>Recommended Intervention</h2></div></div>
       <div className="scenario-recommendation"><h3>{evaluation.recommendationTitle}</h3><p>{evaluation.recommendationRationale}</p><div className="scenario-outcomes">
-        <Outcome label="Baseline parameter · Machine Load" value={number(evaluation.selected.machineLoad, 2)}/>
+        <Outcome label="Baseline Machine Load" value={number(evaluation.baseline.machineLoad, 2)}/>
         <Outcome label="Recommended parameter · Machine Load" value={number(evaluation.recommended.machineLoad, 2)}/>
         <Outcome label="Predicted temperature change" value={signed(evaluation.recommendationTemperatureDifference, ' °C')}/>
         <Outcome label="Predicted failure-risk change" value={signed(evaluation.recommendationRiskDifferencePp, ' pp')}/>
-      </div><small>This suggestion follows only the frontend scenario rules above. It is not a backend recommendation, an operational command, or evidence of a verified intervention.</small></div>
+      </div><p>Changing coolant alone is not selected: it lowers the modeled temperature but does not change this model’s failure-risk calculation. Lower Machine Load reduces the modeled stress and pressure pathways.</p><button type="button" className="outline" onClick={onOpenTest}>Test this recommendation in the simulator <ArrowRight size={14}/></button><small>This scenario recommendation is not an operational command. Simulator outcomes are reported separately after a test is run.</small></div>
     </section>
 
     <section className="card scenario-section">

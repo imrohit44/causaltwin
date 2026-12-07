@@ -1,4 +1,4 @@
-﻿# Judge demo guide
+# Judge demo guide
 
 CausalTwin is a local investigation prototype. The built-in factory telemetry and the sample upload file are synthetic; simulator measurements are not predictions for real equipment.
 
@@ -14,53 +14,42 @@ Open `http://127.0.0.1:8000`. The script builds the frontend and starts FastAPI,
 
 The separate development workflow remains available: run `python -m uvicorn api.server:app --reload` from the root and `npm run dev` from `frontend/`.
 
-## Spoken demo (about 2–3 minutes)
+## Recommended presentation sequence (about 3 minutes)
 
-1. **Load the demo.** Click **Load Factory Demo**. Point out the 10,000 rows, seed 42, synthetic source, and observable columns.
-2. **Show monitoring.** Open **What the data shows**. The app reports the observed quality and operating-condition comparison. Row 5,000 is configured simulator metadata; a detected shift does not show that a causal mechanism changed.
-3. **Separate association from cause.** Open **Investigation**. The precomputed evidence is explicitly labelled; its temperature/failure stages are observational diagnostics. Explain that the learned graph preserves unresolved circle endpoints and does not establish temperature as a direct cause.
-4. **Show the estimate safeguards.** Leave the numeric target empty and the single-regime confirmation unchecked for the first run. Read the actual identification and estimation statuses separately. “Not run” is not a zero estimate. If entering a target, treat the confirmation as an assumption about the selected window, not proof that it is homogeneous.
-5. **Compare simulator measurements.** Open **Test a change**. Run the coolant test at 35, then **Run other control** for machine load at 0.3. In the seed-42, 10,000-row run, coolant changed mean temperature from 69.74 °C to 61.17 °C while measured failure rate stayed at 14.01%; machine load changed measured failure rate from 14.01% to 0.15%. These are measurements from this synthetic simulator run, not observational estimates or real-world predictions.
-6. **Show an external upload path.** Back in **Overview & Data**, upload [`demo_assets/upload_sample_synthetic.csv`](demo_assets/upload_sample_synthetic.csv), review the mapping, and confirm it. This 1,000-row sample has all eight required observable fields; it is synthetic simulator output sent through the CSV path, not a real factory dataset. Run an investigation and show the user-uploaded source label. Simulator comparison is correctly unavailable for uploaded data.
+1. **Problem statement.** Start on the landing page: several industrial readings can move together, and the first suspicious signal is not necessarily the cause.
+2. **Causal model.** Load the Factory Demo from **Overview & Data**, then open **Investigation**. The displayed graph is a frontend proposed scenario model, not a graph discovered from the loaded telemetry. It distinguishes observed variables from latent Internal Stress.
+3. **Correlation versus causation.** Explain the scenario's causal trap: Machine Load can raise both Temperature and the modeled failure pathways. Temperature and Failure may therefore move together even though this model does not include Temperature as a cause of Failure. Coolant can lower Temperature without changing the modeled failure risk.
+4. **Intervention prediction.** In Investigation, adjust Machine Load and Coolant Setpoint. The page recalculates downstream Temperature, Vibration and a scenario failure-risk estimate from one transparent frontend model. These values are neither causal-engine output nor simulator measurements.
+5. **Recommendation.** The scenario recommends reducing Machine Load from its baseline setting. It explains that load affects modeled vibration, latent Internal Stress and Pressure pathways; it does not recommend temperature reduction alone as the failure-risk intervention.
+6. **Simulator measurement and verification.** Open **Test & verify**. Test Coolant Setpoint at 35 and Machine Load at 0.3. The page places the frontend scenario estimate beside outcomes measured by the paired synthetic factory simulator. With the current seed-42, 10,000-row configuration, the coolant test lowers mean temperature from about 69.74 °C to 61.17 °C while the measured failure rate remains 14.01%; the load test changes measured failure rate from 14.01% to 0.15%. These are synthetic simulator measurements, not results from uploaded telemetry or real equipment.
+7. **Technical evidence.** Use **Generic datasets** and **Saved investigations** for the separate API-backed discovery and persisted workflow. Show actual returned statuses, including abstentions and insufficient-data results. MCP tools are available through the local stdio server; they are not a browser page or hosted endpoint.
 
-A live FCI/KCI investigation took about 13–21 seconds in the measured local runs below. Leave time for it to finish rather than narrating before the result appears.
+The recommendation is a scenario-model result, not an optimality claim or operational command. The simulator comparison is an explicit test and does not validate the frontend scenario model.
 
-## Backup screenshots
+## Screenshots
 
-Captured from the running production build in headless Chrome at 1440 × 1000. The screens show real API responses and contain no fabricated investigation fixtures.
-
-- `demo_screenshots/01-overview-demo.png`
-- `demo_screenshots/02-monitoring.png`
-- `demo_screenshots/03-investigation-controls.png`
-- `demo_screenshots/04-investigation-result.png`
-- `demo_screenshots/05-simulator-result.png`
-- `demo_screenshots/05b-simulator-both-controls.png`
-- `demo_screenshots/06-upload-active.png`
-- `demo_screenshots/07-upload-simulator-unavailable.png`
-- `demo_screenshots/08-upload-investigation.png`
-- `demo_screenshots/09-precomputed-evidence.png`
-- `demo_screenshots/10-upload-validation-error.png`
+The files in `demo_screenshots/` are archived captures from earlier interface versions. Use the running app for the presentation; do not treat those images as screenshots of the current Investigation or Test & verify pages.
 
 ## Likely judge questions
 
-**Does the temperature association prove temperature causes failure?** No. It is an observational pattern. The graph and identification stages preserve their own uncertainty; a skipped or abstained estimate does not prove a zero effect.
+**Does the temperature association prove Temperature causes Failure?** No. Association alone does not establish causation. In the proposed frontend model, upstream Machine Load can affect both Temperature and failure pathways; Temperature itself does not point to Internal Stress or Failure.
 
-**Why can the app decline to estimate?** The existing estimator requires formal identification, a target value, explicit single-regime confirmation, and its support and stationarity checks. A failed prerequisite leads to a skip or abstention rather than a manufactured number. Confirmation records the user's assumption; it does not verify it.
+**Why can coolant lower Temperature without reducing failure risk?** The proposed scenario model routes Coolant Setpoint through Coolant Flow to Temperature only. Its failure-risk calculation uses latent Internal Stress and Pressure, so a coolant-only change leaves that risk estimate unchanged.
 
-**Does the row-5,000 shift prove a mechanism changed?** No. It is configured simulator metadata, alongside observed monitoring evidence. Neither alone establishes a causal mechanism change.
+**What does the recommendation mean?** It is the adjustment selected by the explicit frontend scenario rules. Reducing Machine Load changes the model's vibration, stress and pressure pathways. It is not a backend recommendation, a verified causal effect, or permission to change physical equipment.
 
-**Are the intervention results causal predictions?** They are outcomes measured by running controlled settings through the synthetic simulator with its recorded seed and observation count. They are not real-world predictions, equipment commands, or estimates from observational data.
+**Are the Test & verify values from the uploaded dataset?** No. They are measured by executing interventions in the separate synthetic factory simulator with its registered seed and sample count. Uploaded observations cannot be replayed through that simulator.
 
-**Which edges came from known rules?** The constrained experiment labels its two constrained orientations as background-knowledge-oriented. They are system-rule inputs, not directions learned from observations. The live investigation graph uses the actual discovery response and preserves unresolved endpoints.
+**Does the Investigation graph show discovered edges?** No. It is a proposed scenario model. For dataset-based discovery, use Generic datasets and report the actual graph and status returned by the API. PAG uncertainty and abstentions must remain visible.
 
-**What CSVs are supported?** Headers are mapped to the eight canonical telemetry variables: machine-load setpoint, machine load, coolant setpoint, coolant flow, temperature, vibration, pressure, and binary failure. All eight are required. Values must be finite numeric data (failure must be 0/1), with 30–100,000 usable rows and a 10 MiB file limit. Missing values are rejected rather than filled. Passing validation is not a guarantee of causal sufficiency or estimate support.
+**What does a failed or abstained uploaded-data analysis mean?** It means the requested analysis did not return a supported result. It is not a zero effect, and it must not be described as a successful causal investigation.
 
 ## Limitations to state
 
-- The built-in dataset and included upload sample are synthetic; real industrial accuracy has not been established.
-- Causal discovery is assumption- and sample-dependent. PAG uncertainty is retained; the graph is not a verified physical mechanism.
-- Regime comparison and a known boundary do not prove mechanism stability or change.
-- Uploads require the fixed eight-variable schema and cannot run simulator comparisons.
-- The registry is in memory and clears on backend restart.
-- Runtime verification was performed on Python 3.13.2; Python 3.11 was unavailable on this machine.
-- The frontend build retains Vite's large-chunk advisory (594.57 kB minified JavaScript, 170.35 kB gzip). No dependency upgrade or chunking redesign was made.
+- The built-in factory dataset and simulator outcomes are synthetic; real industrial performance has not been established.
+- The Investigation scenario model is frontend-only, uncalibrated and not an output of causal discovery.
+- Scenario failure-risk values are not statistical estimates and have no confidence interval or quantified uncertainty.
+- Simulator measurements are separate from observational estimates and uploaded datasets.
+- Causal discovery and effect estimation remain assumption- and data-dependent; unsupported and abstained results should be presented as such.
+- The MCP server uses local stdio. It is not a hosted browser-facing MCP service.
+- Dataset/session memory behavior and persistence depend on the configured backend deployment; do not promise that a local session survives restart.
