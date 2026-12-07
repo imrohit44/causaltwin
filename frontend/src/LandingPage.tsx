@@ -25,10 +25,10 @@ import {
 } from 'recharts';
 
 type DemoDataset = {
-  dataset_id: string;
   row_count: number;
   preview: Record<string, number>[];
   source: 'builtin_demo' | 'user_uploaded';
+  filename: string;
 };
 
 type Props = {
@@ -130,7 +130,7 @@ export default function LandingPage({ dataset, busy, error, onLoadDemo, onExplor
           <h1>Don't just detect what's going wrong.<br/><em>Discover why.</em></h1>
           <p>A machine starts overheating. Vibration increases. Pressure changes. But which signal is driving the failure? CausalTwin helps engineers investigate possible causes, explore interventions, and understand what might happen next.</p>
           <div className="landing-actions">
-            <button className="landing-button primary-action" onClick={onExploreDemo} disabled={busy}>{busy ? 'Loading factory demo…' : 'Explore the live demo'} <ArrowRight size={16}/></button>
+            <button className="landing-button primary-action" onClick={onExploreDemo} disabled={busy}>{busy ? 'Loading factory sample…' : 'Explore the factory scenario'} <ArrowRight size={16}/></button>
             <a className="landing-button secondary-action" href="#workflow">See how it works <span>↓</span></a>
           </div>
           <div className="landing-hero-note"><ShieldCheck size={15}/> Investigation and decision support. No control of physical equipment.</div>
@@ -184,23 +184,23 @@ export default function LandingPage({ dataset, busy, error, onLoadDemo, onExplor
           <h2>See the difference between<br/>a signal and a possible cause.</h2>
           <p>The built-in synthetic factory gives you a place to try the workflow. Load its telemetry, investigate a selected window, and compare simulator experiments. The example demonstrates the tool; it does not establish real-world industrial reliability.</p>
           <div className="demo-variable-list"><span><Gauge size={14}/> Machine load</span><span><Waves size={14}/> Coolant flow</span><span><Thermometer size={14}/> Temperature</span><span><Activity size={14}/> Vibration</span><span><Activity size={14}/> Pressure</span><span><Factory size={14}/> Failure events</span></div>
-          {liveDataset ? <button className="landing-button primary-action" onClick={onOpenWorkspace}>Open the factory workspace <ArrowRight size={16}/></button> : <button className="landing-button primary-action" disabled={busy} onClick={onLoadDemo}>{busy ? 'Loading real demo data…' : 'Load a live data preview'} <ArrowRight size={16}/></button>}
+          {liveDataset ? <button className="landing-button primary-action" onClick={onOpenWorkspace}>Open the factory workspace <ArrowRight size={16}/></button> : <button className="landing-button primary-action" disabled={busy} onClick={onLoadDemo}>{busy ? 'Loading local factory sample…' : 'Load the factory sample'} <ArrowRight size={16}/></button>}
           {error && <div className="landing-error" role="alert"><p>{error}</p><button type="button" className="landing-error-action" onClick={onOpenInvestigation}>Open Investigation scenario <ArrowRight size={14}/></button></div>}
         </div>
         <div className="demo-screen">
           {liveDataset && livePreview ? <>
-            <div className="demo-screen-head"><div><i/> LIVE API DATA</div><span>{liveDataset.dataset_id}</span></div>
-            <div className="demo-chart-title"><b>Factory telemetry preview</b><small>First {livePreview.length} rows returned by the demo API</small></div>
+            <div className="demo-screen-head"><div><i/> LOCAL FACTORY SAMPLE</div><span>{liveDataset.filename}</span></div>
+            <div className="demo-chart-title"><b>Factory telemetry preview</b><small>First {livePreview.length} rows from the included factory sample</small></div>
             <div className="live-chart"><ResponsiveContainer width="100%" height="100%"><LineChart data={chartData} margin={{ top: 9, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid stroke="#263942" strokeDasharray="3 5" vertical={false}/><XAxis dataKey="row" tick={{ fill: '#82969a', fontSize: 9 }} axisLine={{ stroke: '#344850' }} tickLine={false}/><Tooltip contentStyle={{ background: '#111d22', border: '1px solid #385057', borderRadius: 4, color: '#e0e9e7', fontSize: 11 }} labelFormatter={value => `Preview row ${Number(value) + 1}`}/>
               <Line type="monotone" dataKey="temperature" name="Temperature" stroke="#82c6b2" strokeWidth={2} dot={false} isAnimationActive={false}/><Line type="monotone" dataKey="machine_load" name="Machine load" stroke="#d0ad75" strokeWidth={1.7} dot={false} isAnimationActive={false}/><Line type="monotone" dataKey="vibration" name="Vibration" stroke="#8d9cce" strokeWidth={1.7} dot={false} isAnimationActive={false}/>
             </LineChart></ResponsiveContainer></div>
             <div className="demo-chart-legend"><span><i className="temp-key"/>Temperature</span><span><i className="load-key"/>Machine load</span><span><i className="vib-key"/>Vibration</span></div>
-            <div className="demo-source-note">Synthetic simulator telemetry · {liveDataset.row_count.toLocaleString()} observations · not an investigation result</div>
+            <div className="demo-source-note">Included synthetic factory sample · {liveDataset.row_count.toLocaleString()} observations</div>
           </> : <>
-            <div className="demo-screen-head"><div><i className="screen-idle"/> DEMO PREVIEW</div><span>AWAITING DATA</span></div>
+            <div className="demo-screen-head"><div><i className="screen-idle"/> FACTORY SAMPLE</div><span>NOT LOADED</span></div>
             <div className="demo-empty-visual"><SignalIllustration compact/></div>
-            <p className="demo-empty-caption">The preview loads actual telemetry from the factory demo API. No sample values are drawn before that request succeeds.</p>
+            <p className="demo-empty-caption">Load the included factory CSV to preview its local telemetry.</p>
           </>}
         </div>
       </section>

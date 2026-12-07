@@ -1,3 +1,5 @@
+import { FACTORY_SIMULATOR_EVIDENCE, findFactorySimulatorEvidence } from './factorySimulatorEvidence';
+
 export type ScenarioRegime = 'initial' | 'changed';
 export type ScenarioInputs = { machineLoad: number; coolantSetpoint: number; regime: ScenarioRegime };
 export type ScenarioNode = {
@@ -15,14 +17,18 @@ export type ScenarioResult = {
  * A transparent frontend scenario model for interface exploration. Its values
  * are assumptions for this screen, not measurements or causal-engine output.
  */
+const loadBaselineEvidence = findFactorySimulatorEvidence('machine_load_setpoint', 0.25)!;
+const coolantBaselineEvidence = findFactorySimulatorEvidence('coolant_setpoint', 25)!;
+const simulatorLimits = FACTORY_SIMULATOR_EVIDENCE.sweep_configuration.simulator_config.operating_limits;
+
 export const INVESTIGATION_SCENARIO_MODEL = {
   version: 2,
   title: 'Proposed Causal Model',
   evidenceLabel: 'Proposed scenario model · not a discovered graph',
-  baseline: { machineLoad: 0.6, coolantSetpoint: 22.5, regime: 'initial' as const },
+  baseline: { machineLoad: loadBaselineEvidence.baseline_control_value, coolantSetpoint: coolantBaselineEvidence.baseline_control_value, regime: 'initial' as const },
   controls: {
-    machineLoad: { apiVariable: 'machine_load_setpoint', minimum: 0.1, maximum: 1, step: 0.01, unit: 'fraction' },
-    coolantSetpoint: { apiVariable: 'coolant_setpoint', minimum: 10, maximum: 35, step: 0.5, unit: 'L/min' },
+    machineLoad: { apiVariable: 'machine_load_setpoint', minimum: simulatorLimits.load_min, maximum: simulatorLimits.load_max, step: 0.01, unit: 'fraction' },
+    coolantSetpoint: { apiVariable: 'coolant_setpoint', minimum: simulatorLimits.coolant_flow_min, maximum: simulatorLimits.coolant_flow_max, step: 0.5, unit: 'L/min' },
   },
   nodes: [
     { id: 'machine_load', label: 'Machine Load', kind: 'observed', unit: 'fraction', x: 100, y: 80 },
@@ -64,7 +70,7 @@ export const INVESTIGATION_SCENARIO_MODEL = {
   },
   normalization: { temperatureMaximum: 115, vibrationMaximum: 8.5, pressureMaximum: 180 },
   recommendation: {
-    loadReduction: 0.3,
+    machineLoadTarget: loadBaselineEvidence.setpoint_value,
     title: 'Reduce machine load to lower the modeled failure risk.',
     rationale: 'In this scenario, machine load contributes to vibration, latent internal stress, and pressure. Those pathways affect the failure-risk estimate. Coolant changes temperature, but temperature is not a cause of failure in this proposed graph.',
   },
@@ -137,7 +143,7 @@ export function evaluateInvestigationScenario(inputs: ScenarioInputs) {
     ...baselineInputs,
     machineLoad: Math.max(
       INVESTIGATION_SCENARIO_MODEL.controls.machineLoad.minimum,
-      baselineInputs.machineLoad - INVESTIGATION_SCENARIO_MODEL.recommendation.loadReduction,
+      Math.min(INVESTIGATION_SCENARIO_MODEL.controls.machineLoad.maximum, INVESTIGATION_SCENARIO_MODEL.recommendation.machineLoadTarget),
     ),
   };
   const recommendationCanReduceLoad = recommendedInputs.machineLoad < baselineInputs.machineLoad;

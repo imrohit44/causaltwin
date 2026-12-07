@@ -236,6 +236,20 @@
 .sim-recommendation-evidence small{color:#829087}
 .sim-empty{padding:12px;border:1px dashed #dce5de;color:#77857b;font-size:10px}
 .sim-sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+.local-upload-workspace{display:grid;gap:12px}
+.local-upload-card{display:grid;gap:12px}
+.upload-select{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;width:max-content;min-height:36px;padding:0 13px;cursor:pointer}
+.upload-select input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+.upload-select:focus-within{outline:2px solid #4f8983;outline-offset:2px}
+.selected-file{display:flex;align-items:center;gap:10px;min-width:0;padding:10px 12px;border:1px solid #dce8df;background:#f7faf7;color:#536b5b}
+.selected-file>svg:first-child{flex:none;color:#779982}
+.selected-file>div{display:grid;gap:3px;min-width:0;flex:1}
+.selected-file b{overflow:hidden;color:#344d3d;font:600 10px Manrope,sans-serif;text-overflow:ellipsis;white-space:nowrap}
+.selected-file span{color:#78857c;font-size:9px}
+.selected-file .accepted-icon{flex:none;color:#54876a}
+.local-upload-note{margin:0;color:#78857c;font-size:9px;line-height:1.5}
+.local-sample-empty{display:grid;gap:10px}
+.local-sample-empty h2,.local-sample-empty p{margin:0}
 @media(max-width:900px){.sim-workflow-card>.scenario-outcomes{grid-template-columns:repeat(2,minmax(0,1fr))}.sim-evidence-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.scenario-outcomes{grid-template-columns:repeat(2,minmax(0,1fr))}.scenario-controls{grid-template-columns:1fr 1fr}.scenario-regime-control{grid-column:1/-1}}
 @media(max-width:650px){.scenario-concepts,.scenario-regime-grid{grid-template-columns:1fr}.scenario-relationships{grid-template-columns:1fr}.scenario-baseline-row{grid-template-columns:1fr}.scenario-controls,.sim-workflow-card>.scenario-outcomes{grid-template-columns:1fr}.scenario-regime-control{grid-column:auto}.scenario-flow{align-items:stretch}.scenario-flow>button{margin-left:0}}

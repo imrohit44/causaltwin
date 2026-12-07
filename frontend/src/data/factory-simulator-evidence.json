@@ -1,0 +1,724 @@
+{
+  "sweep_configuration": {
+    "simulator_config": {
+      "n_observations": 10000,
+      "random_seed": 42,
+      "regime_shift_timestep": 5000,
+      "sensor_noise": {
+        "temperature_std": 0.75,
+        "vibration_std": 0.12,
+        "pressure_std": 0.5,
+        "coolant_flow_std": 0.25,
+        "machine_load_std": 0.03,
+        "internal_stress_std": 0.25
+      },
+      "operating_limits": {
+        "load_min": 0.1,
+        "load_max": 1.0,
+        "coolant_flow_min": 5.0,
+        "coolant_flow_max": 40.0,
+        "temperature_max": 115.0,
+        "vibration_max": 8.5,
+        "pressure_max": 180.0,
+        "temperature_min": 20.0,
+        "vibration_min": 0.1,
+        "pressure_min": 10.0
+      },
+      "coolant_coefficients": {
+        "initial": 0.85,
+        "degraded": 0.45
+      },
+      "failure_model": {
+        "stress_intercept": -2.8,
+        "stress_slope": 1.6,
+        "stress_reference": 4.8
+      },
+      "structural_equations": {
+        "load_setpoint_mean": 0.6,
+        "load_setpoint_std": 0.2,
+        "coolant_setpoint_min": 10.0,
+        "coolant_setpoint_max": 35.0,
+        "load_tracking_gain": 1.0,
+        "coolant_tracking_gain": 1.0,
+        "temperature_ambient": 45.0,
+        "temperature_load_coeff": 65.0,
+        "vibration_base": 0.6,
+        "vibration_load_coeff": 5.5,
+        "pressure_base": 35.0,
+        "pressure_load_coeff": 110.0,
+        "stress_load_coeff": 2.5,
+        "stress_vibration_coeff": 0.55,
+        "stress_pressure_coeff": 1.0
+      },
+      "events": {
+        "shift_interval": 480,
+        "maintenance_interval": 2000,
+        "coolant_adjustment_prob": 0.015
+      }
+    },
+    "n_observations": 10000,
+    "regime_shift_timestep": 5000,
+    "sweep_notes": "Dose-response sweep of paired intervention comparisons using common random numbers",
+    "headline_comparisons": [
+      {
+        "control": "machine_load_setpoint",
+        "baseline": 0.1,
+        "intervention": 0.25,
+        "description": "Baseline vs machine-load setpoint 0.25 comparison"
+      },
+      {
+        "control": "coolant_setpoint",
+        "baseline": 38.0,
+        "intervention": null,
+        "description": "Baseline vs coolant setpoint 38.0 comparison"
+      }
+    ],
+    "machine_load_setpoint_sweep": [
+      0.1,
+      0.25,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "coolant_setpoint_sweep": [
+      5.0,
+      15.0,
+      25.0,
+      38.0,
+      40.0
+    ],
+    "notes": "All values within validated operating limits from simulator config."
+  },
+  "sweep_results": [
+    {
+      "control_name": "machine_load_setpoint",
+      "setpoint_value": 0.1,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 0.5990784770519082,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.0003,
+        "failure_count": 3,
+        "mean_temperature": 38.09139395652091,
+        "mean_vibration": 1.2158006913292287,
+        "mean_pressure": 47.296612267086786,
+        "mean_machine_load": 0.11177107619760038,
+        "mean_control_setpoint": 0.09999999999999999,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": -0.1398,
+          "relative_change": -0.9978586723768736
+        },
+        "failure_count": {
+          "absolute_change": -1398.0,
+          "relative_change": -0.9978586723768736
+        },
+        "mean_temperature": {
+          "absolute_change": -31.649585929338336,
+          "relative_change": -0.45381619216043795
+        },
+        "mean_vibration": {
+          "absolute_change": -2.6780418863286286,
+          "relative_change": -0.6877632654424022
+        },
+        "mean_pressure": {
+          "absolute_change": -53.56083772657256,
+          "relative_change": -0.5310548475094283
+        },
+        "mean_machine_load": {
+          "absolute_change": -0.48691670660520503,
+          "relative_change": -0.8133065691196586
+        }
+      },
+      "baseline_control_value": 0.5990784770519082,
+      "intervention_control_value": 0.1,
+      "simulation_id": "sim_23156e3d7d14",
+      "scenario_id": "ml_setpoint_0.1",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "machine_load_setpoint",
+      "setpoint_value": 0.25,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 0.5990784770519082,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.0007,
+        "failure_count": 7,
+        "mean_temperature": 47.065347450782404,
+        "mean_vibration": 1.9751352177667398,
+        "mean_pressure": 62.483302795837005,
+        "mean_machine_load": 0.24983189918623874,
+        "mean_control_setpoint": 0.25,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": -0.1394,
+          "relative_change": -0.9950035688793718
+        },
+        "failure_count": {
+          "absolute_change": -1394.0,
+          "relative_change": -0.9950035688793719
+        },
+        "mean_temperature": {
+          "absolute_change": -22.675632435076842,
+          "relative_change": -0.32514072030804053
+        },
+        "mean_vibration": {
+          "absolute_change": -1.9187073598911175,
+          "relative_change": -0.4927542194181918
+        },
+        "mean_pressure": {
+          "absolute_change": -38.37414719782234,
+          "relative_change": -0.3804790543508172
+        },
+        "mean_machine_load": {
+          "absolute_change": -0.3488558836165667,
+          "relative_change": -0.5827008561680841
+        }
+      },
+      "baseline_control_value": 0.5990784770519082,
+      "intervention_control_value": 0.25,
+      "simulation_id": "sim_527be5550cdd",
+      "scenario_id": "ml_setpoint_0.25",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "machine_load_setpoint",
+      "setpoint_value": 0.5,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 0.5990784770519082,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.0179,
+        "failure_count": 179,
+        "mean_temperature": 63.315347450782404,
+        "mean_vibration": 3.35013521776674,
+        "mean_pressure": 89.983302795837,
+        "mean_machine_load": 0.4998318991862388,
+        "mean_control_setpoint": 0.5,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": -0.1222,
+          "relative_change": -0.8722341184867951
+        },
+        "failure_count": {
+          "absolute_change": -1222.0,
+          "relative_change": -0.8722341184867951
+        },
+        "mean_temperature": {
+          "absolute_change": -6.425632435076842,
+          "relative_change": -0.09213567755419093
+        },
+        "mean_vibration": {
+          "absolute_change": -0.5437073598911173,
+          "relative_change": -0.13963259917357954
+        },
+        "mean_pressure": {
+          "absolute_change": -10.874147197822339,
+          "relative_change": -0.10781699516005976
+        },
+        "mean_machine_load": {
+          "absolute_change": -0.09885588361656661,
+          "relative_change": -0.16512093023472899
+        }
+      },
+      "baseline_control_value": 0.5990784770519082,
+      "intervention_control_value": 0.5,
+      "simulation_id": "sim_ee7978219ed5",
+      "scenario_id": "ml_setpoint_0.5",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "machine_load_setpoint",
+      "setpoint_value": 0.75,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 0.5990784770519082,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.204,
+        "failure_count": 2040,
+        "mean_temperature": 79.56534745078241,
+        "mean_vibration": 4.72513521776674,
+        "mean_pressure": 117.483302795837,
+        "mean_machine_load": 0.7498318991862388,
+        "mean_control_setpoint": 0.75,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.06389999999999998,
+          "relative_change": 0.45610278372590995
+        },
+        "failure_count": {
+          "absolute_change": 639.0,
+          "relative_change": 0.45610278372591007
+        },
+        "mean_temperature": {
+          "absolute_change": 9.824367564923165,
+          "relative_change": 0.14086936519965879
+        },
+        "mean_vibration": {
+          "absolute_change": 0.8312926401088823,
+          "relative_change": 0.21348902107103263
+        },
+        "mean_pressure": {
+          "absolute_change": 16.62585280217766,
+          "relative_change": 0.16484506403069765
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.1511441163834334,
+          "relative_change": 0.252458995698626
+        }
+      },
+      "baseline_control_value": 0.5990784770519082,
+      "intervention_control_value": 0.75,
+      "simulation_id": "sim_e72ddd98a698",
+      "scenario_id": "ml_setpoint_0.75",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "machine_load_setpoint",
+      "setpoint_value": 1.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 0.5990784770519082,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.7373,
+        "failure_count": 7373,
+        "mean_temperature": 95.05022749793838,
+        "mean_vibration": 6.035394298679938,
+        "mean_pressure": 143.68848441410097,
+        "mean_machine_load": 0.9880608229886384,
+        "mean_control_setpoint": 1.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.5972,
+          "relative_change": 4.262669521770164
+        },
+        "failure_count": {
+          "absolute_change": 5972.0,
+          "relative_change": 4.262669521770164
+        },
+        "mean_temperature": {
+          "absolute_change": 25.309247612079133,
+          "relative_change": 0.36290352750278554
+        },
+        "mean_vibration": {
+          "absolute_change": 2.1415517210220805,
+          "relative_change": 0.5499841553199672
+        },
+        "mean_pressure": {
+          "absolute_change": 42.831034420441625,
+          "relative_change": 0.424669019721739
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.38937304018583296,
+          "relative_change": 0.6503774611249815
+        }
+      },
+      "baseline_control_value": 0.5990784770519082,
+      "intervention_control_value": 1.0,
+      "simulation_id": "sim_7c86b442034f",
+      "scenario_id": "ml_setpoint_1.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "coolant_setpoint",
+      "setpoint_value": 5.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 21.874150847061106,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 80.6015487826184,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 5.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "failure_count": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_temperature": {
+          "absolute_change": 10.860568896759148,
+          "relative_change": 0.15572721969972275
+        },
+        "mean_vibration": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_pressure": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        }
+      },
+      "baseline_control_value": 21.874150847061106,
+      "intervention_control_value": 5.0,
+      "simulation_id": "sim_0ba3b1d402bc",
+      "scenario_id": "cl_setpoint_5.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "coolant_setpoint",
+      "setpoint_value": 15.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 21.874150847061106,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 74.16586402843043,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 15.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "failure_count": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_temperature": {
+          "absolute_change": 4.424884142571187,
+          "relative_change": 0.06344740423511573
+        },
+        "mean_vibration": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_pressure": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        }
+      },
+      "baseline_control_value": 21.874150847061106,
+      "intervention_control_value": 15.0,
+      "simulation_id": "sim_3d660671f54a",
+      "scenario_id": "cl_setpoint_15.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "coolant_setpoint",
+      "setpoint_value": 25.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 21.874150847061106,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 67.66586402843043,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 25.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "failure_count": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_temperature": {
+          "absolute_change": -2.0751158574288127,
+          "relative_change": -0.02975461286642411
+        },
+        "mean_vibration": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_pressure": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        }
+      },
+      "baseline_control_value": 21.874150847061106,
+      "intervention_control_value": 25.0,
+      "simulation_id": "sim_4693aac14ceb",
+      "scenario_id": "cl_setpoint_25.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "coolant_setpoint",
+      "setpoint_value": 38.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 21.874150847061106,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 59.21862589864274,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 38.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "failure_count": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_temperature": {
+          "absolute_change": -10.522353987216505,
+          "relative_change": -0.1508776332715398
+        },
+        "mean_vibration": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_pressure": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        }
+      },
+      "baseline_control_value": 21.874150847061106,
+      "intervention_control_value": 38.0,
+      "simulation_id": "sim_ca26f85f2012",
+      "scenario_id": "cl_setpoint_38.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    },
+    {
+      "control_name": "coolant_setpoint",
+      "setpoint_value": 40.0,
+      "baseline_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 69.74097988585925,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 21.874150847061106,
+        "n_observations": 10000
+      },
+      "intervention_metrics": {
+        "failure_rate": 0.1401,
+        "failure_count": 1401,
+        "mean_temperature": 57.990801431754804,
+        "mean_vibration": 3.8938425776578574,
+        "mean_pressure": 100.85744999365934,
+        "mean_machine_load": 0.5986877828028054,
+        "mean_control_setpoint": 40.0,
+        "n_observations": 10000
+      },
+      "metric_deltas": {
+        "failure_rate": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "failure_count": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_temperature": {
+          "absolute_change": -11.750178454104443,
+          "relative_change": -0.1684831281885519
+        },
+        "mean_vibration": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_pressure": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        },
+        "mean_machine_load": {
+          "absolute_change": 0.0,
+          "relative_change": 0.0
+        }
+      },
+      "baseline_control_value": 21.874150847061106,
+      "intervention_control_value": 40.0,
+      "simulation_id": "sim_f6dc53d94de6",
+      "scenario_id": "cl_setpoint_40.0",
+      "seed": 42,
+      "n_observations": 10000,
+      "limitations": [
+        "These are measured outcomes from the synthetic simulator, not real-world predictions.",
+        "The measured difference is not an observationally estimated causal effect.",
+        "The baseline control value is the mean setpoint in the unmodified simulator run.",
+        "Results aggregate all observations, including any configured regime transition."
+      ],
+      "comparison_method": "common_random_numbers_by_simulator_stage"
+    }
+  ]
+}
