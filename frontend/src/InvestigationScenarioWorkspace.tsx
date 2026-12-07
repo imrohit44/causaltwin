@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowRight, Info, SlidersHorizontal } from 'lucide-react';
+import { ArrowRight, SlidersHorizontal } from 'lucide-react';
 import {
   evaluateInvestigationScenario,
   INVESTIGATION_SCENARIO_MODEL as model,
@@ -48,8 +48,6 @@ export default function InvestigationScenarioWorkspace() {
   const coolantControl = model.controls.coolantSetpoint;
 
   return <div className="investigation-scenario">
-    <div className="scenario-status"><Info size={17}/><div><b>Proposed model · not discovered from your dataset</b><span>The relationships and calculations on this page are a transparent scenario model. They are not a result from the causal engine, a validated causal effect, or a measured outcome.</span></div><span className="badge warn">HYPOTHETICAL</span></div>
-
     <section className="card scenario-section">
       <div className="card-head"><div><span className="section-kicker">GRAPH STRUCTURE</span><h2>{model.title}</h2></div><span className="badge neutral">Proposed relationships</span></div>
       <p className="muted">This model sketches one possible factory pathway. Arrows are hypotheses for exploration; they do not describe edges discovered or verified by this investigation.</p>
