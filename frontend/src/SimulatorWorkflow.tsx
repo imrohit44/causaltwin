@@ -21,7 +21,7 @@ type Simulation = {
 };
 
 type Props = {
-  dataset: { source: string };
+  dataset: { source: string } | null;
   simulations: Simulation[];
   busy: boolean;
   control: string;
@@ -29,6 +29,7 @@ type Props = {
   onControlChange: (value: string) => void;
   onDoseChange: (value: number) => void;
   onSimulate: (value: number, control: string) => void;
+  onLoadFactory: () => void;
 };
 
 const fmt = (value: number, digits = 2) => Number.isFinite(value) ? value.toFixed(digits) : '—';
@@ -71,16 +72,15 @@ function PredictionCard({ control, value, heading = 'Predicted Outcomes' }: { co
   </div>;
 }
 
-export default function SimulatorWorkflow({ dataset, simulations, busy, control, dose, onControlChange, onDoseChange, onSimulate }: Props) {
+export default function SimulatorWorkflow({ dataset, simulations, busy, control, dose, onControlChange, onDoseChange, onSimulate, onLoadFactory }: Props) {
   const selectedControl = control === machineControl ? machineControl : coolantControl;
   const limits = selectedControl === machineControl ? model.controls.machineLoad : model.controls.coolantSetpoint;
   const prediction = scenarioFor(selectedControl, dose);
   const recommendation = evaluateInvestigationScenario({ ...model.baseline });
   const recommendedLoad = recommendation.recommended.machineLoad;
+  const canMeasure = dataset?.source === 'builtin_demo';
   const measuredRecommendation = simulations.find(item => item.control_variable === machineControl
     && Math.abs(item.intervention_value - recommendedLoad) < 0.001);
-
-  if (dataset.source !== 'builtin_demo') return <div className="card"><h2>Simulator comparison unavailable for uploaded data</h2><p className="muted">Simulator measurements below come from the separate factory simulator, not from this uploaded dataset. They cannot be run against uploaded observations.</p></div>;
 
   return <div className="simulator-workflow">
     <div className="scenario-flow" aria-label="Investigation workflow">
@@ -92,9 +92,10 @@ export default function SimulatorWorkflow({ dataset, simulations, busy, control,
       <div className="form-grid sim-controls">
         <label>CONTROL TO TEST<select value={selectedControl} onChange={event => { const next = event.target.value; onControlChange(next); onDoseChange(next === coolantControl ? model.controls.coolantSetpoint.maximum : recommendedLoad); }}><option value={machineControl}>Machine Load</option><option value={coolantControl}>Coolant Setpoint</option></select></label>
         <label>INTERVENTION VALUE<input type="number" min={limits.minimum} max={limits.maximum} step={limits.step} value={dose} onChange={event => onDoseChange(Number(event.target.value))}/><small>Allowed scenario range: {limits.minimum}–{limits.maximum} {limits.unit}</small></label>
-        <button className="primary" disabled={busy || !Number.isFinite(dose) || dose < limits.minimum || dose > limits.maximum} onClick={() => onSimulate(dose, selectedControl)}>Run simulator test</button>
-        <button className="outline" disabled={busy} onClick={() => selectedControl === machineControl ? onSimulate(model.controls.coolantSetpoint.maximum, coolantControl) : onSimulate(recommendedLoad, machineControl)}>Test {selectedControl === machineControl ? `Coolant Setpoint at ${fmt(model.controls.coolantSetpoint.maximum, 1)}` : `recommended Machine Load at ${fmt(recommendedLoad)}`}</button>
+        <button className="primary" disabled={!canMeasure || busy || !Number.isFinite(dose) || dose < limits.minimum || dose > limits.maximum} onClick={() => onSimulate(dose, selectedControl)}>Run simulator test</button>
+        <button className="outline" disabled={!canMeasure || busy} onClick={() => selectedControl === machineControl ? onSimulate(model.controls.coolantSetpoint.maximum, coolantControl) : onSimulate(recommendedLoad, machineControl)}>Test {selectedControl === machineControl ? `Coolant Setpoint at ${fmt(model.controls.coolantSetpoint.maximum, 1)}` : `recommended Machine Load at ${fmt(recommendedLoad)}`}</button>
       </div>
+      {!canMeasure && <p className="sim-data-required">{dataset ? 'Simulator measurements are unavailable for uploaded datasets; the scenario estimate above is not an uploaded-data result.' : 'The scenario estimate is available without a dataset. Load the factory dataset to run and view simulator measurements.'}</p>}
       <h3 className="scenario-subheading">Predicted Outcomes · frontend scenario model</h3>
       <PredictionCard control={selectedControl} value={dose}/>
       <p className="scenario-disclaimer">These estimates are calculated by the proposed frontend scenario model. They are not output from the causal engine or measurements from the uploaded dataset.</p>
@@ -112,7 +113,7 @@ export default function SimulatorWorkflow({ dataset, simulations, busy, control,
           <div className="scenario-outcome"><span>Predicted Failure-risk Change</span><b>{pp(recommendation.recommendationRiskDifferencePp)}</b></div>
         </div>
         <p>Temperature alone is not the effective intervention in this scenario. Coolant can lower Temperature while leaving the modeled load, stress and pressure paths unchanged.</p>
-        {measuredRecommendation ? <div className="sim-recommendation-evidence"><b>Simulator measurement for this setting</b><span>Failure rate: {pct(measuredRecommendation.baseline_metrics.failure_rate)} → {pct(measuredRecommendation.intervention_metrics.failure_rate)} ({pp((measuredRecommendation.metric_deltas.failure_rate?.absolute_change ?? 0) * 100)})</span><small>Synthetic simulator outcomes, seed {measuredRecommendation.seed}; not measurements from uploaded telemetry.</small></div> : <button className="outline" disabled={busy} onClick={() => onSimulate(recommendedLoad, machineControl)}>Measure this recommended setting <ArrowRight size={14}/></button>}
+        {measuredRecommendation ? <div className="sim-recommendation-evidence"><b>Simulator measurement for this setting</b><span>Failure rate: {pct(measuredRecommendation.baseline_metrics.failure_rate)} → {pct(measuredRecommendation.intervention_metrics.failure_rate)} ({pp((measuredRecommendation.metric_deltas.failure_rate?.absolute_change ?? 0) * 100)})</span><small>Synthetic simulator outcomes, seed {measuredRecommendation.seed}; not measurements from uploaded telemetry.</small></div> : <button className="outline" disabled={!canMeasure || busy} onClick={() => onSimulate(recommendedLoad, machineControl)}>{canMeasure ? 'Measure this recommended setting' : 'Load factory data to measure this setting'}{canMeasure && <ArrowRight size={14}/>}</button>}
         <small>The recommendation is selected from this scenario model; it is not a verified operational recommendation.</small>
       </div>
     </section>
@@ -120,7 +121,7 @@ export default function SimulatorWorkflow({ dataset, simulations, busy, control,
     <section className="card sim-workflow-card">
       <div className="card-head"><div><span className="section-kicker">04–05 · TEST &amp; VERIFY</span><h2>Simulator measurements</h2></div><span className="badge synthetic">SIMULATOR-MEASURED</span></div>
       <p className="muted">Each explicit test runs paired baseline and intervention worlds in the factory simulator with the same seed. These are simulator measurements, separate from the scenario estimates and uploaded dataset.</p>
-      {simulations.length === 0 && <p className="sim-empty">Run a simulator test above to see measured outcomes beside the scenario estimate.</p>}
+      {simulations.length === 0 && <div className="sim-empty"><p>{canMeasure ? 'Run a simulator test above to see measured outcomes beside the scenario estimate.' : 'No simulator measurement is available. Scenario estimates above are still visible; measurements require the built-in factory simulator and are never inferred from uploaded data.'}</p>{!dataset && <button className="outline" disabled={busy} onClick={onLoadFactory}>Load factory dataset</button>}</div>}
       {simulations.map(result => {
         const resultPrediction = scenarioFor(result.control_variable, result.intervention_value);
         const predictedRisk = resultPrediction.selected.failureRisk;

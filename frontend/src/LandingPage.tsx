@@ -38,6 +38,7 @@ type Props = {
   onLoadDemo: () => void;
   onExploreDemo: () => void;
   onOpenWorkspace: () => void;
+  onOpenInvestigation: () => void;
 };
 
 const GITHUB_URL = 'https://github.com/imrohit44/causaltwin';
@@ -96,7 +97,7 @@ const workflow = [
   },
 ];
 
-export default function LandingPage({ dataset, busy, error, onLoadDemo, onExploreDemo, onOpenWorkspace }: Props) {
+export default function LandingPage({ dataset, busy, error, onLoadDemo, onExploreDemo, onOpenWorkspace, onOpenInvestigation }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const liveDataset = dataset?.source === 'builtin_demo' ? dataset : null;
   const livePreview = liveDataset?.preview ?? null;
@@ -184,7 +185,7 @@ export default function LandingPage({ dataset, busy, error, onLoadDemo, onExplor
           <p>The built-in synthetic factory gives you a place to try the workflow. Load its telemetry, investigate a selected window, and compare simulator experiments. The example demonstrates the tool; it does not establish real-world industrial reliability.</p>
           <div className="demo-variable-list"><span><Gauge size={14}/> Machine load</span><span><Waves size={14}/> Coolant flow</span><span><Thermometer size={14}/> Temperature</span><span><Activity size={14}/> Vibration</span><span><Activity size={14}/> Pressure</span><span><Factory size={14}/> Failure events</span></div>
           {liveDataset ? <button className="landing-button primary-action" onClick={onOpenWorkspace}>Open the factory workspace <ArrowRight size={16}/></button> : <button className="landing-button primary-action" disabled={busy} onClick={onLoadDemo}>{busy ? 'Loading real demo data…' : 'Load a live data preview'} <ArrowRight size={16}/></button>}
-          {error && <p className="landing-error" role="alert">{error}</p>}
+          {error && <div className="landing-error" role="alert"><p>{error}</p><button type="button" className="landing-error-action" onClick={onOpenInvestigation}>Open Investigation scenario <ArrowRight size={14}/></button></div>}
         </div>
         <div className="demo-screen">
           {liveDataset && livePreview ? <>
