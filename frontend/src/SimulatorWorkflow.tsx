@@ -84,7 +84,6 @@ export default function SimulatorWorkflow({ control, dose, onControlChange, onDo
         <div className="scenario-outcome"><span>Predicted Failure Risk</span><b>{pct(prediction.selected.failureRisk)}</b></div>
         <div className="scenario-outcome"><span>Risk change from baseline</span><b>{pp(prediction.selectedRiskDifferencePp)}</b></div>
       </div>
-      <p className="scenario-disclaimer">Scenario estimates are calculated from the shared frontend model. They are separate from simulator measurements and uploaded CSV contents.</p>
     </section>
 
     <section className="card sim-workflow-card">
